@@ -35,6 +35,7 @@ import {
   duplicateScene,
   fieldOverridden,
   layerFrame,
+  openDiagram,
   openScene,
   originOf,
   removeElements,
@@ -198,6 +199,17 @@ function AssetContent({ id, asset, playhead }: { id: string; asset: Asset; playh
         </>
       )}
       {asset.type === 'captions' && <CueEditor id={id} playhead={playhead} />}
+      {asset.type === 'diagram' && (
+        <>
+          <p className="note">
+            参数化图示：{Object.keys(asset.params ?? {}).length} 个参数、{Object.keys(asset.objects).length} 个对象、{(asset.checks ?? []).length} 项检查。
+            在图示视图里可以直接拖动、调参数、看检查。
+          </p>
+          <button className="btn btn-small btn-accent" onClick={() => openDiagram(id)}>
+            编辑图示
+          </button>
+        </>
+      )}
       {asset.type === 'component' && (
         <>
           <p className="note">

@@ -26,11 +26,12 @@ interface AiState {
   log: LogEntry[];
 }
 
-const VIEW_NAMES: Record<EditorState['view'], string> = { flow: '流程', stage: '画面', preview: '预览', layers: '调整记录' };
+const VIEW_NAMES: Record<EditorState['view'], string> = { flow: '流程', stage: '画面', preview: '预览', layers: '调整记录', diagram: '图示' };
 
 /** What the user is looking at, so "this title" and "here" mean something to the model. */
-export function describeContext(s: Pick<EditorState, 'view' | 'sceneId' | 'selection' | 'frame' | 'doc'>): string {
+export function describeContext(s: Pick<EditorState, 'view' | 'sceneId' | 'selection' | 'frame' | 'doc'> & { diagram?: EditorState['diagram'] }): string {
   const parts = [`视图：${VIEW_NAMES[s.view]}`];
+  if (s.view === 'diagram' && s.diagram) parts.push(`正在编辑的图示：assets.${s.diagram.id}`);
   const scene = s.doc.scenes[s.sceneId];
   if (s.view === 'stage' && scene) {
     parts.push(`场景：${s.sceneId}${scene.label ? `（${scene.label}）` : ''}`);

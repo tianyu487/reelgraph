@@ -16,7 +16,14 @@ import type {
   VideoDoc,
 } from '../core/types';
 
-export type View = 'flow' | 'stage' | 'preview' | 'layers';
+export type View = 'flow' | 'stage' | 'preview' | 'layers' | 'diagram';
+
+/** The diagram open in the diagram view, and the layer it was opened from (for its time span). */
+export interface OpenDiagram {
+  id: string;
+  sceneId?: string;
+  layerId?: string;
+}
 
 export type Selection =
   /** `layerId` is the layer that was picked last; `also` holds the rest of a multiple selection. */
@@ -41,6 +48,7 @@ export interface EditorState {
   storage: 'file' | 'browser';
   saveState: 'saved' | 'saving' | 'error';
   view: View;
+  diagram: OpenDiagram | null;
   sceneId: string;
   selection: Selection;
   frame: number;
@@ -62,6 +70,7 @@ export const useEditor = create<EditorState>(() => ({
   storage: 'browser',
   saveState: 'saved',
   view: 'flow',
+  diagram: null,
   sceneId: '',
   selection: null,
   frame: 0,
@@ -107,9 +116,9 @@ const PLACE_KEY = 'reelgraph:place';
  */
 export function rememberPlace() {
   subscribePlace ??= useEditor.subscribe((s, prev) => {
-    if (s.view === prev.view && s.sceneId === prev.sceneId && s.frame === prev.frame && s.selection === prev.selection) return;
+    if (s.view === prev.view && s.sceneId === prev.sceneId && s.frame === prev.frame && s.selection === prev.selection && s.diagram === prev.diagram) return;
     try {
-      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ view: s.view, sceneId: s.sceneId, frame: s.frame, selection: s.selection }));
+      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ view: s.view, sceneId: s.sceneId, frame: s.frame, selection: s.selection, diagram: s.diagram }));
     } catch {
       // no storage: start from the default place next time
     }
@@ -122,9 +131,12 @@ function restorePlace() {
     const place = JSON.parse(sessionStorage.getItem(PLACE_KEY) ?? 'null');
     const scene = place && get().doc.scenes[place.sceneId];
     if (!scene) return;
-    const views: View[] = ['flow', 'stage', 'preview', 'layers'];
+    const views: View[] = ['flow', 'stage', 'preview', 'layers', 'diagram'];
+    const diagram: OpenDiagram | null = place.diagram && get().doc.assets[place.diagram.id]?.type === 'diagram' ? place.diagram : null;
+    const view: View = views.includes(place.view) && (place.view !== 'diagram' || diagram) ? place.view : 'flow';
     set({
-      view: views.includes(place.view) ? place.view : 'flow',
+      view,
+      diagram,
       sceneId: place.sceneId,
       frame: Math.max(0, Math.min(scene.duration - 1, Number(place.frame) || 0)),
       ...(place.selection !== undefined ? { selection: liveSelection(get().doc, place.selection) } : {}),
@@ -275,6 +287,11 @@ export function toggleLayerSelection(sceneId: string, layerId: string, single = 
   );
 }
 export const setView = (view: View) => set({ view, playing: false });
+
+/** Opens a diagram in the diagram view; `from` is the layer it is shown in, if any. */
+export function openDiagram(id: string, from?: { sceneId: string; layerId: string }) {
+  set({ view: 'diagram', diagram: { id, ...from }, playing: false, ...(from ? { sceneId: from.sceneId } : {}) });
+}
 export const setFrame = (frame: number) => set({ frame });
 export const setPlaying = (playing: boolean) => set({ playing });
 

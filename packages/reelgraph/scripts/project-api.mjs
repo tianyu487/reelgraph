@@ -9,6 +9,8 @@
  *   GET  /api/render        export progress
  *   GET  /api/render/file   download the finished MP4
  *   POST /api/bake[?dry=1]  write the canvas edits into video.tsx (dry: only report)
+ *   POST /api/figure        export one diagram { id } as SVG, PDF and PNG into figures/
+ *   GET  /api/figure/file?name=  download an exported figure
  *   GET  /api/ai            AI panel: configuration, conversation, whether it is working
  *   POST /api/ai            AI panel: send a message { text, context }
  *   POST /api/ai/stop|undo|reset
@@ -20,6 +22,9 @@ import path from 'node:path';
 import { createAiSession } from './ai-agent.mjs';
 import { bake } from './bake.mjs';
 import { renderVideo } from './render-core.mjs';
+import { figureModule, writeFigures } from './figure.mjs';
+
+const FIGURE_TYPES = { '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.png': 'image/png' };
 
 const MIME = {
   '.png': 'image/png',
@@ -207,6 +212,30 @@ export function projectApi({ projectDir }) {
                 .catch((err) => Object.assign(job, { state: 'error', error: err.message }));
             }
             return json(res, 200, job);
+          }
+
+          if (url.pathname === '/api/figure' && req.method === 'POST') {
+            const { id } = JSON.parse((await readBody(req)).toString('utf8'));
+            const { renderFigures } = await server.ssrLoadModule(figureModule);
+            const project = (await server.ssrLoadModule(path.join(projectDir, 'video.tsx'))).default;
+            let patch = {};
+            try {
+              patch = JSON.parse(fs.readFileSync(canvasFile, 'utf8'));
+            } catch {
+              // no manual edits
+            }
+            const [figure] = await renderFigures({ project, patch, ids: [String(id)] });
+            if (figure.errors.length) return json(res, 200, { error: figure.errors.join('\n'), warnings: figure.warnings });
+            const files = await writeFigures([figure], { outDir: path.join(projectDir, 'figures'), formats: ['svg', 'pdf', 'png'], dpi: 600 });
+            return json(res, 200, { files: files.map((f) => path.basename(f)), warnings: figure.warnings });
+          }
+
+          if (url.pathname === '/api/figure/file' && req.method === 'GET') {
+            const name = path.basename(url.searchParams.get('name') ?? '');
+            const file = path.join(projectDir, 'figures', name);
+            const type = FIGURE_TYPES[path.extname(name).toLowerCase()];
+            if (!type || !fs.existsSync(file)) return json(res, 404, { error: 'not found' });
+            return sendFile(req, res, file, type);
           }
 
           if (url.pathname === '/api/bake' && req.method === 'POST') {

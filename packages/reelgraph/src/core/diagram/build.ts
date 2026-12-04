@@ -28,11 +28,12 @@ import { typeset } from './math';
 import { sampleCurve } from './sample';
 import { n, polyline } from './svgpath';
 import { familyName, shapeText } from './text';
-import type { Check, DataTable, DiagramAsset, DiagramObject, Expr, Point, Style, TextStyle } from './types';
+import type { Check, DataTable, DiagramAsset, DiagramObject, Expr, Point, Shape, Style, TextStyle } from './types';
 
 export const PT = 25.4 / 72;
 const LENGTH: Dims = [1, 0, 0, 0, 0, 0, 0];
 const NONE: Dims = [0, 0, 0, 0, 0, 0, 0];
+const TIME: Dims = [0, 0, 1, 0, 0, 0, 0];
 /** Curves are drawn within this distance of the true curve, in page mm. */
 export const CURVE_TOLERANCE = 0.01;
 
@@ -83,6 +84,11 @@ export interface CheckResult {
   kind: Check['kind'];
   ok: boolean;
   message: string;
+  /**
+   * How far from failing, page mm (negative: failing by that much). Geometric checks
+   * only; scans use it to find the worst moment between samples.
+   */
+  margin?: number;
 }
 
 export interface Scene {
@@ -94,6 +100,8 @@ export interface Scene {
   checks: CheckResult[];
   /** Problems found while drawing at this time (a value out of its domain…). */
   errors: string[];
+  /** Outlines of objects as polylines (page mm), for pointOn. */
+  paths: Record<string, [number, number][][]>;
   /** Every text size used, in pt (formulas included). For journal presets. */
   textSizes: number[];
 }
@@ -105,6 +113,8 @@ type Pt = (v: Values, a: Anchors) => [number, number];
 
 interface Out {
   item(i: Omit<Item, 'id'>): void;
+  /** The object's outline as a polyline, for points placed on it (pointOn). */
+  path(points: (readonly [number, number])[]): void;
   textSize(pt: number): void;
   anchor(name: string, p: [number, number]): void;
   extend(points: (readonly [number, number])[], pad?: number): void;
@@ -113,9 +123,34 @@ interface Out {
 
 interface CompiledObject {
   id: string;
+  /** Objects whose anchors or outline it uses. */
   deps: string[];
   aux: boolean;
   draw: (v: Values, a: Anchors, out: Out) => void;
+  /** Model names its own properties read (not through other objects). */
+  reads: string[];
+}
+
+/** What an object depends on, through its own expressions and the objects it is attached to. */
+export interface ObjectInfo {
+  /** Parameters (direct or through derived quantities and other objects). */
+  params: string[];
+  /** Model names its own properties read directly. */
+  reads: string[];
+  /** Objects it uses, directly or indirectly. */
+  uses: string[];
+  usesTime: boolean;
+  /** Parameter named by the object's drag hint. */
+  drag?: string;
+}
+
+/** What a check depends on. */
+export interface CheckInfo {
+  index: number;
+  /** Objects it looks at (with what they are attached to). */
+  objects: string[];
+  params: string[];
+  usesTime: boolean;
 }
 
 export interface CompiledDiagram {
@@ -128,6 +163,16 @@ export interface CompiledDiagram {
   texts: string[];
   /** Has formulas: the formula engine must be loaded. */
   hasMath: boolean;
+  /** Dependencies of every object that compiled. */
+  info: Record<string, ObjectInfo>;
+  /** Dependencies of every compiled check, in the order of `checks`. */
+  checkInfo: CheckInfo[];
+  /** Internal: where pointOn reads outlines while a scene is built. */
+  bindPaths(paths: Record<string, [number, number][][]>): void;
+  /** Internal: objects the checks look at (filled on first use). */
+  checkObjects?: Set<string>;
+  /** Times of a strobe figure (seconds), from the values at the static time. */
+  snapshotTimes?: (v: Values) => number[];
 }
 
 const ANCHOR = /^([\p{L}_][\p{L}\p{N}_]*)\.([\p{L}_][\p{L}\p{N}_]*)$/u;
@@ -165,6 +210,10 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
 
   // ---- property compilers ---------------------------------------------------
   const expressions: ModelExpression[] = [];
+  /** While an object compiles: the model names its properties read. */
+  let collect: Set<string> | null = null;
+  /** Outlines of the scene being built, for pointOn. */
+  let livePaths: Record<string, [number, number][][]> = {};
   const scalar = (path: string, e: Expr | undefined, dims: Dims, fallback?: number, unitHint = 'cm'): Num | null => {
     if (e === undefined) {
       if (fallback !== undefined) return () => fallback;
@@ -188,6 +237,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
     }
     const x = model.expression(path, e);
     expressions.push(x);
+    x.reads.forEach((r) => collect?.add(r));
     x.errors.forEach((m) => errors.push(m.message));
     if (x.errors.length || !x.type) return null;
     if (x.type.kind !== 'num' || !dimsEqual(x.type.dims, dims)) {
@@ -221,6 +271,23 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
     if (p === undefined) {
       err(path, '缺少这个点');
       return null;
+    }
+    if (p && typeof p === 'object' && !Array.isArray(p)) {
+      const on = (p as { on?: unknown }).on;
+      if (typeof on !== 'string' || !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(on)) {
+        err(`${path}.on`, "要写出点所在的对象，例如 pointOn('track', 's')");
+        return null;
+      }
+      const s = scalar(`${path}.s`, (p as { s?: Expr }).s, NONE);
+      if (!s) return null;
+      deps.push(on);
+      return (v) => {
+        const u = s(v);
+        if (!(u >= -1e-12 && u <= 1 + 1e-12)) throw new Error(`${path}.s：位置参数要在 0 到 1 之间，现在是 ${u}`);
+        const pieces = livePaths[on];
+        if (!pieces?.length) throw new Error(`${path}：${on} 没有可以放点的轮廓（直线、折线、矩形、圆、圆弧、地面、曲线才有）`);
+        return pointAlong(pieces, Math.min(1, Math.max(0, u)));
+      };
     }
     if (typeof p === 'string') {
       const m = ANCHOR.exec(p);
@@ -271,6 +338,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
     for (const m of parts.filter((_, i) => i % 2 === 0).join(' ').matchAll(/\{([^{}]*)\}/g)) {
       const name = /^\s*([\p{L}_][\p{L}\p{N}_]*)/u.exec(m[1])?.[1];
       if (name && !model.quantities.has(name)) err(path, `占位符 {${m[1]}} 里的 ${name} 不存在`);
+      else if (name) collect?.add(name);
     }
     return template;
   };
@@ -384,24 +452,10 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
     return c.values.map((x) => toSI(x, u));
   };
 
-  for (const [id, obj] of Object.entries(asset.objects ?? {})) {
-    const path = `objects.${id}`;
-    if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(id)) {
-      err(path, `对象名 "${id}" 只能用字母、数字和下划线`);
-      continue;
-    }
-    if (id === 'page') {
-      err(path, '"page" 是保留名（代表整个画幅）');
-      continue;
-    }
-    const o = obj as DiagramObject;
-    const f = frameOf(path, o.frame);
-    if (!f) continue;
-    const deps: string[] = [];
-    const before = errors.length;
-    const st = strokeStyle(o);
-    let draw: CompiledObject['draw'] | null = null;
-
+  type Draw = CompiledObject['draw'];
+  // (the switch keeps the indentation it had inside the object loop)
+  const compileShape = (path: string, o: Shape, f: Frame, deps: string[], st: Partial<Item>): Draw | null => {
+    let draw: Draw | null = null;
     switch (o.type) {
       case 'line': {
         const a = point(`${path}.from`, o.from, f, deps);
@@ -411,6 +465,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
             const p = a(v, an);
             const q = b(v, an);
             drawLine(p, q, o.arrow, st, out);
+            out.path([p, q]);
             out.anchor('start', p);
             out.anchor('end', q);
             out.anchor('mid', [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
@@ -424,6 +479,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
           draw = (v, an, out) => {
             const ps = pts.map((p) => p!(v, an));
             out.item({ ...st, d: polyline(ps, o.closed) });
+            out.path(o.closed ? [...ps, ps[0]] : ps);
             out.extend(ps, st.width! / 2);
             ps.forEach((p, i) => out.anchor(`p${i}`, p));
             out.anchor('start', ps[0]);
@@ -454,6 +510,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
             const at = (dx: number, dy: number): [number, number] => [cx + dx * Math.cos(t) - dy * Math.sin(t), cy + dx * Math.sin(t) + dy * Math.cos(t)];
             const corners = [at(-W / 2, -H / 2), at(W / 2, -H / 2), at(W / 2, H / 2), at(-W / 2, H / 2)];
             out.extend(corners, st.width! / 2);
+            out.path([...corners, corners[0]]);
             out.anchor('center', [cx, cy]);
             out.anchor('left', at(-W / 2, 0));
             out.anchor('right', at(W / 2, 0));
@@ -476,6 +533,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
             const R = r(v);
             out.item({ ...st, d: `M${n(cx - R)} ${n(cy)}A${n(R)} ${n(R)} 0 1 0 ${n(cx + R)} ${n(cy)}A${n(R)} ${n(R)} 0 1 0 ${n(cx - R)} ${n(cy)}Z` });
             out.extend([[cx - R, cy - R], [cx + R, cy + R]], st.width! / 2);
+            out.path(arcPoints(cx, cy, R, 0, 2 * Math.PI, 1));
             out.anchor('center', [cx, cy]);
             out.anchor('left', [cx - R, cy]);
             out.anchor('right', [cx + R, cy]);
@@ -510,6 +568,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
             if (o.type === 'arc') {
               out.item({ ...st, d: `M${n(p0[0])} ${n(p0[1])}A${n(R)} ${n(R)} 0 ${large} ${sweep} ${n(p1[0])} ${n(p1[1])}`, fill: 'none' });
               out.extend(pts.slice(0, 2).concat(pts.slice(3)), st.width! / 2);
+              out.path(arcPoints(cx, cy, R, t0, t1, sy));
               out.anchor('center', [cx, cy]);
               out.anchor('start', p0);
               out.anchor('end', p1);
@@ -581,6 +640,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
               pts.push(s1);
             }
             out.item({ ...st, d: strokes.join(''), fill: 'none' });
+            out.path([p, q]);
             out.extend(pts, st.width! / 2);
             out.anchor('start', p);
             out.anchor('end', q);
@@ -779,6 +839,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
         if (!fn) err(`${path}.fn`, '函数要写成表达式字符串，例如 \'A * sin(omega * x)\'');
         else {
           expressions.push(fn);
+          fn.reads.filter((r) => r !== varName).forEach((r) => collect?.add(r));
           fn.errors.forEach((m) => errors.push(m.message));
           if (!fn.errors.length && fn.type && (fn.type.kind !== 'num' || !dimsEqual(fn.type.dims, f.y.dims))) {
             err(`${path}.fn`, `函数值需要 ${describeDims(f.y.dims)}（y 轴），这里是 ${fn.type.kind === 'num' ? describeDims(fn.type.dims) : '真假判断'}`);
@@ -797,6 +858,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
             const pieces = sampleCurve(curve, a, b, CURVE_TOLERANCE);
             out.item({ ...st, d: pieces.map((p) => polyline(p)).join(''), fill: 'none' });
             pieces.forEach((p) => out.extend(p, st.width! / 2));
+            pieces.forEach((p) => out.path(p));
             if (pieces.length) {
               out.anchor('start', pieces[0][0]);
               const last = pieces[pieces.length - 1];
@@ -820,6 +882,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
             if (o.type === 'dataLine') {
               out.item({ ...st, d: polyline(pts), fill: 'none' });
               out.extend(pts, st.width! / 2);
+              out.path(pts);
               return;
             }
             const R = markerSize / 2;
@@ -845,7 +908,75 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
       default:
         err(path, `不认识的对象类型 ${JSON.stringify((o as { type?: string }).type)}`);
     }
-    if (draw && errors.length === before) objects.push({ id, deps, aux: !!o.aux, draw });
+    return draw;
+  };
+
+  /** n copies of a shape, each moved by k × step (in the frame's units). */
+  const compileRepeat = (path: string, o: Extract<DiagramObject, { type: 'repeat' }>, f: Frame, deps: string[]): Draw | null => {
+    if (!o.of || typeof o.of !== 'object' || (o.of as { type?: string }).type === 'repeat') {
+      err(`${path}.of`, '要写出被重复的对象（不能再是 repeat）');
+      return null;
+    }
+    const inner = o.of;
+    const fi = inner.frame === undefined ? f : frameOf(`${path}.of`, inner.frame);
+    const count = scalar(`${path}.count`, o.count, NONE);
+    const hint = f === frames.get('page') ? 'mm' : 'cm';
+    const sx = scalar(`${path}.step[0]`, o.step?.[0], f.x.dims, undefined, hint);
+    const sy = scalar(`${path}.step[1]`, o.step?.[1], f.y.dims, undefined, hint);
+    const shape = fi && compileShape(`${path}.of`, inner, fi, deps, strokeStyle(inner));
+    if (!shape || !count || !sx || !sy) return null;
+    return (v, an, out) => {
+      const nRaw = count(v);
+      const k = Math.round(nRaw);
+      if (!(Math.abs(nRaw - k) < 1e-9) || k < 0 || k > 1000) throw new Error(`${path}.count：个数必须是 0 到 1000 的整数，现在是 ${nRaw}`);
+      for (let i = 0; i < k; i++) {
+        const dx = sx(v) * i * f.x.factor;
+        const dy = (f.yUp ? -1 : 1) * sy(v) * i * f.y.factor;
+        const move = (p: readonly [number, number]): [number, number] => [p[0] + dx, p[1] + dy];
+        const shift = `translate(${n(dx)} ${n(dy)})`;
+        shape(v, an, {
+          item: (it) => out.item(i === 0 ? it : { ...it, transform: it.transform ? `${shift} ${it.transform}` : shift }),
+          textSize: (pt) => out.textSize(pt),
+          anchor: (name, p) => {
+            const q = move(p);
+            if (i === 0) out.anchor(name, q);
+            out.anchor(`${name}_${i}`, q);
+          },
+          extend: (pts, pad) => out.extend(pts.map(move), pad),
+          box: (b) => out.box({ x0: b.x0 + dx, y0: b.y0 + dy, x1: b.x1 + dx, y1: b.y1 + dy }),
+          path: (pts) => out.path(pts.map(move)),
+        });
+      }
+    };
+  };
+
+  for (const [id, obj] of Object.entries(asset.objects ?? {})) {
+    const path = `objects.${id}`;
+    if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(id)) {
+      err(path, `对象名 "${id}" 只能用字母、数字和下划线`);
+      continue;
+    }
+    if (id === 'page') {
+      err(path, '"page" 是保留名（代表整个画幅）');
+      continue;
+    }
+    const o = obj as DiagramObject;
+    const f = frameOf(path, o.frame);
+    if (!f) continue;
+    const deps: string[] = [];
+    const before = errors.length;
+    const reads = new Set<string>();
+    collect = reads;
+    let draw: Draw | null = null;
+    if (o.type === 'repeat') draw = compileRepeat(path, o, f, deps);
+    else draw = compileShape(path, o, f, deps, strokeStyle(o));
+    collect = null;
+    if (o.drag !== undefined) {
+      const q = model.quantities.get(o.drag);
+      if (!q || q.kind !== 'param') err(`${path}.drag`, `拖动提示 ${JSON.stringify(o.drag)} 不是参数`);
+      else if (q.fixed) err(`${path}.drag`, `${o.drag} 是固定参数，不能拖动`);
+    }
+    if (draw && errors.length === before) objects.push({ id, deps, aux: !!o.aux, draw, reads: [...reads] });
   }
 
   // anchor references: only to objects that exist, drawn before; no cycles
@@ -870,18 +1001,70 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
   };
   objects.forEach((o) => visit(o, []));
 
+  const info: Record<string, ObjectInfo> = {};
+  const paramsOf = (names: Iterable<string>) => {
+    const out = new Set<string>();
+    for (const r of names) for (const p of model.upstreamParams(r)) out.add(p);
+    return out;
+  };
+  const timeIn = (names: string[]) => names.some((r) => r === 't' || !!model.quantities.get(r)?.usesTime);
+  for (const o of ordered) {
+    const params = paramsOf(o.reads);
+    const uses = new Set<string>();
+    let usesTime = timeIn(o.reads);
+    for (const d of o.deps) {
+      const di = info[d];
+      if (!di) continue;
+      uses.add(d);
+      di.uses.forEach((u) => uses.add(u));
+      di.params.forEach((p) => params.add(p));
+      usesTime ||= di.usesTime;
+    }
+    const drag = (asset.objects[o.id] as { drag?: string }).drag;
+    info[o.id] = { params: [...params], reads: o.reads, uses: [...uses], usesTime, ...(drag ? { drag } : {}) };
+  }
+
+  // ---- strobe figure ----------------------------------------------------------------------------
+  let snapshotTimes: CompiledDiagram['snapshotTimes'];
+  if (asset.snapshots !== undefined) {
+    const sn = asset.snapshots;
+    const list = Array.isArray(sn?.at) ? sn.at : [];
+    if (list.length < 2 || list.length > 12) err('snapshots.at', '频闪图要写 2 到 12 个时刻');
+    if (sn?.fade !== undefined && !(sn.fade > 0 && sn.fade <= 1)) err('snapshots.fade', '淡显程度要在 0 到 1 之间');
+    const fs = list.map((e, i) => scalar(`snapshots.at[${i}]`, e, TIME));
+    if (fs.every(Boolean) && list.length >= 2) snapshotTimes = (v) => fs.map((f) => f!(v));
+  }
+
   // ---- checks -------------------------------------------------------------------------------
   const checks: CompiledDiagram['checks'] = [];
+  const checkInfo: CheckInfo[] = [];
+  const lookAt = (index: number, ids: string[], names: string[] = []) => {
+    const objs = new Set<string>();
+    for (const id of ids) {
+      if (!info[id]) continue;
+      objs.add(id);
+      info[id].uses.forEach((u) => objs.add(u));
+    }
+    const params = paramsOf(names);
+    let usesTime = timeIn(names);
+    for (const id of objs) {
+      info[id]?.params.forEach((p) => params.add(p));
+      usesTime ||= !!info[id]?.usesTime;
+    }
+    checkInfo.push({ index, objects: [...objs], params: [...params], usesTime });
+  };
   (asset.checks ?? []).forEach((c, index) => {
     const path = `checks[${index}]`;
-    const result = (ok: boolean, message: string): CheckResult => ({ index, kind: c.kind, ok, message });
+    const result = (ok: boolean, message: string, margin?: number): CheckResult => ({ index, kind: c.kind, ok, message, ...(margin !== undefined ? { margin } : {}) });
     switch (c?.kind) {
       case 'holds': {
         const x = model.expression(path, c.expr);
         x.errors.forEach((m) => errors.push(m.message));
         if (!x.errors.length && x.type?.kind !== 'bool') err(path, 'holds 需要一个判断，例如 L0 - A > 1 cm');
-        if (!x.errors.length && x.type?.kind === 'bool')
+        if (!x.errors.length && x.type?.kind === 'bool') {
           checks.push((v) => result(x.run(v) === true, c.message ?? c.expr));
+          lookAt(index, [], x.reads);
+        }
         break;
       }
       case 'attached': {
@@ -891,6 +1074,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
           if (!m) err(path, `"${ref}" 不是锚点`);
           else if (!ids.has(m[1])) err(path, `没有对象 ${m[1]}`);
         }
+        if (tol) lookAt(index, [c.a, c.b].map((r) => ANCHOR.exec(r ?? '')?.[1] ?? ''));
         if (tol)
           checks.push((v, scene) => {
             const a = scene.anchors[c.a];
@@ -898,7 +1082,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
             if (!a || !b) return result(false, `${!a ? c.a : c.b} 不存在`);
             const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
             const limit = c.tolerance === undefined ? 1e-3 : tol(v) * 1000;
-            return result(d <= limit, `${c.a} 与 ${c.b} 相连（相距 ${n(d)} mm）`);
+            return result(d <= limit, `${c.a} 与 ${c.b} 相连（相距 ${n(d)} mm）`, limit - d);
           });
         break;
       }
@@ -906,22 +1090,30 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
       case 'noOverlap': {
         if (!Array.isArray(c.objects) || !c.objects.length) err(path, '要列出对象');
         for (const id of c.objects ?? []) if (!ids.has(id)) err(path, `没有对象 ${id}`);
+        lookAt(index, Array.isArray(c.objects) ? c.objects : []);
         checks.push((_v, scene) => {
           if (c.kind === 'inside') {
+            let margin = Infinity;
             const outside = c.objects.filter((id) => {
               const b = scene.boxes[id];
-              return b && (b.x0 < -1e-9 || b.y0 < -1e-9 || b.x1 > scene.width + 1e-9 || b.y1 > scene.height + 1e-9);
+              if (!b) return false;
+              margin = Math.min(margin, b.x0, b.y0, scene.width - b.x1, scene.height - b.y1);
+              return b.x0 < -1e-9 || b.y0 < -1e-9 || b.x1 > scene.width + 1e-9 || b.y1 > scene.height + 1e-9;
             });
-            return result(!outside.length, c.message ?? (outside.length ? `${outside.join('、')} 超出画幅` : '都在画幅内'));
+            return result(!outside.length, c.message ?? (outside.length ? `${outside.join('、')} 超出画幅` : '都在画幅内'), Number.isFinite(margin) ? margin : undefined);
           }
           const hits: string[] = [];
+          let margin = Infinity;
           for (let i = 0; i < c.objects.length; i++)
             for (let j = i + 1; j < c.objects.length; j++) {
               const a = scene.boxes[c.objects[i]];
               const b = scene.boxes[c.objects[j]];
-              if (a && b && intersects(a, b)) hits.push(`${c.objects[i]} 与 ${c.objects[j]}`);
+              if (!a || !b) continue;
+              // gap between the boxes along the axis where they are apart; negative when they overlap
+              margin = Math.min(margin, Math.max(b.x0 - a.x1, a.x0 - b.x1, b.y0 - a.y1, a.y0 - b.y1));
+              if (intersects(a, b)) hits.push(`${c.objects[i]} 与 ${c.objects[j]}`);
             }
-          return result(!hits.length, c.message ?? (hits.length ? `${hits.join('、')} 重叠` : '互不重叠'));
+          return result(!hits.length, c.message ?? (hits.length ? `${hits.join('、')} 重叠` : '互不重叠'), Number.isFinite(margin) ? margin : undefined);
         });
         break;
       }
@@ -930,7 +1122,21 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
     }
   });
 
-  return { asset, errors, model, objects: ordered, checks, texts, hasMath };
+  return {
+    asset,
+    errors,
+    model,
+    objects: ordered,
+    checks,
+    texts,
+    hasMath,
+    info,
+    checkInfo,
+    snapshotTimes,
+    bindPaths: (p) => {
+      livePaths = p;
+    },
+  };
 }
 
 /** Text and formulas, alternating: "a $x$ b" → ["a ", "x", " b"]. A literal dollar is written \$. */
@@ -949,9 +1155,17 @@ function formatTickRaw(si: number, unit: string | undefined, format: string | un
   return formatValue((si * u.div) / u.mul, '', format ?? '.3g');
 }
 
+export interface BuildOptions {
+  /** Draw only these objects (the caller includes what they are attached to). Checks are then skipped. */
+  only?: ReadonlySet<string>;
+  /** Draw only what the checks look at, then run the checks. For scans and drag limits. */
+  forChecks?: boolean;
+}
+
 /** Draws the diagram at time t (seconds), with parameter values overridden (in their own units). */
-export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: Record<string, number> = {}): Scene {
+export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: Record<string, number> = {}, options: BuildOptions = {}): Scene {
   const scene: Scene = {
+    paths: {},
     width: c.asset.size?.width ?? 0,
     height: c.asset.size?.height ?? 0,
     items: [],
@@ -974,7 +1188,10 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
     scene.errors.push(e instanceof Error ? e.message : String(e));
     return scene;
   }
+  c.bindPaths(scene.paths);
+  const only = options.forChecks ? (c.checkObjects ??= new Set(c.checkInfo.flatMap((i) => i.objects))) : options.only;
   for (const o of c.objects) {
+    if (only && !only.has(o.id)) continue;
     const boxPts: [number, number][] = [];
     let box: Box | null = null;
     const out: Out = {
@@ -990,6 +1207,9 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
       },
       box: (b) => {
         boxPts.push([b.x0, b.y0], [b.x1, b.y1]);
+      },
+      path: (pts) => {
+        if (pts.length > 1) (scene.paths[o.id] ??= []).push(pts.map((p) => [p[0], p[1]] as [number, number]));
       },
     };
     try {
@@ -1009,6 +1229,7 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
       scene.boxes[o.id] = box;
     }
   }
+  if (options.only && !options.forChecks) return scene;
   for (const check of c.checks) {
     try {
       scene.checks.push(check(values, scene));
@@ -1017,4 +1238,79 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
     }
   }
   return scene;
+}
+
+/** Points on an arc from angle a to b (radians, frame convention), at most 2° apart. */
+function arcPoints(cx: number, cy: number, r: number, a: number, b: number, sy: number): [number, number][] {
+  const k = Math.max(2, Math.ceil(Math.abs(b - a) / (Math.PI / 90)));
+  return Array.from({ length: k + 1 }, (_, i) => {
+    const t = a + ((b - a) * i) / k;
+    return [cx + r * Math.cos(t), cy + sy * r * Math.sin(t)] as [number, number];
+  });
+}
+
+/** The point at fraction u (0–1) of the total length of a set of polylines. */
+export function pointAlong(pieces: [number, number][][], u: number): [number, number] {
+  const segs: [readonly [number, number], readonly [number, number], number][] = [];
+  let total = 0;
+  for (const p of pieces)
+    for (let i = 1; i < p.length; i++) {
+      const L = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+      segs.push([p[i - 1], p[i], L]);
+      total += L;
+    }
+  if (!segs.length) return pieces[0]?.[0] ?? [0, 0];
+  let left = u * total;
+  for (const [a, b, L] of segs) {
+    if (left <= L) {
+      const f = L > 0 ? left / L : 0;
+      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+    }
+    left -= L;
+  }
+  const last = segs[segs.length - 1][1];
+  return [last[0], last[1]];
+}
+
+/**
+ * The figure as exported: the scene at the static time, or, for a strobe figure,
+ * the moments overlaid. Moving objects appear once per moment (earlier ones
+ * fainter, ids marked id@k); still ones once. Checks hold for every moment:
+ * a check is reported failing if it fails at any of them.
+ */
+export function buildFigure(c: CompiledDiagram, overrides: Record<string, number> = {}): Scene {
+  const at = c.asset.at ?? 0;
+  if (!c.snapshotTimes || c.errors.length) return buildScene(c, at, overrides);
+  let times: number[];
+  try {
+    const si: Record<string, number> = {};
+    for (const [k, v] of Object.entries(overrides)) {
+      const q = c.model.quantities.get(k);
+      if (q?.kind === 'param') si[k] = toSI(v, q.unit);
+    }
+    times = c.snapshotTimes(c.model.evaluate(at, si));
+  } catch (e) {
+    const scene = buildScene(c, at, overrides);
+    scene.errors.push(e instanceof Error ? e.message : String(e));
+    return scene;
+  }
+  const scenes = times.map((t) => buildScene(c, t, overrides));
+  const last = scenes[scenes.length - 1];
+  const fade = c.asset.snapshots?.fade ?? 0.3;
+  const out: Scene = { ...last, items: [], errors: [...new Set(scenes.flatMap((s) => s.errors))], textSizes: [...new Set(scenes.flatMap((s) => s.textSizes))] };
+  const moving = (id: string) => !!c.info[id]?.usesTime;
+  scenes.forEach((s, k) => {
+    const opacity = scenes.length === 1 ? 1 : fade + ((1 - fade) * k) / (scenes.length - 1);
+    for (const item of s.items) {
+      if (!moving(item.id)) {
+        if (k === scenes.length - 1) out.items.push(item);
+        continue;
+      }
+      out.items.push(k === scenes.length - 1 ? item : { ...item, id: `${item.id}@${k}`, opacity: (item.opacity ?? 1) * opacity });
+    }
+  });
+  // still objects first (in drawing order), then the moments from earliest to latest
+  out.items.sort((a, b) => Number(a.id.includes('@') || moving(a.id)) - Number(b.id.includes('@') || moving(b.id)));
+  out.checks = last.checks.map((r) => scenes.map((s) => s.checks.find((x) => x.index === r.index)!).find((x) => x && !x.ok) ?? r);
+  return out;
 }

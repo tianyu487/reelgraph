@@ -11,7 +11,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { launchBrowser } from './render-core.mjs';
-import { createProjectServer, packageDir } from './vite-config.mjs';
+import { fileURLToPath } from 'node:url';
+import { createProjectServer } from './vite-config.mjs';
+
+/** The server module that draws figures (also loaded by the dev server's /api/figure). */
+export const figureModule = fileURLToPath(new URL('../src/server/figure.tsx', import.meta.url));
 
 const FORMATS = ['svg', 'pdf', 'png'];
 
@@ -86,7 +90,7 @@ export async function exactPageSize(pdfBytes, widthMm, heightMm) {
 export async function loadFigures({ projectDir, ids = [], at }) {
   const server = await createProjectServer(projectDir, { middlewareMode: true, hmr: false });
   try {
-    const { renderFigures } = await server.ssrLoadModule(path.join(packageDir, 'src/server/figure.tsx'));
+    const { renderFigures } = await server.ssrLoadModule(figureModule);
     const project = (await server.ssrLoadModule(path.join(projectDir, 'video.tsx'))).default;
     let patch = {};
     try {

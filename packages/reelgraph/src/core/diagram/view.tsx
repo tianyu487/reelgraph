@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useFrame } from '../runtime';
-import { buildScene, compileDiagram, type Item } from './build';
+import { buildScene, compileDiagram, type CompiledDiagram, type Item } from './build';
 import { prepareDiagram } from './index';
 import type { DiagramAsset } from './types';
 
@@ -15,6 +15,17 @@ export async function diagramsSettled(): Promise<void> {
 }
 
 const prepared = new WeakSet<object>();
+
+/**
+ * While editing, a diagram whose code is broken keeps showing its last valid
+ * picture (with a note), so a half-typed expression does not blank the stage.
+ * Exports turn this off: there a broken diagram must fail, not show old content.
+ */
+const lastValid = new Map<string, CompiledDiagram>();
+let keepLastValid = true;
+export function setKeepLastValid(on: boolean) {
+  keepLastValid = on;
+}
 
 function ItemView({ item }: { item: Item }) {
   const common = {
@@ -44,9 +55,11 @@ const errorStyle: CSSProperties = {
   whiteSpace: 'pre-wrap',
 };
 
-export function DiagramView({ asset, background = '#ffffff' }: { asset: DiagramAsset; background?: string }) {
+export function DiagramView({ asset, id, background = '#ffffff' }: { asset: DiagramAsset; id?: string; background?: string }) {
   const { frame, fps } = useFrame();
-  const compiled = useMemo(() => compileDiagram(asset), [asset]);
+  const fresh = useMemo(() => compileDiagram(asset), [asset]);
+  const stale = fresh.errors.length && keepLastValid && id ? lastValid.get(id) : undefined;
+  const compiled = stale ?? fresh;
   const [ready, setReady] = useState(() => prepared.has(compiled));
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -66,6 +79,7 @@ export function DiagramView({ asset, background = '#ffffff' }: { asset: DiagramA
     };
   }, [compiled]);
 
+  if (ready && id && !compiled.errors.length && compiled === fresh) lastValid.set(id, compiled);
   if (compiled.errors.length) return <div style={errorStyle}>{`图示有 ${compiled.errors.length} 处错误：\n${compiled.errors.slice(0, 6).join('\n')}`}</div>;
   if (loadError) return <div style={errorStyle}>{loadError}</div>;
   if (!ready && !prepared.has(compiled)) return null;
@@ -85,7 +99,12 @@ export function DiagramView({ asset, background = '#ffffff' }: { asset: DiagramA
       {scene.items.filter((i) => !i.aux).map((item, i) => (
         <ItemView key={i} item={item} />
       ))}
-      {scene.errors.length > 0 && (
+      {stale && (
+        <text x={2} y={4} fontSize={3} fill="#d55e00">
+          {`代码有 ${fresh.errors.length} 处错误，这里显示的是上一次有效的画面`}
+        </text>
+      )}
+      {!stale && scene.errors.length > 0 && (
         <text x={2} y={4} fontSize={3} fill="#d55e00">
           {scene.errors[0]}
         </text>

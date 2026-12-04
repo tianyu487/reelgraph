@@ -12,7 +12,10 @@ import type { CueInput } from '../core/captions';
 import { loadFontsFor } from '../core/fonts';
 import { audioClips, captionCues, sequenceEntries, totalFrames, type AudioClip, type SequenceEntry } from '../core/timeline';
 import { VideoView } from '../core/view';
-import { diagramsSettled } from '../core/diagram/view';
+import { diagramsSettled, setKeepLastValid } from '../core/diagram/view';
+
+// an export must show the code as it is: a broken diagram fails, it never shows an older picture
+setKeepLastValid(false);
 
 declare global {
   interface Window {

@@ -1,0 +1,272 @@
+/**
+ * The diagram view (phase 3), on a throwaway copy of examples/figures with its own dev server.
+ * Positions are page millimetres of the figure, converted to the screen by the canvas itself.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { figuresDir } from '../tests/demo-copy.mjs';
+
+const dir = process.env.REELGRAPH_E2E_FIGURES!;
+const url = process.env.REELGRAPH_E2E_FIGURES_URL!;
+const canvasFile = path.join(dir, 'canvas.json');
+const springFile = path.join(dir, 'spring.ts');
+const pristine = fs.readFileSync(path.join(figuresDir, 'spring.ts'), 'utf8');
+const canvasJson = () => JSON.parse(fs.readFileSync(canvasFile, 'utf8'));
+const A = () => canvasJson().assets?.oscillator?.params?.A?.value;
+
+const PT = 25.4 / 72;
+const OMEGA = Math.sqrt(20 / 0.5);
+
+/** The spring example with some text replaced. */
+function variant(changes: [string, string][]) {
+  let s = pristine;
+  for (const [from, to] of changes) {
+    expect(s).toContain(from);
+    s = s.replace(from, to);
+  }
+  return s;
+}
+
+async function openDiagrams(page: Page, source = pristine, which?: string) {
+  if (fs.readFileSync(springFile, 'utf8') !== source) {
+    fs.writeFileSync(springFile, source);
+    await page.waitForTimeout(1500); // let the dev server see it
+  }
+  fs.writeFileSync(canvasFile, '{}\n');
+  await page.goto(`${url}/`);
+  await expect(page.locator('.react-flow__node').first()).toBeVisible();
+  await page.locator('.tab', { hasText: '图示' }).click();
+  if (which) await page.locator('.diagram-bar select').selectOption({ label: which });
+  await expect(page.locator('[data-testid=diagram-canvas] [data-object]').first()).toBeVisible();
+}
+
+test.afterAll(() => {
+  fs.writeFileSync(springFile, pristine);
+  fs.writeFileSync(canvasFile, '{}\n');
+});
+
+/** Page mm of the figure → screen pixels. */
+const screen = (page: Page, x: number, y: number) =>
+  page.locator('[data-testid=diagram-canvas]').evaluate(
+    (svg, [x, y]) => {
+      const q = new DOMPoint(x, y).matrixTransform((svg as SVGSVGElement).getScreenCTM()!);
+      return { x: q.x, y: q.y };
+    },
+    [x, y],
+  );
+
+async function dragMm(page: Page, from: [number, number], to: [number, number], opts: { steps?: number; alt?: boolean; hold?: boolean } = {}) {
+  const a = await screen(page, ...from);
+  const b = await screen(page, ...to);
+  if (opts.alt) await page.keyboard.down('Alt');
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  const steps = opts.steps ?? 8;
+  for (let i = 1; i <= steps; i++) await page.mouse.move(a.x + ((b.x - a.x) * i) / steps, a.y + ((b.y - a.y) * i) / steps);
+  if (!opts.hold) await page.mouse.up();
+  if (opts.alt) await page.keyboard.up('Alt');
+}
+
+const group = (page: Page, id: string) => page.locator(`[data-testid=diagram-canvas] g[data-object="${id}"]`);
+const html = (page: Page, id: string) => group(page, id).evaluateAll((gs) => gs.map((g) => g.innerHTML).join('\n'));
+const tip = (page: Page) => page.locator('.diagram-tip');
+const paramInput = (page: Page, name: string) => page.locator(`[data-param="${name}"] input[type=number]`);
+
+// the block at t = 0: centre (12 + 700 (L0 + A + 1 cm), 33 − 7) mm, 14 mm square
+const blockGrip: [number, number] = [12 + 700 * 0.1 - 5, 30]; // inside the block, away from the "m" label
+
+test('dragging the block changes only A; everything that does not depend on A stays identical; undo restores', async ({ page }) => {
+  await openDiagrams(page);
+  const untouched = ['wall', 'floor', 'rest', 'law', 'period'];
+  const before = Object.fromEntries(await Promise.all(untouched.map(async (id) => [id, await html(page, id)])));
+  const blockBefore = await html(page, 'block');
+  // law and period sit in this band, nothing that depends on A does
+  const band = async () => {
+    const a = await screen(page, 0, 37);
+    const b = await screen(page, 120, 50);
+    return page.screenshot({ clip: { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y } });
+  };
+  const pixelsBefore = await band();
+
+  // first press: the block depends on several parameters, so we are asked which one
+  const grip = await screen(page, ...blockGrip);
+  await page.mouse.click(grip.x, grip.y);
+  const chooser = page.locator('.diagram-chooser');
+  await expect(chooser).toBeVisible();
+  await expect(chooser.locator('button')).toContainText(['弹簧原长 L0', '振幅 A']);
+  await chooser.locator('button', { hasText: '振幅 A' }).click();
+
+  // at t = 0, x = A: 7 mm on the page is 1 cm of A
+  await dragMm(page, blockGrip, [blockGrip[0] + 7, blockGrip[1]], { hold: true });
+  await expect(tip(page)).toHaveText('振幅 A = 4.0 cm');
+  await page.mouse.up();
+  await expect.poll(canvasJson).toEqual({ assets: { oscillator: { params: { A: { value: 0.04 } } } } });
+  await expect(paramInput(page, 'A')).toHaveValue('4');
+  await expect(page.locator('[data-param="A"] .param-code')).toHaveText('代码里：3.0 cm');
+
+  for (const id of untouched) expect(await html(page, id), id).toBe(before[id]);
+  expect(await html(page, 'block')).not.toBe(blockBefore);
+  expect((await band()).equals(pixelsBefore)).toBe(true);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(canvasJson).toEqual({});
+  await expect(paramInput(page, 'A')).toHaveValue('3');
+  expect(await html(page, 'block')).toBe(blockBefore);
+
+  // the choice is remembered: no question the second time
+  await dragMm(page, blockGrip, [blockGrip[0] - 3.5, blockGrip[1]]);
+  await expect(chooser).toBeHidden();
+  await expect.poll(A).toBe(0.025);
+});
+
+test('when the position does not depend on A at this moment, dragging says so and changes nothing', async ({ page }) => {
+  await openDiagrams(page);
+  // φ = −π/2: at t = 0, cos(ωt + φ) = 0 and x does not change with A
+  await paramInput(page, 'phi').fill('-1.5707963267949');
+  await page.locator('.diagram-bar').click();
+  const grip: [number, number] = [12 + 700 * 0.07 - 5, 30]; // x = 0 now; the block's left edge is on the x = 0 guide
+  const p = await screen(page, ...grip);
+  await page.mouse.click(p.x, p.y);
+  await page.locator('.diagram-chooser button', { hasText: '振幅 A' }).click();
+  await dragMm(page, grip, [grip[0] + 7, grip[1]], { hold: true });
+  await expect(tip(page)).toContainText('这一时刻 block 的位置与 振幅 A 无关');
+  await page.mouse.up();
+  await expect.poll(() => canvasJson().assets?.oscillator?.params?.phi?.value).toBeCloseTo(-Math.PI / 2, 10);
+  expect(A()).toBeUndefined();
+});
+
+test('a drag stops where a check would fail; with Alt it goes through and the check turns red', async ({ page }) => {
+  // A may go up to 6 cm here, but the spring is crushed (L0 − A ≤ 1 cm) from 5 cm on
+  await openDiagrams(page, variant([["A: param(0.03, 'm', { min: 0, max: 0.04", "A: param(0.03, 'm', { min: 0, max: 0.06"]]));
+  const p = await screen(page, ...blockGrip);
+  await page.mouse.click(p.x, p.y);
+  await page.locator('.diagram-chooser button', { hasText: '振幅 A' }).click();
+  await dragMm(page, blockGrip, [blockGrip[0] + 7 * 2.5, blockGrip[1]], { hold: true }); // asks for 5.5 cm
+  await expect(tip(page)).toContainText('被检查拦住——最大压缩时弹簧不被压穿');
+  await page.mouse.up();
+  await expect.poll(A).toBe(0.049);
+  await expect(page.locator('.check-item', { hasText: '最大压缩时弹簧不被压穿' }).first()).toHaveClass(/is-ok/);
+
+  const now: [number, number] = [blockGrip[0] + 7 * 1.9, blockGrip[1]];
+  await dragMm(page, now, [now[0] + 7 * 0.6, now[1]], { alt: true });
+  await expect.poll(A).toBe(0.055);
+  await expect(page.locator('[aria-label="当前时刻的检查"] .check-item', { hasText: '最大压缩时弹簧不被压穿' })).toHaveClass(/is-bad/);
+});
+
+test('a check that fails later in time is found; clicking it jumps there and marks the object red', async ({ page }) => {
+  // the wall moved right: with A = 4 cm and φ = 3.14 the block leaves the page on its way out
+  await openDiagrams(
+    page,
+    variant([
+      ["lab: frame({ origin: [12, 33]", "lab: frame({ origin: [36, 33]"],
+      ["inside(['block', 'spring', 'law', 'period', 'ampl'])", "inside(['block', 'spring', 'ampl'])"],
+    ]),
+  );
+  await paramInput(page, 'A').fill('4');
+  await paramInput(page, 'phi').fill('3.14');
+  await page.locator('.diagram-bar').click();
+  const item = page.locator('[aria-label="随时间的检查"] .check-item');
+  await expect(item).toContainText('block 超出画幅');
+  // right edge 36 + 700 (L0 + x + 2 cm) + half the 0.7 pt stroke reaches 120 mm
+  const xc = (120 - 36 - 700 * 0.08 - (0.7 * PT) / 2) / 700;
+  const tTrue = (2 * Math.PI - Math.acos(xc / 0.04) - 3.14) / OMEGA;
+  const shown = Number(/t = ([\d.]+) s/.exec((await item.textContent()) ?? '')![1]);
+  expect(shown).toBeGreaterThanOrEqual(Math.floor(tTrue * 1000) / 1000);
+  expect(shown).toBeLessThanOrEqual(tTrue + 0.0015);
+
+  await item.click();
+  const t = Number(((await page.locator('.diagram-time output').textContent()) ?? '').replace(' s', ''));
+  expect(Math.abs(t - shown)).toBeLessThan(0.0015);
+  await expect(page.locator('[data-testid=diagram-canvas] g[data-red="block"]')).toHaveCount(1);
+  await expect(page.locator('[aria-label="当前时刻的检查"] .check-item', { hasText: '超出画幅' })).toHaveClass(/is-bad/);
+});
+
+test('the range scan finds the crushed spring of the original ranges and previews that case', async ({ page }) => {
+  await openDiagrams(
+    page,
+    variant([
+      ["A: param(0.03, 'm', { min: 0, max: 0.04", "A: param(0.03, 'm', { min: 0, max: 0.05"],
+      ["L0: param(0.06, 'm', { min: 0.06", "L0: param(0.06, 'm', { min: 0.04"],
+    ]),
+  );
+  // the current picture is fine
+  await expect(page.locator('.check-sum')).toHaveText('全部通过');
+  const found = page.locator('[aria-label="取值范围内的检查"] .check-item', { hasText: '最大压缩时弹簧不被压穿' });
+  await expect(found).toBeVisible({ timeout: 15_000 });
+  await expect(found).toContainText(/弹簧原长 L0 = [\d.]+ cm/);
+  await expect(found).toContainText(/振幅 A = [\d.]+ cm/);
+  const [, l0, a] = /L0 = ([\d.]+) cm.*A = ([\d.]+) cm|A = ([\d.]+) cm.*L0 = ([\d.]+) cm/.exec((await found.textContent()) ?? '')!;
+  expect(Number(l0) - Number(a)).toBeLessThanOrEqual(1 + 1e-9);
+
+  await found.click();
+  await expect(page.locator('.diagram-preview')).toContainText('正在预览');
+  expect(canvasJson()).toEqual({}); // previewing changes nothing
+  await page.locator('.diagram-preview button', { hasText: '退出预览' }).click();
+  await expect(page.locator('.diagram-preview')).toBeHidden();
+});
+
+test('dragging a ball along its track is continuous and stops at the end', async ({ page }) => {
+  await openDiagrams(page, pristine, '斜轨与光电门');
+  // the ball's centre runs on a line r above the rail, from (10 + r sinθ, 44 − (L sinθ + r cosθ)) mm
+  const th = (12 * Math.PI) / 180;
+  const start = [10 + 2 * Math.sin(th), 44 - (100 * Math.sin(th) + 2 * Math.cos(th))];
+  const dir = [Math.cos(th), Math.sin(th)]; // down the slope, on the page
+  const at = (u: number): [number, number] => [start[0] + dir[0] * 100 * u, start[1] + dir[1] * 100 * u];
+  const s = async () => Number(await paramInput(page, 's').inputValue());
+  expect(await s()).toBe(0.12);
+
+  const a = await screen(page, ...at(0.12));
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  let last = 0.12;
+  for (let k = 1; k <= 10; k++) {
+    const b = await screen(page, ...at(0.12 + 0.08 * k));
+    await page.mouse.move(b.x, b.y + 4); // a little off the track: projected onto it
+    const now = await s();
+    expect(now - last).toBeGreaterThan(0.06);
+    expect(now - last).toBeLessThan(0.1);
+    last = now;
+  }
+  const end = await screen(page, ...at(1.3));
+  await page.mouse.move(end.x, end.y);
+  await expect(tip(page)).toContainText('已到上限');
+  await page.mouse.up();
+  await expect.poll(() => canvasJson().assets?.track?.params?.s?.value).toBe(1);
+});
+
+test('a half-typed expression keeps the last valid picture and says what is wrong', async ({ page }) => {
+  await openDiagrams(page);
+  const c = await screen(page, 12 + 700 * 0.1, 26); // the "m" label in the block
+  await page.mouse.click(c.x, c.y);
+  await page.locator('.diagram-chooser button').first().click(); // close the question
+  const at = page.locator('input[aria-label="mLabel.at"]');
+  await expect(at).toHaveValue('block.center');
+  const label = await html(page, 'mLabel');
+
+  for (const text of ['block.', 'block.cen']) {
+    await at.fill(text);
+    await expect(page.locator('.diagram-error')).toContainText('画面保持上一次有效的状态');
+    expect(await html(page, 'mLabel')).toBe(label);
+  }
+  await expect(page.locator('.diagram-error')).toContainText('block 没有锚点 cen');
+  await at.fill('block.center');
+  await expect(page.locator('.diagram-error')).toBeHidden();
+});
+
+test('double-clicking a diagram on the stage opens it; figures export from the diagram view', async ({ page }) => {
+  await openDiagrams(page);
+  await page.locator('.tab', { hasText: '画面' }).click();
+  await page.locator('.scene-tab', { hasText: '斜面受力' }).click();
+  await page.locator('.hit').first().dblclick();
+  await expect(page.locator('.diagram-title')).toHaveText('斜面上的物块');
+  await expect(page.locator('.diagram-bar button', { hasText: '回到画面' })).toBeVisible();
+
+  await page.locator('button', { hasText: '导出 SVG / PDF / PNG' }).click();
+  const result = page.locator('.figure-export-result');
+  await expect(result).toContainText('已导出到 figures/', { timeout: 20_000 });
+  for (const f of ['incline.svg', 'incline.pdf', 'incline.png']) expect(fs.existsSync(path.join(dir, 'figures', f))).toBe(true);
+  const res = await page.request.get(`${url}/api/figure/file?name=incline.pdf`);
+  expect(res.headers()['content-type']).toBe('application/pdf');
+  expect((await res.body()).subarray(0, 5).toString()).toBe('%PDF-');
+});

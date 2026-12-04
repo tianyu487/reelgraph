@@ -8,12 +8,12 @@ export const incline = diagram({
   size: { width: 110, height: 72, unit: 'mm' },
   alt: '倾角 θ 的斜面上放着质量为 m 的物块，画出重力、支持力和摩擦力，箭头长度与力的大小成比例。',
   params: {
-    theta: param(30, 'deg', { min: 10, max: 40, label: '倾角' }),
-    m: param(2, 'kg', { min: 0.5, max: 3, label: '质量' }),
-    mu: param(0.25, '', { min: 0, max: 0.5, label: '动摩擦因数' }),
+    theta: param(30, 'deg', { min: 20, max: 30, label: '倾角' }),
+    m: param(2, 'kg', { min: 0.5, max: 2, label: '质量' }),
+    mu: param(0.25, '', { min: 0, max: 0.35, label: '动摩擦因数' }),
     g: param(9.80665, 'm/s^2', { fixed: true, label: '重力加速度', source: '标准重力加速度（CGPM 1901）' }),
-    base: param(9, 'cm', { min: 6, max: 10, label: '斜面底边' }),
-    d: param(5.2, 'cm', { min: 2, max: 7, label: '物块位置（沿斜面）' }),
+    base: param(9, 'cm', { min: 7, max: 10, label: '斜面底边' }),
+    d: param(5.2, 'cm', { min: 3, max: 5.5, label: '物块位置（沿斜面）' }),
     size: param(1.6, 'cm', { label: '物块边长', fixed: true }),
   },
   derived: {

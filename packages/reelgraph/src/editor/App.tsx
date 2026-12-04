@@ -6,6 +6,7 @@ import { FlowCanvas } from './FlowCanvas';
 import { Inspector } from './Inspector';
 import { BAKE_NOTE, LayersView } from './LayersView';
 import { Preview } from './Preview';
+import { DiagramEditor } from './DiagramEditor';
 import { StageEditor } from './StageEditor';
 import {
   duplicateAsset,
@@ -167,6 +168,7 @@ export function App() {
   const canRedo = useEditor((s) => s.future.length > 0);
   const orphanCount = useEditor((s) => s.orphans.length);
   const edits = useEditor((s) => listChanges(s.patch, s.base).length);
+  const hasDiagrams = useEditor((s) => Object.values(s.doc.assets).some((a) => a.type === 'diagram'));
   const [exporting, setExporting] = useState(false);
   const [aiOpen, setAiOpen] = useAiPanelOpen();
   // Left by the bake dialog just before the page reloads with the rewritten code. It is only
@@ -203,7 +205,7 @@ export function App() {
           <span className="brand-project">{name ?? '未命名视频'}</span>
         </div>
         <nav className="tabs" aria-label="视图">
-          {TABS.map(([id, label, title]) => (
+          {[...TABS, ...(hasDiagrams ? ([['diagram', '图示', '拖动参数化图示、查看检查结果']] as [View, string, string][]) : [])].map(([id, label, title]) => (
             <button key={id} className={cx('tab', view === id && 'is-active')} title={title} onClick={() => setView(id)}>
               {label}
               {id === 'layers' && edits > 0 && <span className="tab-count">{edits}</span>}
@@ -259,6 +261,7 @@ export function App() {
           {view === 'stage' && <StageEditor />}
           {view === 'preview' && <Preview />}
           {view === 'layers' && <LayersView />}
+          {view === 'diagram' && <DiagramEditor />}
         </section>
         {showInspector && (
           <aside className="inspector">

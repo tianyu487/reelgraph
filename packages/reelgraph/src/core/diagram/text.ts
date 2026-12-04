@@ -116,7 +116,20 @@ export interface ShapedText {
  * Glyph outlines of a single line of text.
  * @param size font size in mm
  */
+/** Shaped lines by text and style: the same label is drawn many times while scanning and dragging. */
+const shaped = new Map<string, ShapedText>();
+
 export function shapeText(text: string, opts: { family: 'sans' | 'mono'; weight: number; size: number }): ShapedText {
+  const key = `${opts.family}|${opts.weight}|${opts.size}|${text}`;
+  const hit = shaped.get(key);
+  if (hit) return hit;
+  const result = shapeUncached(text, opts);
+  if (shaped.size > 5000) shaped.clear();
+  shaped.set(key, result);
+  return result;
+}
+
+function shapeUncached(text: string, opts: { family: 'sans' | 'mono'; weight: number; size: number }): ShapedText {
   const fam = familyName(opts.family);
   const parts: string[] = [];
   let x = 0;

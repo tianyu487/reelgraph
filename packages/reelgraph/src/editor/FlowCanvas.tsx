@@ -40,6 +40,7 @@ import {
   connectSequence,
   duplicateAsset,
   duplicateScene,
+  openDiagram,
   openScene,
   originOf,
   removeElements,
@@ -471,6 +472,7 @@ function Canvas() {
       onPaneClick={() => select(null)}
       onNodeDoubleClick={(_, node) => {
         if (node.type === 'scene') openScene(node.data.refId);
+        if (node.type === 'asset' && useEditor.getState().doc.assets[node.data.refId]?.type === 'diagram') openDiagram(node.data.refId);
       }}
       onNodeDragStop={(_, __, dragged) => {
         setLayout(Object.fromEntries(dragged.map((n) => [n.id, n.position])));

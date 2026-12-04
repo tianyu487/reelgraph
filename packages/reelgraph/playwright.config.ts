@@ -1,13 +1,18 @@
 import { defineConfig } from '@playwright/test';
-import { copyDemo, repoDir } from './tests/demo-copy.mjs';
+import { copyDemo, copyFigures, repoDir } from './tests/demo-copy.mjs';
 
 // One throwaway copy of the demo for the whole run. The config is loaded again in each
 // worker; they inherit the environment variable and reuse the copy.
 process.env.REELGRAPH_E2E_PROJECT ??= copyDemo('reelgraph-e2e-');
 const project = process.env.REELGRAPH_E2E_PROJECT;
+// A second copy, of examples/figures, for the diagram tests (its own dev server).
+process.env.REELGRAPH_E2E_FIGURES ??= copyFigures('reelgraph-e2e-figures-');
+const figures = process.env.REELGRAPH_E2E_FIGURES;
 const port = Number(process.env.REELGRAPH_E2E_PORT ?? 5191);
 // A stand-in for the model API behind the AI panel (e2e/mock-model.mjs).
 const modelPort = port + 1;
+const figuresPort = port + 2;
+process.env.REELGRAPH_E2E_FIGURES_URL = `http://127.0.0.1:${figuresPort}`;
 
 export default defineConfig({
   testDir: './e2e',
@@ -47,6 +52,12 @@ export default defineConfig({
         OPENAI_BASE_URL: `http://127.0.0.1:${modelPort}/v1`,
         REELGRAPH_AI_MODEL: 'mock-model',
       },
+    },
+    {
+      command: `node bin/reelgraph.mjs dev --project "${figures}" --port ${figuresPort} --host 127.0.0.1`,
+      url: `http://127.0.0.1:${figuresPort}/`,
+      reuseExistingServer: false,
+      timeout: 60_000,
     },
   ],
 });

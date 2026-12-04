@@ -61,11 +61,11 @@ function compare(a, b) {
 
 /**
  * The PDF (rasterised by poppler) against the PNG (Chrome): two different rasterisers,
- * so anti-aliased edge pixels are ignored and the rest counted. Measured on the
- * example figures: aligned 4–150 differing pixels (glyph hinting); the whole PDF
- * shifted by 1 px (0.085 mm) 2500–3900.
+ * so anti-aliased edge pixels are ignored and the rest counted. Measured on the four
+ * example figures at 300 dpi: aligned 0.000–0.050 % of pixels differ (glyph hinting
+ * of small text); the PDF shifted by 1 px (0.085 mm) right or down 0.107–0.501 %.
  */
-const RENDERER_MAX_RATIO = 0.0006;
+const RENDERER_MAX_RATIO = 0.00075;
 
 function compareRenderers(a, b) {
   const w = Math.min(a.width, b.width), h = Math.min(a.height, b.height);

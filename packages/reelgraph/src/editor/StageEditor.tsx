@@ -25,6 +25,7 @@ import {
   checkpoint,
   groupMembers,
   layerFrame,
+  openDiagram,
   openScene,
   select,
   selectedLayerIds,
@@ -413,7 +414,9 @@ export function StageEditor() {
   };
 
   const focusText = (layerId: string) => {
-    if (doc.assets[scene.layers[layerId].asset]?.type !== 'text') return;
+    const assetId = scene.layers[layerId].asset;
+    if (doc.assets[assetId]?.type === 'diagram') return openDiagram(assetId, { sceneId, layerId });
+    if (doc.assets[assetId]?.type !== 'text') return;
     requestAnimationFrame(() => {
       const el = document.getElementById('inspector-text') as HTMLTextAreaElement | null;
       el?.focus();

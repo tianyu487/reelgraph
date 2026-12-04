@@ -8,16 +8,31 @@ import { compileDiagram, type CompiledDiagram } from './build';
 import { loadMath } from './math';
 import { browserFaceSources } from './fonts-browser';
 import { loadText, setFaceSources } from './text';
-import type { AxisSpec, Check, DataTable, DiagramAsset, DiagramObject, Expr, Point, Style, TextStyle } from './types';
+import type { AxisSpec, Check, DataTable, DiagramAsset, DiagramObject, Expr, Point, PointOn, Shape, Style, TextStyle } from './types';
 
 export { param };
 export { csv, DataError } from './data';
-export { compileDiagram, buildScene, PALETTE, PT, CURVE_TOLERANCE, type Scene, type Item, type Box, type CheckResult, type CompiledDiagram } from './build';
+export {
+  compileDiagram,
+  buildScene,
+  buildFigure,
+  pointAlong,
+  PALETTE,
+  PT,
+  CURVE_TOLERANCE,
+  type Scene,
+  type Item,
+  type Box,
+  type CheckResult,
+  type CompiledDiagram,
+  type ObjectInfo,
+  type CheckInfo,
+} from './build';
 export { sampleCurve, maxDeviation } from './sample';
 export { sceneToSvg } from './svg';
 export { setFaceSources, FontError, type FaceSource } from './text';
 export { TexError } from './math';
-export type { DiagramAsset, DiagramObject, Expr, Point, Style, TextStyle, AxisSpec, Check, DataTable };
+export type { DiagramAsset, DiagramObject, Shape, Expr, Point, PointOn, Style, TextStyle, AxisSpec, Check, DataTable };
 
 type Spec<T extends DiagramObject['type']> = Omit<Extract<DiagramObject, { type: T }>, 'type'>;
 const make =
@@ -43,6 +58,11 @@ export const axes = make('axes');
 export const plot = make('plot');
 export const points = make('points');
 export const dataLine = make('dataLine');
+/** `count` copies of a shape, copy k moved by k × step: repeat({ of: circle({...}), count: 'n', step: ['d', 0] }). */
+export const repeat = make('repeat');
+
+/** A point on the outline of another object, at fraction s (0–1) of its length: pointOn('track', 's'). */
+export const pointOn = (on: string, s: Expr): PointOn => ({ on, s });
 
 export const frame = (spec: FrameSpec): FrameSpec => spec;
 

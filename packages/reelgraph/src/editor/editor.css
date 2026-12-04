@@ -2044,3 +2044,278 @@ input[type='checkbox'] {
 .ai-send {
   align-self: flex-end;
 }
+
+/* ------------------------------------------------------------ diagram view */
+
+.diagram-view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+.diagram-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.diagram-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.diagram-title {
+  font-size: 14px;
+}
+.diagram-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.diagram-time input {
+  width: 220px;
+}
+.diagram-time output {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+  min-width: 64px;
+}
+.figure-export {
+  margin-left: auto;
+  position: relative;
+}
+.figure-export-result {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 5;
+  width: 340px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.figure-export-result a {
+  margin-left: 8px;
+  color: var(--sky);
+}
+.diagram-error,
+.diagram-preview {
+  margin: 10px 14px 0;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  font-size: 12.5px;
+}
+.diagram-error {
+  border: 1px solid color-mix(in srgb, var(--danger) 50%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: #ffd0cb;
+}
+.diagram-error ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.diagram-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.diagram-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 18px;
+}
+.diagram-canvas svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: default;
+  user-select: none;
+}
+.diagram-canvas svg [data-object] {
+  cursor: grab;
+}
+.diagram-canvas svg.is-dragging,
+.diagram-canvas svg.is-dragging [data-object] {
+  cursor: grabbing;
+}
+.diagram-selected,
+.diagram-hover {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.diagram-selected {
+  stroke: var(--select);
+  stroke-width: 1.5px;
+  stroke-dasharray: 5 3;
+}
+.diagram-hover {
+  stroke: color-mix(in srgb, var(--select) 55%, transparent);
+  stroke-width: 1px;
+}
+.diagram-anchor {
+  fill: #fff;
+  stroke: var(--select);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.diagram-chooser {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 300px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.diagram-chooser-title {
+  width: 100%;
+  color: var(--muted);
+  font-size: 12px;
+}
+.diagram-chooser .note {
+  margin: 4px 0 0;
+}
+.diagram-tip {
+  position: fixed;
+  z-index: 20;
+  max-width: 360px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  pointer-events: none;
+  background: var(--panel-3);
+  border: 1px solid var(--line);
+}
+.diagram-tip.tip-limit {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.diagram-tip.tip-blocked,
+.diagram-tip.tip-error {
+  border-color: var(--danger);
+  color: #ffd0cb;
+}
+.diagram-empty {
+  padding: 40px;
+  color: var(--muted);
+}
+.diagram-panel .section:first-child {
+  border-top: 0;
+}
+.param-row {
+  margin-bottom: 10px;
+}
+.param-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.param-name code,
+.section-head code {
+  color: var(--text);
+  font-family: var(--mono);
+}
+.param-controls {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 8px;
+  align-items: center;
+}
+.param-controls input[type='range'] {
+  width: 100%;
+}
+.param-code {
+  margin-top: 2px;
+  color: var(--accent);
+  font-size: 11.5px;
+}
+.expr-input {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: 12px var(--mono);
+}
+.check-sum {
+  font-size: 11.5px;
+}
+.check-sum.is-good,
+.check-good {
+  color: var(--teal);
+}
+.check-sum.is-bad {
+  color: var(--danger);
+}
+.check-sub {
+  margin: 12px 0 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.check-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.check-item {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.check-item.is-ok .check-mark {
+  color: var(--teal);
+}
+.check-item.is-bad {
+  background: color-mix(in srgb, var(--danger) 10%, var(--panel-2));
+}
+.check-item.is-bad .check-mark {
+  color: var(--danger);
+}
+.check-item.is-active {
+  border-color: var(--danger);
+}
+.diagram-bar select {
+  width: auto;
+  max-width: 220px;
+}
+.diagram-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}

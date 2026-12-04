@@ -8,6 +8,8 @@ This is the ReelGraph source (a monorepo), not a video project.
   Precision rules: units are checked at compile time, curves stay within 0.01 mm, CSV values are
   kept exactly; `tests/diagram.test.ts` measures the output against values computed independently.
   Do not loosen a tolerance to make a test pass. The PDF checks need poppler-utils (`pdftotext`, `pdftoppm`).
+  Editing diagrams (dragging by solving for a parameter, scans over time and parameter ranges) is in
+  `solve.ts` and `scan.ts`, tested in `tests/diagram-edit.test.ts`; the diagram view is `src/editor/DiagramEditor.tsx`.
 - `examples/demo`: the sample video. When you change the video itself (`video.tsx`, `components/`),
   follow `examples/demo/AGENTS.md`, which is the same file every new project gets.
 
@@ -26,7 +28,8 @@ npm run test:e2e     # drives the editor in Chrome (Playwright, uses the install
 A change that is meant to alter how the demo looks: check the frames, then run
 `npm run test:visual -- --update` and commit the new golden images with the change.
 A visual failure writes actual / expected / diff images to `test-results/visual/`.
-The browser tests edit a temporary copy of the demo, never `examples/demo` itself.
+The browser tests edit temporary copies of the demo and of `examples/figures` (each with its own dev
+server; `e2e/diagram.spec.ts` uses the latter), never the examples themselves.
 The AI panel's tests use `packages/reelgraph/e2e/mock-model.mjs`, a scripted OpenAI-compatible server; no key needed.
 
 Keep `examples/demo/AGENTS.md` and `packages/create-reelgraph/template/AGENTS.md` identical.

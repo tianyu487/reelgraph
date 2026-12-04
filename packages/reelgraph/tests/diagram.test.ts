@@ -108,7 +108,7 @@ describe('compile errors', () => {
   it('rejects an unknown preset and unknown object type', () => {
     const e = compileErrors(base({ x: { type: 'blob' } as never }));
     expect(e).toMatch(/blob/);
-    expect(checkPreset('nature-tiny', { width: 89, height: 50, items: [], anchors: {}, boxes: {}, checks: [], errors: [], textSizes: [] }, 'font')[0]).toMatch(
+    expect(checkPreset('nature-tiny', { width: 89, height: 50, items: [], anchors: {}, boxes: {}, checks: [], errors: [], textSizes: [], paths: {} }, 'font')[0]).toMatch(
       /nature-single/,
     );
   });

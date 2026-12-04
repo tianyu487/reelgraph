@@ -119,11 +119,14 @@ figures with your own SVG or components: the diagram engine checks units and geo
   `t` is the time in seconds (the video's time; `at` sets it for the exported figure).
 - `frames: { lab: frame({ origin: [x_mm, y_mm], scale: '1 cm = 7 mm', yUp: true }) }`. With
   `frame: 'lab'` an object's points are physical coordinates in that frame.
-- Points are `[x, y]` or an anchor `'block.left'` (`center`, `left`, `right`, `top`, `bottom`,
-  `start`, `end`, …). Connect things through anchors rather than repeating coordinates.
+- Points are `[x, y]`, an anchor `'block.left'` (`center`, `left`, `right`, `top`, `bottom`,
+  `start`, `end`, …) or `pointOn('rail', 's')` (fraction s of the outline of another object).
+  Connect things through anchors and pointOn rather than repeating coordinates.
 - Objects: `line`, `arrow`, `polyline`, `polygon`, `rect`, `circle`, `arc`, `spring`, `ground`,
   `guide`, `dimension`, `vector` (with `scale: '1 N = 1 mm'`), `angleMark`, `label`, `axes`, `plot`
-  (`fn` an expression of `var`), `points` and `dataLine` (from `data`).
+  (`fn` an expression of `var`), `points` and `dataLine` (from `data`), and
+  `repeat({ of: shape, count: 'n', step: [dx, dy] })` for evenly spaced copies (anchors `name`, `name_k`).
+  Never generate objects with loops or `.map()`: write them out, or use `repeat`.
 - Data: `data: { run: csv(raw, { columns: { t: 's', x: 'cm' }, source: '…' }) }` with
   `import raw from './data/file.csv?raw'`. Never type measured values into code by hand and never
   invent data; if data is illustrative, say so in `source` and in the figure.
@@ -132,6 +135,13 @@ figures with your own SVG or components: the diagram engine checks units and geo
 - `checks: [attached('spring.end', 'block.left'), holds('L0 - A > 1 cm', 'why'), inside([...]), noOverlap([...])]`.
   Add checks for the physical conditions the figure assumes. A failing check means the figure is
   wrong: fix the parameters or the drawing, never remove the check to silence it.
+- Checks are run over the whole time the diagram is shown and over every parameter's min–max
+  (the editor and `reelgraph figure` both do). Give every parameter a check depends on a `min`
+  and `max` that the figure is really valid for; if the range scan reports a combination, narrow
+  the range or fix the figure. Physical constants that must not change get `fixed: true`.
+- `param(value, unit, …)` values and ranges are literals (the editor writes dragged values back);
+  anything computed goes in `derived`. `drag: 'A'` on an object says which parameter dragging it changes.
+- `snapshots: { at: ['0 s', 'T/4', 'T/2'] }` makes the static export a strobe figure of those moments.
 - `preset: 'nature-single'` (also `nature-1.5`, `nature-double`, `science-1/2/3`, `elsevier-single/1.5/double`,
   `ieee-single/double`) checks width, height, text size and line widths on export.
 - Give every figure an `alt` text describing what it shows.

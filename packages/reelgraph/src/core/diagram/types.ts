@@ -12,7 +12,12 @@
 import type { DerivedSpec, FrameSpec, ParamSpec } from '../expr';
 
 export type Expr = number | string;
-export type Point = readonly [Expr, Expr] | string;
+/** A point on the outline of another object, at fraction `s` (0–1) of its length. */
+export interface PointOn {
+  on: string;
+  s: Expr;
+}
+export type Point = readonly [Expr, Expr] | string | PointOn;
 
 export interface Style {
   /** CSS colour or a palette name: black, blue, orange, green, red, purple, sky, yellow, gray. */
@@ -30,6 +35,8 @@ interface Base extends Style {
   /** Shown in the editor only, never exported: construction lines, reference grids. */
   aux?: boolean;
   label?: string;
+  /** The parameter dragging this object changes in the editor (when it depends on several). */
+  drag?: string;
 }
 
 export interface TextStyle {
@@ -43,7 +50,8 @@ export interface TextStyle {
   baseline?: 'top' | 'middle' | 'baseline' | 'bottom';
 }
 
-export type DiagramObject =
+/** Everything that can be drawn once. */
+export type Shape =
   | (Base & { type: 'line'; from: Point; to: Point; arrow?: 'start' | 'end' | 'both' })
   | (Base & { type: 'polyline'; points: Point[]; closed?: boolean })
   | (Base & { type: 'rect'; center: Point; size: readonly [Expr, Expr]; rotate?: Expr; radius?: Expr })
@@ -60,6 +68,11 @@ export type DiagramObject =
   | (Base & { type: 'plot'; fn: string; var?: string; range: readonly [Expr, Expr] })
   | (Base & { type: 'points'; data: string; x: string; y: string; marker?: 'circle' | 'square' | 'cross'; /** Marker size in pt. */ size?: number })
   | (Base & { type: 'dataLine'; data: string; x: string; y: string });
+
+export type DiagramObject =
+  | Shape
+  /** `count` copies of `of`, copy k moved by k × `step` (in the frame's units). Anchors: name (first copy) and name_k. */
+  | (Base & { type: 'repeat'; of: Shape; count: Expr; step: readonly [Expr, Expr] });
 
 export interface AxisSpec {
   /** [from, to] in the frame's quantity, e.g. ['0 s', '2 s']. */
@@ -103,6 +116,12 @@ export interface DiagramAsset {
   style?: Style & { textSize?: number };
   /** Time shown in a static export, seconds. */
   at?: number;
+  /**
+   * Strobe figure: the static export overlays these moments (time expressions,
+   * e.g. ['0 s', 'T/4', 'T/2']); earlier ones fainter, down to `fade` (default 0.3).
+   * Objects that do not move are drawn once. Videos are not affected.
+   */
+  snapshots?: { at: Expr[]; fade?: number };
   /** Description for readers who cannot see the figure (SVG <desc>). */
   alt?: string;
   /** Journal page preset checked on export: 'nature-single', 'ieee-double', ... */

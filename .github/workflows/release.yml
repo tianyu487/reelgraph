@@ -1,0 +1,53 @@
+name: Release
+
+# Publishes both packages to npm when a version tag is pushed:
+#   git tag v0.5.0 && git push origin v0.5.0
+# Needs the repository secret NPM_TOKEN (an npm granular access token that can publish).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Check the versions
+        run: |
+          set -eu
+          a=$(node -p "require('./packages/reelgraph/package.json').version")
+          b=$(node -p "require('./packages/create-reelgraph/package.json').version")
+          test "$a" = "$b" || { echo "reelgraph $a and create-reelgraph $b differ"; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            test "${GITHUB_REF_NAME}" = "v$a" || { echo "tag ${GITHUB_REF_NAME} does not match version $a"; exit 1; }
+          fi
+          echo "VERSION=$a" >> "$GITHUB_ENV"
+      # reelgraph first: new projects from create-reelgraph install it.
+      # A version that is already on npm is skipped, so the job can be re-run.
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -eu
+          test -n "$NODE_AUTH_TOKEN" || { echo "The repository secret NPM_TOKEN is not set."; exit 1; }
+          for pkg in reelgraph create-reelgraph; do
+            if npm view "$pkg@$VERSION" version >/dev/null 2>&1; then
+              echo "$pkg@$VERSION is already on npm, skipping"
+            else
+              npm publish -w "$pkg" --access public
+            fi
+          done

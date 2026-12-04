@@ -17,7 +17,8 @@
   },
   "files": [
     "index.mjs",
-    "template"
+    "template",
+    "README.md"
   ],
   "starter": {
     "dependencies": {
@@ -29,5 +30,12 @@
       "@types/react-dom": "^19.3.0",
       "typescript": "^5.9.3"
     }
-  }
+  },
+  "homepage": "https://github.com/tianyu487/reelgraph#readme",
+  "keywords": [
+    "reelgraph",
+    "video",
+    "create",
+    "scaffold"
+  ]
 }

@@ -16,6 +16,7 @@ Commands (run in a project folder, the one with `video.tsx`):
 ```
 reelgraph dev      open the editor
 reelgraph render   export out/video.mp4 and out/video.srt (needs Chrome and FFmpeg)
+reelgraph still    export chosen frames as PNG, e.g. --frames 0,90,300
 reelgraph bake     write manual canvas edits back into video.tsx
 reelgraph build    one self-contained HTML file of the editor, for hosting a demo
 ```

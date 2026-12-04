@@ -399,6 +399,10 @@ npm run build:demo   # 打包示例的单文件演示
 （失败时差异图和 Playwright 报告同样可以下载），
 并把两个包打包后在仓库之外新建一个项目，确认用户拿到的东西能装、能检查、能导出。
 
+发布新版本：先把两个包的 `version` 改成同一个新版本号并提交，然后推送同名标签，
+例如 `git tag v0.5.1 && git push origin v0.5.1`。`.github/workflows/release.yml` 会跑检查并把两个包发布到 npm
+（需要仓库里有名为 `NPM_TOKEN` 的 Secret）。
+
 ## 当前限制
 
 当前版本有意保持小而完整，以下尚未实现：

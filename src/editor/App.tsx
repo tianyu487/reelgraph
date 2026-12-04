@@ -1,0 +1,245 @@
+import { useEffect, useState } from 'react';
+import { ExportDialog } from './ExportDialog';
+import { cx } from './fields';
+import { FlowCanvas } from './FlowCanvas';
+import { Inspector } from './Inspector';
+import { BAKE_NOTE, LayersView } from './LayersView';
+import { Preview } from './Preview';
+import { StageEditor } from './StageEditor';
+import {
+  duplicateAsset,
+  duplicateLayers,
+  duplicateScene,
+  layerFrame,
+  redo,
+  removeElements,
+  select,
+  selectedLayerIds,
+  selectLayers,
+  setFrame,
+  setPlaying,
+  setView,
+  undo,
+  updateLayersPose,
+  useEditor,
+  type View,
+} from './store';
+import { listChanges } from '../core/patch';
+import { poseAt } from '../core/pose';
+import { coversFrame } from './geometry';
+
+const TABS: [View, string, string][] = [
+  ['flow', '流程', '素材、场景和播放顺序的节点画布'],
+  ['stage', '画面', '所见即所得地调整一个场景'],
+  ['preview', '预览', '从头到尾播放成片'],
+  ['layers', '调整记录', '查看和还原所有手动调整'],
+];
+
+const isTyping = (target: EventTarget | null) => {
+  const el = target as HTMLElement | null;
+  return !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+};
+
+function useShortcuts() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+      const typing = isTyping(e.target);
+
+      if (mod && key === 'z' && !typing) {
+        e.preventDefault();
+        return e.shiftKey ? redo() : undo();
+      }
+      if (mod && key === 'y' && !typing) {
+        e.preventDefault();
+        return redo();
+      }
+      if (typing) return;
+
+      const { view, selection, playing, doc, frame, sceneId } = useEditor.getState();
+
+      const picked = selectedLayerIds(selection, sceneId);
+
+      if (mod && key === 'd') {
+        e.preventDefault();
+        if (selection?.kind === 'layer') duplicateLayers(selection.sceneId, picked);
+        if (selection?.kind === 'asset') duplicateAsset(selection.id);
+        if (selection?.kind === 'scene') duplicateScene(selection.id);
+        return;
+      }
+      if (view !== 'stage') return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        return setPlaying(!playing);
+      }
+      const scene = doc.scenes[sceneId];
+      const duration = scene?.duration ?? 1;
+      if (key === ',' || key === '.') {
+        setPlaying(false);
+        return setFrame(Math.max(0, Math.min(duration - 1, frame + (key === '.' ? 1 : -1))));
+      }
+      if (mod && key === 'a' && scene) {
+        e.preventDefault();
+        // Everything with a box on the stage, except backgrounds (same rule as box selection).
+        const state = useEditor.getState();
+        return selectLayers(
+          sceneId,
+          Object.keys(scene.layers).filter((id) => {
+            const layer = scene.layers[id];
+            if (doc.assets[layer.asset]?.type === 'audio') return false;
+            return !coversFrame(poseAt(layer, layerFrame(state, sceneId, id)), doc.width, doc.height);
+          }),
+        );
+      }
+      if (key === 'escape') return select({ kind: 'scene', id: sceneId });
+      if (picked.length === 0 || !scene) return;
+
+      if (key === 'delete' || key === 'backspace') {
+        e.preventDefault();
+        return removeElements({ layers: picked.map((layerId) => ({ sceneId, layerId })) });
+      }
+      const step = e.shiftKey ? 10 : 1;
+      const nudge: Record<string, [number, number]> = {
+        arrowleft: [-step, 0],
+        arrowright: [step, 0],
+        arrowup: [0, -step],
+        arrowdown: [0, step],
+      };
+      if (nudge[key]) {
+        e.preventDefault();
+        const [dx, dy] = nudge[key];
+        const state = useEditor.getState();
+        updateLayersPose(
+          sceneId,
+          Object.fromEntries(
+            picked.map((id) => {
+              const pose = poseAt(scene.layers[id], layerFrame(state, sceneId, id));
+              return [id, { x: Math.round(pose.x) + dx, y: Math.round(pose.y) + dy }];
+            }),
+          ),
+          { coalesce: `nudge:${picked.join(',')}` },
+        );
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+}
+
+function SaveStatus() {
+  const saveState = useEditor((s) => s.saveState);
+  const storage = useEditor((s) => s.storage);
+  const where = storage === 'file' ? 'project/canvas.json' : '浏览器本地';
+  const text =
+    saveState === 'saving' ? '保存中…' : saveState === 'error' ? '保存失败' : `已保存到 ${where}`;
+  return (
+    <span className={cx('save-status', `save-${saveState}`)} title="手动调整会自动保存，不会写入代码文件">
+      <i />
+      {text}
+    </span>
+  );
+}
+
+export function App() {
+  const ready = useEditor((s) => s.ready);
+  const view = useEditor((s) => s.view);
+  const name = useEditor((s) => s.doc.name);
+  const canUndo = useEditor((s) => s.past.length > 0);
+  const canRedo = useEditor((s) => s.future.length > 0);
+  const orphanCount = useEditor((s) => s.orphans.length);
+  const edits = useEditor((s) => listChanges(s.patch, s.base).length);
+  const [exporting, setExporting] = useState(false);
+  // Left by the bake dialog just before the page reloads with the rewritten code. It is only
+  // believed if it is fresh and the manual edits really went down, i.e. the bake took effect.
+  const [bakeNote, setBakeNote] = useState<{ baked: number; kept: number; before: number; at: number } | null>(() => {
+    try {
+      const note = JSON.parse(sessionStorage.getItem(BAKE_NOTE) ?? 'null');
+      return note && Date.now() - note.at < 30_000 ? note : null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      sessionStorage.removeItem(BAKE_NOTE); // show it once
+    } catch {
+      // nothing to clear
+    }
+  }, [ready]);
+  const baked = bakeNote && edits < bakeNote.before ? bakeNote : null;
+  useShortcuts();
+
+  if (!ready) return <div className="boot">正在载入项目…</div>;
+
+  const showInspector = view === 'flow' || view === 'stage';
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden />
+          <strong>ReelGraph</strong>
+          <span className="brand-project">{name ?? '未命名视频'}</span>
+        </div>
+        <nav className="tabs" aria-label="视图">
+          {TABS.map(([id, label, title]) => (
+            <button key={id} className={cx('tab', view === id && 'is-active')} title={title} onClick={() => setView(id)}>
+              {label}
+              {id === 'layers' && edits > 0 && <span className="tab-count">{edits}</span>}
+            </button>
+          ))}
+        </nav>
+        <div className="topbar-right">
+          <SaveStatus />
+          <button className="btn btn-icon" onClick={undo} disabled={!canUndo} title="撤销（Ctrl/⌘ + Z）" aria-label="撤销">
+            ↶
+          </button>
+          <button className="btn btn-icon" onClick={redo} disabled={!canRedo} title="重做（Ctrl/⌘ + Shift + Z）" aria-label="重做">
+            ↷
+          </button>
+          <button className="btn btn-accent" onClick={() => setExporting(true)}>
+            导出 MP4
+          </button>
+        </div>
+      </header>
+
+      {orphanCount > 0 && view !== 'layers' && (
+        <div className="banner">
+          有 {orphanCount} 处手动调整指向的元素在代码里已经不存在，已被搁置，不影响成片。
+          <button className="btn btn-small" onClick={() => setView('layers')}>
+            查看
+          </button>
+        </div>
+      )}
+
+      {baked && (
+        <div className="banner banner-ok">
+          已把 {baked.baked} 处手动调整写进 project/video.tsx，成片没有变化。
+          {baked.kept > 0 && `${baked.kept} 处写不进源码，仍留在画布层。`}
+          <button className="btn btn-small" onClick={() => setBakeNote(null)}>
+            知道了
+          </button>
+        </div>
+      )}
+
+      <main className="main">
+        <section className="workspace">
+          {view === 'flow' && <FlowCanvas />}
+          {view === 'stage' && <StageEditor />}
+          {view === 'preview' && <Preview />}
+          {view === 'layers' && <LayersView />}
+        </section>
+        {showInspector && (
+          <aside className="inspector">
+            <Inspector onExport={() => setExporting(true)} />
+          </aside>
+        )}
+      </main>
+
+      {exporting && <ExportDialog onClose={() => setExporting(false)} />}
+    </div>
+  );
+}

@@ -1,0 +1,342 @@
+# ReelGraph
+
+**用代码写视频，在画布上调整，两边互不覆盖。**
+
+ReelGraph 是一个开源的 code-to-video 编辑器：画面组件和时间轴仍然写在代码里（由你或 AI 编写），
+同时提供一张可以自由摆放文本、图片、视频、音频、字幕、组件节点的画布。在画布上拖一下位置、改一句文案、调一段时长，
+不需要回去重写提示词，也不会在下一次重新生成代码时丢失。
+
+> 工作名，欢迎改名。当前版本 0.4：核心链路已可用，见文末「当前限制」。
+
+![流程画布](docs/flow.png)
+
+## 它解决什么问题
+
+程序化渲染（Remotion、Motion Canvas 这一类）的画面由代码精确决定，适合让 AI 生成，但想把标题往右挪
+40 像素，只能改代码，或者改提示词再生成一遍，而重新生成往往连带改掉别的地方。
+
+节点画布（LibTV 这一类）让你亲手搭流程、随手调整，但底层是 AI 生成画面，每次结果不完全可控。
+
+ReelGraph 把两者接在一起：**渲染仍是程序化的、逐帧确定的；调整是手动的、所见即所得的。**
+
+## 核心设计：代码层 + 画布层
+
+```
+project/video.tsx  ─┐  代码层：组件、素材、场景、时间轴。可以随时整份重写
+project/components ─┘
+                              ╲
+                               合并（按元素 id，逐字段）  ──▶  预览 / 导出 MP4
+                              ╱
+project/canvas.json ───  画布层：只记录你手动改过的字段
+```
+
+画布层是一份针对代码层的 [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396)。
+你把标题拖到新位置，`canvas.json` 里只多出这几行：
+
+```json
+{ "scenes": { "intro": { "layers": { "title": { "x": 180, "y": 260 } } } } }
+```
+
+由此得到几条可预期的规则：
+
+| 情况 | 结果 |
+| --- | --- |
+| 代码重写了，某个字段你手动改过 | 保留你的值 |
+| 代码重写了，某个字段你没碰过 | 跟随新代码 |
+| 你在画布上新增了节点、图层、场景 | 完整存在画布层里，不受代码重写影响 |
+| 代码删掉了一个你调整过的元素 | 这些调整被「搁置」并提示你，不影响成片；元素以原 id 回来时自动恢复 |
+| 想放弃某处调整 | 属性面板里点字段旁的 ↺，或在「调整记录」里逐条还原 |
+
+所以唯一的约定是：**代码里元素的 id 保持稳定。**
+
+## 快速开始
+
+需要 Node.js 20.19+ 或 22.12+。导出 MP4 还需要本机装有 Chrome（或 Chromium / Edge）和 FFmpeg。
+
+```bash
+npm install
+npm run dev        # 打开编辑器，默认 http://localhost:5173
+npm run render     # 导出 out/video.mp4（也可以在编辑器里点「导出 MP4」）
+npm run bake       # 把画布上的手动调整写回 project/video.tsx（见下文「固化」）
+```
+
+其他命令：
+
+```bash
+npm test           # 合并逻辑的单元测试
+npm run typecheck
+npm run build:demo # 打包成单个 HTML 的在线演示（无本地读写，调整存在浏览器里）
+```
+
+`npm run render` 的参数：`--out 路径`、`--scale 2`（两倍分辨率）、`--crf 18`（画质，越小越好）。
+找不到浏览器或 FFmpeg 时，用环境变量 `CHROME_PATH`、`FFMPEG_PATH` 指定。
+
+## 编辑器的四个视图
+
+**流程** — 节点画布。素材（文本、图片、视频、音频、字幕、代码组件）、场景、输出都是可以自由摆放的节点。
+
+- 素材 → 场景：连一条线，素材就成为该场景里的一个图层。一份素材可以连到多个场景，改一次全部更新。
+- 场景 → 场景 → 输出：决定播放顺序。没接入输出的场景是草稿，留在画布上但不渲染，换一条线就能替换进成片。
+- 音频或字幕 → 输出：贯穿整片的配乐、旁白或字幕，不受场景切换影响。连到某个场景，则只属于那个场景。
+- 点两个场景之间的连线，设置转场（淡化、闪黑、推入、擦除、缩放）。连线上会标出转场方式。
+- 每个节点右上角标明来源：`代码`、`代码 · 已调整`、`画布新增`。
+
+**画面** — 所见即所得地编辑一个场景。
+
+- 拖动移动（自动吸附到画面边缘和中线，按住 Alt 关闭），拖控制点缩放，拖顶部圆点旋转（Shift 以 15° 吸附）。
+- 多选：Shift 点选，或在空白处（包括铺满画面的背景层上）拖出一个框。选中的图层一起拖动、微调、复制、删除。
+- 对齐：左、中、右、顶、中、底。选中一个图层时对齐到画面，多个时相互对齐；三个以上可以横向或纵向等距分布。
+- 底部时间轴：拖动色条改变出现时间，拖两端裁剪时长，点标尺定位。声音也在时间轴上，只是舞台上没有框。
+- 关键帧：在属性面板给图层打一个关键帧，把播放头移到别处，再直接拖动、缩放或旋转图层，就会在当前帧自动打点。
+  时间轴上的菱形可以点击定位、左右拖动改时间；舞台上的虚线是图层的运动路径。
+- 播放时视频和声音跟着播放头走，能听到这个场景的声音和此处的整片配乐。
+- 右侧属性面板：文字内容、字号颜色、入场出场动画、组件参数，以及视频和音频的起始位置、音量、淡入淡出。
+- 快捷键：空格播放，方向键微调（Shift ×10），`,` `.` 逐帧，Delete 删除，Ctrl/⌘+D 复制，Ctrl/⌘+A 全选（不含铺满画面的背景层），Esc 取消选择，Ctrl/⌘+Z 撤销。
+
+![画面编辑](docs/stage.png)
+
+![视频图层与配乐](docs/media.png)
+
+![关键帧](docs/keyframes.png)
+
+![多选与对齐](docs/multi.png)
+
+**预览** — 从头到尾播放成片，带声音。画面由和导出完全相同的代码绘制。
+
+**调整记录** — 列出每一处手动调整：代码中的值、画布上的值、一键还原，以及 `canvas.json` 原文。也可以在这里把调整固化到代码。
+
+![调整记录](docs/record.png)
+
+## 用代码写视频
+
+`project/video.tsx` 是普通的 TypeScript，可以计算时间、遍历数据、引入组件：
+
+```tsx
+import { component, defineVideo, layer, scene, text } from 'reelgraph';
+import { BarChart } from './components/BarChart';
+
+const FPS = 30;
+const sec = (s: number) => Math.round(s * FPS);
+
+export default defineVideo({
+  width: 1280, height: 720, fps: FPS,
+  components: { BarChart },
+
+  assets: {
+    title: text('用代码写视频'),
+    chart: component('BarChart', { data: [{ label: 'A', value: 86 }] }),
+  },
+
+  scenes: {
+    intro: scene({
+      duration: sec(3),
+      background: '#0e1116',
+      layers: {
+        title: layer('title', { x: 96, y: 200, w: 1088, h: 120, style: { fontSize: 92 }, enter: 'fadeUp' }),
+        chart: layer('chart', { x: 96, y: 360, w: 720, h: 300, start: sec(0.5) }),
+      },
+    }),
+  },
+
+  sequence: ['intro'],
+});
+```
+
+组件是普通的 React 组件，唯一的时钟是 `useFrame()`：
+
+```tsx
+import { interpolate, easing, useFrame } from 'reelgraph';
+
+export function Bar({ value = 50 }: { value?: number }) {
+  const { frame } = useFrame(); // 从图层出现的那一帧开始计数
+  const t = interpolate(frame, [0, 24], [0, 1], easing.outCubic);
+  return <div style={{ width: `${value * t}%`, height: 40, background: '#3dd6c4' }} />;
+}
+```
+
+**一条硬性规则：每一帧的画面只能由帧号决定。** 不要用 `setTimeout`、CSS 动画/过渡、`Date.now()`、
+`Math.random()`。导出是逐帧截图，不是实时录屏；遵守这条规则，预览和成片才逐帧一致。
+
+数据模型一共五个概念：
+
+- **素材 asset**：内容本身。`text`、`image`、`video`、`audio`、`captions`、`component` 六种。
+- **图层 layer**：素材在某个场景里的一次摆放：位置、尺寸、旋转、出现时间、动画、样式。音频图层只有时间，没有位置。
+- **场景 scene**：一段有时长的画面，包含若干图层。
+- **序列 sequence**：场景的播放顺序。
+- **整片轨 track**：贯穿整片的声音或字幕，时间相对整片计算。
+
+### 字幕
+
+```tsx
+import { captions, track } from 'reelgraph';
+import srt from './assets/talk.srt?raw';      // 也可以直接读 .srt / .vtt 文件
+
+assets: {
+  subs: captions([
+    { start: 0.4, end: 2.8, text: '第一句' },    // 时间单位是秒
+    { start: 3.4, end: 6.2, text: '第二句' },
+  ]),
+  talk: captions(srt),
+},
+tracks: {
+  // 贯穿整片的字幕。x y w h 是显示区域（默认在画面底部），style 是文字样式
+  subs: track('subs', { style: { fontSize: 28 } }),
+},
+```
+
+- 字幕既可以是整片轨（连到「输出」），也可以是某个场景里的图层（跟着场景走，可以拖动、做关键帧）。
+- 在编辑器里可以逐条改时间和文字、在播放头处添加、导入 SRT / VTT；整片字幕的显示区域可以在舞台上直接拖。
+- 导出时字幕烧录进画面，同时在视频旁边写一份同名的 `.srt`（时间已换算到成片时间轴），供播放器或平台使用。
+- 手动改过的句子按「开始时间」逐条保留：AI 重新生成字幕后，你改过的那几句仍然是你的版本。
+
+![字幕](docs/subtitles.png)
+
+### 关键帧和转场
+
+```tsx
+scenes: {
+  intro: scene({ duration: sec(3), layers: {
+    logo: layer('logo', {
+      x: 96, y: 250, w: 224, h: 88,
+      // 键是帧号，从图层出现的那一帧算起；只写要变化的属性
+      keyframes: {
+        0: { x: 96, scale: 1 },
+        [sec(1)]: { x: 400, scale: 1.3, ease: 'outBack' },   // ease：怎样到达这个关键帧
+        [sec(2)]: { opacity: 0.2 },
+      },
+    }),
+  } }),
+  next: scene({
+    duration: sec(4),
+    transition: { type: 'fade', duration: sec(0.5) },   // 这个场景如何接替上一个
+    layers: { /* … */ },
+  }),
+},
+```
+
+- 可以做关键帧的属性：`x` `y` `w` `h` `rotation` `opacity` `scale`。每个属性只在提到它的关键帧之间变化，
+  没有任何关键帧提到的属性保持图层自己的值。
+- 缓动 `ease`：`inOutCubic`（默认）、`outCubic`、`inCubic`、`linear`、`outBack`、`hold`（到点才跳变）等。
+- 转场类型：`fade` `fadeBlack` `slideLeft` `slideRight` `slideUp` `slideDown` `wipe` `zoom`。
+- **转场期间两个场景同时播放**，所以成片会缩短一个转场的时长；场景里的声音跟着场景一起前移。
+  重叠最多占两个场景中较短者的一半。第一个场景的转场不生效。
+- 关键帧以帧号为键存放，所以手动调整是逐个关键帧、逐个属性保留的：你拖动了 1 秒处的位置，
+  代码之后改它的缩放，两者都生效。
+
+### 视频和音频
+
+```tsx
+import { audio, audioLayer, layer, track, video } from 'reelgraph';
+import clip from './assets/clip.mp4';
+import voice from './assets/voice.mp3';
+import music from './assets/music.mp3';
+
+assets: {
+  clip: video(clip),
+  voice: audio(voice),
+  music: audio(music),
+},
+scenes: {
+  demo: scene({
+    duration: sec(6),
+    layers: {
+      // 视频是舞台上的图层；media 的单位是秒
+      clip: layer('clip', { x: 96, y: 120, w: 1088, h: 480, media: { from: 2, volume: 0.3 } }),
+      // 只在这个场景里响的声音
+      voice: audioLayer('voice', { start: sec(0.5), fadeOut: 0.3 }),
+    },
+  }),
+},
+// 贯穿整片的声音
+tracks: {
+  music: track('music', { volume: 0.5, fadeIn: 1.5, fadeOut: 2 }),
+},
+```
+
+预览时，视频和声音由播放头驱动：播放中自由运行并在漂移时拉回，暂停和拖动时停在准确的那一帧。
+导出时，画面逐帧 seek 到位后再截图；声音不经过浏览器，由 FFmpeg 按同一份时间表裁剪、淡入淡出、混音后封装进 MP4。
+
+格式取决于导出用的浏览器能解码什么：MP4（H.264/AAC）和 WebM 在 Chrome 里都可以；
+不带专利编解码器的 Chromium 只能用 WebM。不要在自己的组件里直接写 `<video>` / `<audio>`，
+它们不会跟时间轴同步，声音也不会进成片。
+
+## 固化：把画布层写回代码
+
+画布层一直留着也没有问题，它就是设计的一部分。但当你想让代码重新成为唯一的事实来源（比如要交接、要代码审查，
+或者调整积累得太多）时：
+
+```bash
+npm run bake -- --dry-run   # 只看会发生什么
+npm run bake                # 写入
+```
+
+或者在编辑器的「调整记录」里点「固化到代码」。它会：
+
+1. 找到 `defineVideo({...})`，沿着对象字面量和 `scene()`、`layer()` 等调用，定位每一处调整对应的源码位置。
+2. 能定位到的，**只改那一个值**，文件其余部分一字不动（`duration: sec(4)` 旁边的 `x: 96` 改成 `x: 183`）。
+3. 被共用常量、运行时才确定的键等挡住的，把所在的那个图层或素材整体重写一遍，没变的部分沿用原来的写法。
+4. 实在写不进去的（比如场景是用 `.map()` 生成的），原样留在 `canvas.json`，并告诉你原因。
+
+**成片保证不变**：写完后会重新求值新代码，再把「新代码与原成片的差异」作为新的 `canvas.json`。
+所以即使某处改写得不理想，最坏结果也只是那一处没有被固化。节点在流程画布上的位置没有对应的代码，始终留在画布层。
+
+固化会改写源码文件，建议先提交一次 git，之后看 `git diff`。
+
+![固化](docs/bake.png)
+
+## 配合 AI 使用
+
+ReelGraph 不内置对话框，它的代码层就是给 AI 编程助手（Claude Code、Cursor 等）写的：
+
+1. 让 AI 按 [`AGENTS.md`](AGENTS.md) 的约定生成或修改 `project/video.tsx` 和 `project/components/`。
+2. 保存后编辑器自动刷新。在画布上把不满意的地方直接调好。
+3. 之后再让 AI 改内容、加场景、换组件，只要 id 不变，你的调整原样保留。
+
+`AGENTS.md` 里写明了 AI 需要遵守的规则：id 稳定、不改 `canvas.json`、画面只依赖帧号。
+
+## 为什么自带渲染层，而不是直接基于 Remotion
+
+- **Remotion**：成熟、同样基于 React，但它是源码可见而非开源许可；按其
+  [许可说明](https://www.remotion.dev/docs/license)，个人和 3 人以内的公司免费，更大的组织需要购买公司许可。
+  作为开源产品的必选依赖，会把这个条件转嫁给所有使用者。
+- **Motion Canvas / Revideo**（MIT）：动画用生成器函数按顺序描述并绘制到 Canvas 上，
+  很难把「在画布上拖动了一个元素」对应回某个字段。
+- **HyperFrames**（Apache-2.0）：HTML + 数据属性描述时间，思路接近，是值得做的导出目标。
+
+所见即所得编辑需要「画面是帧号和属性的纯函数」，声明式的 React 组件正好满足。所以这里用了一个很薄的
+自有运行时（`src/core`）：浏览器里用 React 绘制，导出时用无头 Chrome 逐帧截图、FFmpeg 合成并混音，
+原理与上述框架相同。数据模型与渲染层是分开的，后续可以增加导出到 Remotion / HyperFrames 的适配器。
+
+依赖均为宽松许可：React、React Flow、Zustand、Vite（MIT），puppeteer-core（Apache-2.0）。
+
+## 目录结构
+
+```
+project/            你的视频
+  video.tsx           代码层入口
+  components/         代码组件
+  canvas.json         画布层（编辑器自动写入，建议纳入版本管理）
+src/core/           运行时：数据类型、合并逻辑、动画函数、画面绘制
+src/editor/         编辑器：流程画布、画面编辑、时间轴、属性面板
+src/render/         导出用的页面
+scripts/            导出命令、固化命令，以及开发服务器上的本地读写接口
+tests/              合并逻辑的测试
+```
+
+## 当前限制
+
+当前版本有意保持小而完整，以下尚未实现：
+
+- 视频和音频的循环播放、变速；时间轴上没有波形和缩略图条。
+- 字幕没有语音识别和逐词高亮，需要自己写或导入；每条字幕的时间不能在时间轴上拖动，只能在面板里改。
+- 混音没有自动响度控制：多段声音叠加可能削波，需要自己调低音量。
+- 关键帧只有直线运动和预设缓动：没有曲线路径和自定义贝塞尔曲线；文字的字号、颜色等样式不能做关键帧。
+- 转场只有内置的几种，不能用代码自定义；整片开头和结尾没有淡入淡出。
+- 编组、锁定图层、自定义参考线；多选时不能整体缩放和旋转。
+- 固化只认识 `defineVideo({...})` 里直接写出的结构；用循环或函数生成的场景和图层写不进去，会留在画布层。
+- 导出只在本机进行，没有云端或分布式渲染；字体使用系统字体，跨机器导出需保证字体一致。
+- 内置的 AI 对话面板。
+
+## 许可
+
+[MIT](LICENSE)

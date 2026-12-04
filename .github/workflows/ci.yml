@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes an older run pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Type check, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build the single-file demo
+        run: npm run build:demo
+
+  render:
+    name: Export the sample video
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Ubuntu 24.04 runners block the user namespaces Chrome's sandbox needs.
+      REELGRAPH_NO_SANDBOX: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install FFmpeg and CJK fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk
+      - name: Check Chrome
+        run: google-chrome --version
+      - run: npm run render
+      - name: Check the export
+        run: |
+          set -eu
+          ffprobe -v error -show_entries stream=codec_type,codec_name,width,height -of csv=p=0 out/video.mp4 | tee streams.txt
+          grep -q '^video,h264,1280,720$' streams.txt
+          grep -q '^audio,aac' streams.txt
+          duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/video.mp4)
+          echo "duration: ${duration}s"
+          awk -v d="$duration" 'BEGIN { exit !(d > 15 && d < 25) }'
+          test -s out/video.srt
+          head -3 out/video.srt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sample-video
+          path: out/
+          retention-days: 14

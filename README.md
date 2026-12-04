@@ -1,5 +1,7 @@
 # ReelGraph
 
+[![CI](https://github.com/tianyu487/reelgraph/actions/workflows/ci.yml/badge.svg)](https://github.com/tianyu487/reelgraph/actions/workflows/ci.yml)
+
 **用代码写视频，在画布上调整，两边互不覆盖。**
 
 ReelGraph 是一个开源的 code-to-video 编辑器：画面组件和时间轴仍然写在代码里（由你或 AI 编写），
@@ -67,6 +69,9 @@ npm test           # 合并逻辑的单元测试
 npm run typecheck
 npm run build:demo # 打包成单个 HTML 的在线演示（无本地读写，调整存在浏览器里）
 ```
+
+每次推送到 `main` 和每个 Pull Request 都会在 GitHub Actions 上跑类型检查、测试和打包，
+再完整导出一次示例视频并检查结果；导出的 MP4 和 SRT 可以在那次运行的页面上下载。
 
 `npm run render` 的参数：`--out 路径`、`--scale 2`（两倍分辨率）、`--crf 18`（画质，越小越好）。
 找不到浏览器或 FFmpeg 时，用环境变量 `CHROME_PATH`、`FFMPEG_PATH` 指定。

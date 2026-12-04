@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { PNG } from 'pngjs';
 import { figuresDir } from '../tests/demo-copy.mjs';
 
 const dir = process.env.REELGRAPH_E2E_FIGURES!;
@@ -82,11 +83,15 @@ test('dragging the block changes only A; everything that does not depend on A st
   const before = Object.fromEntries(await Promise.all(untouched.map(async (id) => [id, await html(page, id)])));
   const blockBefore = await html(page, 'block');
   // law and period sit in this band, nothing that depends on A does
+  const canvasBox = () => page.locator('[data-testid=diagram-canvas]').boundingBox();
   const band = async () => {
     const a = await screen(page, 0, 37);
     const b = await screen(page, 120, 50);
-    return page.screenshot({ clip: { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y } });
+    return page.screenshot({ clip: { x: Math.round(a.x), y: Math.round(a.y), width: Math.round(b.x - a.x), height: Math.round(b.y - a.y) } });
   };
+  // wait until the background checks are done, so nothing around the canvas changes any more
+  await expect(page.locator('.check-good', { hasText: '在整个取值范围内都通过' })).toBeVisible({ timeout: 15_000 });
+  const boxBefore = await canvasBox();
   const pixelsBefore = await band();
 
   // first press: the block depends on several parameters, so we are asked which one
@@ -107,7 +112,30 @@ test('dragging the block changes only A; everything that does not depend on A st
 
   for (const id of untouched) expect(await html(page, id), id).toBe(before[id]);
   expect(await html(page, 'block')).not.toBe(blockBefore);
-  expect((await band()).equals(pixelsBefore)).toBe(true);
+  await expect(page.locator('.check-good', { hasText: '在整个取值范围内都通过' })).toBeVisible({ timeout: 15_000 });
+  expect(await canvasBox()).toEqual(boxBefore);
+  const pixelsAfter = await band();
+  if (!pixelsAfter.equals(pixelsBefore)) {
+    // say where, so a failure on another machine can be understood from the log alone
+    const a = PNG.sync.read(pixelsBefore);
+    const b = PNG.sync.read(pixelsAfter);
+    let n = 0;
+    const box = { x0: Infinity, y0: Infinity, x1: -1, y1: -1 };
+    for (let y = 0; y < Math.min(a.height, b.height); y++)
+      for (let x = 0; x < Math.min(a.width, b.width); x++) {
+        const i = (y * a.width + x) * 4;
+        const j = (y * b.width + x) * 4;
+        if (a.data[i] !== b.data[j] || a.data[i + 1] !== b.data[j + 1] || a.data[i + 2] !== b.data[j + 2]) {
+          n++;
+          box.x0 = Math.min(box.x0, x);
+          box.y0 = Math.min(box.y0, y);
+          box.x1 = Math.max(box.x1, x);
+          box.y1 = Math.max(box.y1, y);
+        }
+      }
+    expect.soft(`${a.width}×${a.height} vs ${b.width}×${b.height}: ${n} pixels differ in ${JSON.stringify(box)}`).toBe('identical');
+  }
+  expect(pixelsAfter.equals(pixelsBefore)).toBe(true);
 
   await page.keyboard.press('Control+z');
   await expect.poll(canvasJson).toEqual({});

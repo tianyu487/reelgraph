@@ -8,7 +8,7 @@ ReelGraph 是一个开源的 code-to-video 编辑器：画面组件和时间轴�
 同时提供一张可以自由摆放文本、图片、视频、音频、字幕、组件节点的画布。在画布上拖一下位置、改一句文案、调一段时长，
 不需要回去重写提示词，也不会在下一次重新生成代码时丢失。
 
-> 工作名，欢迎改名。当前版本 0.4：核心链路已可用，见文末「当前限制」。
+> 工作名，欢迎改名。当前版本 0.5：核心链路已可用，见文末「当前限制」。
 
 ![流程画布](docs/flow.png)
 
@@ -24,12 +24,12 @@ ReelGraph 把两者接在一起：**渲染仍是程序化的、逐帧确定的�
 ## 核心设计：代码层 + 画布层
 
 ```
-project/video.tsx  ─┐  代码层：组件、素材、场景、时间轴。可以随时整份重写
-project/components ─┘
+video.tsx          ─┐  代码层：组件、素材、场景、时间轴。可以随时整份重写
+components/        ─┘
                               ╲
                                合并（按元素 id，逐字段）  ──▶  预览 / 导出 MP4
                               ╱
-project/canvas.json ───  画布层：只记录你手动改过的字段
+canvas.json        ───  画布层：只记录你手动改过的字段
 ```
 
 画布层是一份针对代码层的 [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396)。
@@ -55,25 +55,43 @@ project/canvas.json ───  画布层：只记录你手动改过的字段
 
 需要 Node.js 20.19+ 或 22.12+。导出 MP4 还需要本机装有 Chrome（或 Chromium / Edge）和 FFmpeg。
 
+新建一个视频项目：
+
 ```bash
+npm create reelgraph@latest my-video
+cd my-video
 npm install
 npm run dev        # 打开编辑器，默认 http://localhost:5173
-npm run render     # 导出 out/video.mp4（也可以在编辑器里点「导出 MP4」）
-npm run bake       # 把画布上的手动调整写回 project/video.tsx（见下文「固化」）
 ```
 
-其他命令：
+> 两个包还没有发布到 npm。发布之前，请按下文「参与开发」从源码运行，
+> 或用 `npm pack` 打出的包新建项目（见 `.github/workflows/ci.yml` 里的 scaffold 任务）。
+
+项目文件夹里只有你自己的东西：
+
+```
+my-video/
+  video.tsx       代码层入口
+  components/     代码组件
+  assets/         图片、视频、音频、字幕文件（按需建）
+  canvas.json     画布层（编辑器自动写入，建议纳入版本管理）
+  AGENTS.md       给 AI 编程助手的项目规则
+  package.json    依赖 reelgraph；升级编辑器只要升级这个依赖
+```
+
+项目里可用的命令：
 
 ```bash
-npm test           # 合并逻辑的单元测试
+npm run dev        # 打开编辑器
+npm run render     # 导出 out/video.mp4 和 out/video.srt（也可以在编辑器里点「导出 MP4」）
+npm run bake       # 把画布上的手动调整写回 video.tsx（见下文「固化」）
+npm run build      # 打包成单个 HTML 的在线演示（无本地读写，调整存在浏览器里）
 npm run typecheck
-npm run build:demo # 打包成单个 HTML 的在线演示（无本地读写，调整存在浏览器里）
 ```
 
-每次推送到 `main` 和每个 Pull Request 都会在 GitHub Actions 上跑类型检查、测试和打包，
-再完整导出一次示例视频并检查结果；导出的 MP4 和 SRT 可以在那次运行的页面上下载。
-
-`npm run render` 的参数：`--out 路径`、`--scale 2`（两倍分辨率）、`--crf 18`（画质，越小越好）。
+它们都是 `reelgraph` 命令的简写，也可以直接运行 `npx reelgraph <命令>`，
+用 `--project <目录>` 指定别的项目文件夹，`npx reelgraph --help` 查看全部选项。
+`render` 的参数：`--out 路径`、`--scale 2`（两倍分辨率）、`--crf 18`（画质，越小越好）。
 找不到浏览器或 FFmpeg 时，用环境变量 `CHROME_PATH`、`FFMPEG_PATH` 指定。
 
 ## 编辑器的四个视图
@@ -117,7 +135,7 @@ npm run build:demo # 打包成单个 HTML 的在线演示（无本地读写，�
 
 ## 用代码写视频
 
-`project/video.tsx` 是普通的 TypeScript，可以计算时间、遍历数据、引入组件：
+`video.tsx` 是普通的 TypeScript，可以计算时间、遍历数据、引入组件：
 
 ```tsx
 import { component, defineVideo, layer, scene, text } from 'reelgraph';
@@ -297,7 +315,7 @@ npm run bake                # 写入
 
 ReelGraph 不内置对话框，它的代码层就是给 AI 编程助手（Claude Code、Cursor 等）写的：
 
-1. 让 AI 按 [`AGENTS.md`](AGENTS.md) 的约定生成或修改 `project/video.tsx` 和 `project/components/`。
+1. 让 AI 按项目里 [`AGENTS.md`](examples/demo/AGENTS.md) 的约定生成或修改 `video.tsx` 和 `components/`。
 2. 保存后编辑器自动刷新。在画布上把不满意的地方直接调好。
 3. 之后再让 AI 改内容、加场景、换组件，只要 id 不变，你的调整原样保留。
 
@@ -313,24 +331,39 @@ ReelGraph 不内置对话框，它的代码层就是给 AI 编程助手（Claude
 - **HyperFrames**（Apache-2.0）：HTML + 数据属性描述时间，思路接近，是值得做的导出目标。
 
 所见即所得编辑需要「画面是帧号和属性的纯函数」，声明式的 React 组件正好满足。所以这里用了一个很薄的
-自有运行时（`src/core`）：浏览器里用 React 绘制，导出时用无头 Chrome 逐帧截图、FFmpeg 合成并混音，
+自有运行时（`packages/reelgraph/src/core`）：浏览器里用 React 绘制，导出时用无头 Chrome 逐帧截图、FFmpeg 合成并混音，
 原理与上述框架相同。数据模型与渲染层是分开的，后续可以增加导出到 Remotion / HyperFrames 的适配器。
 
 依赖均为宽松许可：React、React Flow、Zustand、Vite（MIT），puppeteer-core（Apache-2.0）。
 
-## 目录结构
+## 参与开发
+
+这个仓库是 npm workspaces 管理的 monorepo：
 
 ```
-project/            你的视频
-  video.tsx           代码层入口
-  components/         代码组件
-  canvas.json         画布层（编辑器自动写入，建议纳入版本管理）
-src/core/           运行时：数据类型、合并逻辑、动画函数、画面绘制
-src/editor/         编辑器：流程画布、画面编辑、时间轴、属性面板
-src/render/         导出用的页面
-scripts/            导出命令、固化命令，以及开发服务器上的本地读写接口
-tests/              合并逻辑的测试
+packages/reelgraph/          编辑器和运行时，即 npm 包 reelgraph
+  bin/reelgraph.mjs            命令行：dev / render / bake / build
+  src/core/                    运行时：数据类型、合并逻辑、动画函数、画面绘制（用户代码 import 'reelgraph' 得到的就是它）
+  src/editor/                  编辑器：流程画布、画面编辑、时间轴、属性面板
+  src/render/                  导出用的页面
+  scripts/                     Vite 配置、导出、固化、开发服务器上的本地读写接口
+  tests/                       单元测试
+packages/create-reelgraph/   npm create reelgraph 用的新建项目脚本和模板
+examples/demo/               示例视频，也是开发时打开的项目
 ```
+
+```bash
+npm install          # 在仓库根目录，一次装好所有包
+npm run dev          # 用编辑器打开 examples/demo
+npm test             # 单元测试
+npm run typecheck    # 所有包的类型检查
+npm run render       # 导出示例视频
+npm run build:demo   # 打包示例的单文件演示
+```
+
+每次推送到 `main` 和每个 Pull Request 都会在 GitHub Actions 上跑类型检查、测试和打包，
+完整导出一次示例视频并检查结果（MP4 和 SRT 可以在那次运行的页面上下载），
+并把两个包打包后在仓库之外新建一个项目，确认用户拿到的东西能装、能检查、能导出。
 
 ## 当前限制
 

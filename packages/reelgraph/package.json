@@ -1,0 +1,71 @@
+{
+  "name": "reelgraph",
+  "version": "0.5.0",
+  "description": "Code-first video with a node canvas on top: write components and timelines in code, adjust by hand on a canvas, and keep both.",
+  "keywords": [
+    "video",
+    "programmatic-video",
+    "react",
+    "editor",
+    "canvas",
+    "ffmpeg"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tianyu487/reelgraph.git",
+    "directory": "packages/reelgraph"
+  },
+  "homepage": "https://github.com/tianyu487/reelgraph#readme",
+  "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "bin": {
+    "reelgraph": "./bin/reelgraph.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/core/index.ts",
+      "default": "./src/core/index.ts"
+    },
+    "./client": {
+      "types": "./client.d.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin",
+    "scripts",
+    "src",
+    "index.html",
+    "render.html",
+    "client.d.ts",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "@xyflow/react": "^13.0.3",
+    "puppeteer-core": "^26.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "vite-plugin-singlefile": "^2.3.4",
+    "zustand": "^5.1.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,25 @@
+# reelgraph
+
+Write a video in code (React components and a timeline), then adjust it by hand on a node
+canvas and a stage editor. Manual edits are stored separately in `canvas.json`, so the code
+can be regenerated, by you or an AI agent, without losing them.
+
+Start a project:
+
+```bash
+npm create reelgraph@latest my-video
+cd my-video && npm install && npm run dev
+```
+
+Commands (run in a project folder, the one with `video.tsx`):
+
+```
+reelgraph dev      open the editor
+reelgraph render   export out/video.mp4 and out/video.srt (needs Chrome and FFmpeg)
+reelgraph bake     write manual canvas edits back into video.tsx
+reelgraph build    one self-contained HTML file of the editor, for hosting a demo
+```
+
+Documentation (Chinese): https://github.com/tianyu487/reelgraph#readme
+
+MIT licensed.

@@ -56,18 +56,56 @@ jobs:
       - name: Check the export
         run: |
           set -eu
-          probe() { ffprobe -v error -select_streams "$1" -show_entries "$2" -of csv=p=0 out/video.mp4; }
+          probe() { ffprobe -v error -select_streams "$1" -show_entries "$2" -of csv=p=0 examples/demo/out/video.mp4; }
           video=$(probe v:0 stream=codec_name,width,height)
           audio=$(probe a:0 stream=codec_name)
-          duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/video.mp4)
+          duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 examples/demo/out/video.mp4)
           echo "video: $video | audio: $audio | duration: ${duration}s"
           test "$video" = "h264,1280,720"
           test "$audio" = "aac"
           awk -v d="$duration" 'BEGIN { exit !(d > 15 && d < 25) }'
-          test -s out/video.srt
-          head -3 out/video.srt
+          test -s examples/demo/out/video.srt
+          head -3 examples/demo/out/video.srt
       - uses: actions/upload-artifact@v7
         with:
           name: sample-video
-          path: out/
+          path: examples/demo/out/
           retention-days: 14
+
+  scaffold:
+    name: New project from the packed packages
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      REELGRAPH_NO_SANDBOX: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Pack both packages
+        run: npm pack -w reelgraph -w create-reelgraph --pack-destination "$RUNNER_TEMP"
+      - name: Create a project outside the repository, as a user would
+        working-directory: ${{ runner.temp }}
+        run: |
+          npm exec --yes --package ./create-reelgraph-*.tgz -- create-reelgraph my-video \
+            --reelgraph "file:$(ls "$RUNNER_TEMP"/reelgraph-*.tgz)"
+          cd my-video
+          npm install --no-audit --no-fund
+          npm run typecheck
+          npx reelgraph --version
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Export the starter video
+        working-directory: ${{ runner.temp }}/my-video
+        run: |
+          npm run render
+          test -s out/video.mp4
+          test -s out/video.srt
+          npm run build
+          test -s dist/index.html

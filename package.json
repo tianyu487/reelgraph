@@ -1,37 +1,20 @@
 {
-  "name": "reelgraph",
-  "version": "0.4.0",
-  "description": "Code-first video with a node canvas on top: write components and timelines in code, adjust by hand on a canvas, and keep both.",
-  "license": "MIT",
+  "name": "reelgraph-monorepo",
   "private": true,
   "type": "module",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
+  "workspaces": [
+    "packages/*",
+    "examples/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "build:demo": "vite build --mode demo",
-    "render": "node scripts/render.mjs",
-    "bake": "node scripts/bake.mjs",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "@xyflow/react": "^13.0.3",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "zustand": "^5.1.0"
-  },
-  "devDependencies": {
-    "@types/node": "^22.0.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "@vitejs/plugin-react": "latest",
-    "puppeteer-core": "^26.0.0",
-    "typescript": "^5.6.0",
-    "vite": "^8.4.1",
-    "vite-plugin-singlefile": "latest",
-    "vitest": "latest"
+    "dev": "npm run dev -w examples/demo",
+    "render": "npm run render -w examples/demo",
+    "bake": "npm run bake -w examples/demo",
+    "build:demo": "npm run build -w examples/demo",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm test -w reelgraph"
   }
 }

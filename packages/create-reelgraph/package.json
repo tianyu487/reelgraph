@@ -1,0 +1,33 @@
+{
+  "name": "create-reelgraph",
+  "version": "0.5.0",
+  "description": "Create a new ReelGraph video project: npm create reelgraph@latest my-video",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tianyu487/reelgraph.git",
+    "directory": "packages/create-reelgraph"
+  },
+  "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "bin": {
+    "create-reelgraph": "./index.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "template"
+  ],
+  "starter": {
+    "dependencies": {
+      "react": "^19.3.1",
+      "react-dom": "^19.3.1"
+    },
+    "devDependencies": {
+      "@types/react": "^19.3.3",
+      "@types/react-dom": "^19.3.0",
+      "typescript": "^5.9.3"
+    }
+  }
+}

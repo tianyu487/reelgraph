@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+/**
+ * reelgraph <command> [options]
+ *
+ * Run inside a project folder (one with video.tsx), or pass --project <dir>.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HELP = `用法：reelgraph <命令> [选项]
+
+命令：
+  dev       打开编辑器（默认 http://localhost:5173）
+  render    导出 MP4 和字幕文件到 out/
+  bake      把画布上的手动调整写回 video.tsx
+  build     打包成一个可以单独打开的 HTML（在线演示用）
+
+通用选项：
+  --project <目录>   项目文件夹（含 video.tsx），默认当前目录
+  -h, --help        显示帮助
+  -v, --version     显示版本
+
+dev：     --port <端口>  --host <地址>
+render：  --out <文件>（默认 out/video.mp4） --scale <倍数> --crf <画质，越小越好，默认 18> --url <已运行的编辑器地址>
+bake：    --dry-run   只列出会写入什么，不改文件
+build：   --out <目录>（默认 dist）`;
+
+/** Options by command: name -> kind. 'flag' takes no value. */
+const OPTIONS = {
+  dev: { port: 'number', host: 'string' },
+  render: { out: 'string', scale: 'number', crf: 'number', url: 'string' },
+  bake: { 'dry-run': 'flag' },
+  build: { out: 'string' },
+};
+
+function parse(argv) {
+  const [command, ...rest] = argv;
+  const opts = {};
+  const known = { project: 'string', ...(OPTIONS[command] ?? {}) };
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i];
+    if (!arg.startsWith('--')) throw new Error(`看不懂的参数：${arg}`);
+    const [name, inline] = arg.slice(2).split('=', 2);
+    const kind = known[name];
+    if (!kind) throw new Error(`${command} 不支持参数 --${name}。运行 reelgraph --help 查看用法。`);
+    if (kind === 'flag') {
+      opts[name] = true;
+      continue;
+    }
+    const value = inline ?? rest[++i];
+    if (value === undefined) throw new Error(`参数 --${name} 缺少取值`);
+    opts[name] = kind === 'number' ? Number(value) : value;
+    if (kind === 'number' && !Number.isFinite(opts[name])) throw new Error(`参数 --${name} 需要一个数字`);
+  }
+  return { command, opts };
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  if (argv.length === 0 || argv[0] === '-h' || argv[0] === '--help' || argv[0] === 'help') return console.log(HELP);
+  if (argv[0] === '-v' || argv[0] === '--version') {
+    const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    return console.log(pkg.version);
+  }
+
+  const { command, opts } = parse(argv);
+  if (!OPTIONS[command]) throw new Error(`没有命令 ${command}。运行 reelgraph --help 查看用法。`);
+  const { findProject, createConfig } = await import('../scripts/vite-config.mjs');
+  const { projectDir } = findProject(opts.project);
+
+  if (command === 'dev') {
+    const { createServer } = await import('vite');
+    const server = await createServer(
+      createConfig({ projectDir, command: 'serve', server: { port: opts.port ?? 5173, host: opts.host } }),
+    );
+    await server.listen();
+    console.log(`\n  ReelGraph · ${path.basename(projectDir)}\n`);
+    server.printUrls();
+    console.log('\n  编辑 video.tsx 会自动刷新；画布上的调整保存在 canvas.json。按 Ctrl+C 退出。\n');
+    return;
+  }
+  if (command === 'render') {
+    const { runRender } = await import('../scripts/render.mjs');
+    await runRender({ projectDir, ...opts });
+    return;
+  }
+  if (command === 'bake') {
+    const { runBake } = await import('../scripts/bake.mjs');
+    await runBake({ projectDir, dryRun: !!opts['dry-run'] });
+    return;
+  }
+  if (command === 'build') {
+    const { build } = await import('vite');
+    const outDir = path.resolve(projectDir, opts.out ?? 'dist');
+    await build(createConfig({ projectDir, command: 'build', singleFile: true, outDir, logLevel: 'warn' }));
+    console.log(`已生成 ${path.join(outDir, 'index.html')}`);
+  }
+}
+
+// Only when run as a program (not when imported by tests).
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+  main().catch((err) => {
+    console.error(`reelgraph：${err.message}`);
+    process.exit(1);
+  });
+}

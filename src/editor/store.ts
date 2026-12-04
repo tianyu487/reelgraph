@@ -708,6 +708,8 @@ export function updateCue(assetId: string, key: string, changes: Partial<CueInpu
     if (!asset || !cue) return;
     const start = changes.start ?? Number(key) / 1000;
     const end = Math.max(start + 0.05, changes.end ?? cue.end);
+    // Lines are keyed by start time: never land exactly on another line and replace it.
+    if (cueKey(start) !== key && asset.cues[cueKey(start)]) return;
     next = cueKey(start);
     delete asset.cues[key];
     asset.cues[next] = { end: Math.round(end * 1000) / 1000, text: changes.text ?? cue.text };

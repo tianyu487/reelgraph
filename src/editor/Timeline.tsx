@@ -17,8 +17,10 @@ import {
   setLocked,
   setPlaying,
   toggleLayerSelection,
+  updateCue,
   updateLayer,
   useEditor,
+  type Selection,
 } from './store';
 
 function LockIcon({ open }: { open: boolean }) {
@@ -164,24 +166,101 @@ export function Timeline() {
   const rows = orderedLayers(scene).reverse();
 
   /**
-   * The lines of a subtitle asset as small blocks over its bar. `offset` is how
+   * Drag a subtitle line: the middle moves it, the ends change when it starts
+   * or stops. Times snap to whole frames. A click without moving jumps the
+   * playhead to the line. `owner` is what gets selected: the layer or the track.
+   */
+  const dragCue = (
+    e: ReactPointerEvent,
+    assetId: string,
+    key: string,
+    mode: 'move' | 'start' | 'end',
+    owner: Selection,
+    jumpTo: number,
+    editable: boolean,
+  ) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    setPlaying(false);
+    select(owner);
+    const asset = doc.assets[assetId];
+    const cue = asset?.type === 'captions' ? asset.cues[key] : undefined;
+    if (!cue) return;
+    const origStart = Number(key) / 1000;
+    const origEnd = cue.end;
+    const width = trackRef.current!.getBoundingClientRect().width;
+    const startX = e.clientX;
+    let current = key;
+    let moved = false;
+    const snap = (s: number) => Math.round(s * 1000) / 1000;
+
+    const onMove = (ev: PointerEvent) => {
+      if (!editable) return;
+      const shift = Math.round(((ev.clientX - startX) / width) * total) / doc.fps;
+      if (!moved) {
+        if (shift === 0) return;
+        moved = true;
+        checkpoint();
+      }
+      const change =
+        mode === 'move'
+          ? { start: snap(Math.max(0, origStart + shift)), end: snap(Math.max(0, origStart + shift) + origEnd - origStart) }
+          : mode === 'start'
+            ? { start: snap(Math.max(0, Math.min(origEnd - 1 / doc.fps, origStart + shift))) }
+            : { end: snap(Math.max(origStart + 1 / doc.fps, origEnd + shift)) };
+      current = updateCue(assetId, current, change, { history: false });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (!moved) setFrame(Math.max(0, Math.min(total - 1, Math.round(jumpTo))));
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  /**
+   * The lines of a subtitle asset as blocks over its bar. `offset` is how
    * many frames of the layer or track have already passed where the bar begins.
    */
-  const cueBlocks = (assetId: string, offset: number, barStart: number, barDuration: number, from: number) => {
+  const cueBlocks = (
+    assetId: string,
+    offset: number,
+    barStart: number,
+    barDuration: number,
+    from: number,
+    owner: Selection,
+    editable = true,
+  ) => {
     const asset = doc.assets[assetId];
     if (asset?.type !== 'captions') return null;
     return cueList(asset).flatMap((cue) => {
-      const a = Math.max(0, (cue.start - from) * doc.fps - offset);
-      const b = Math.min(barDuration, (cue.end - from) * doc.fps - offset);
+      const rawA = (cue.start - from) * doc.fps - offset;
+      const rawB = (cue.end - from) * doc.fps - offset;
+      const a = Math.max(0, rawA);
+      const b = Math.min(barDuration, rawB);
       if (b - a < 0.5) return [];
+      const drag = (mode: 'move' | 'start' | 'end') => (e: ReactPointerEvent) =>
+        dragCue(e, assetId, cue.key, mode, owner, barStart + a, editable);
       return [
-        <span key={cue.key} className="tl-cue" style={{ left: pct(barStart + a), width: pct(b - a) }} title={cue.text} />,
+        <span
+          key={cue.key}
+          className={cx('tl-cue', !editable && 'is-locked')}
+          style={{ left: pct(barStart + a), width: pct(b - a) }}
+          title={`${cue.start.toFixed(2)}s – ${cue.end.toFixed(2)}s\n${cue.text}\n拖动移动 · 拖两端改时间 · 点击定位`}
+          onPointerDown={drag('move')}
+        >
+          {rawA >= 0 && <span className="tl-cue-grip tl-cue-grip-start" onPointerDown={drag('start')} />}
+          <span className="tl-cue-text">{cue.text.replace(/\n/g, ' ')}</span>
+          {rawB <= barDuration && <span className="tl-cue-grip tl-cue-grip-end" onPointerDown={drag('end')} />}
+        </span>,
       ];
     });
   };
 
-  // Whole-video tracks that sound during this scene, clipped to it. Shown for orientation;
-  // their timing belongs to the whole video, so they are edited in the panel, not dragged here.
+  // Whole-video tracks that sound or show during this scene, clipped to it. The track itself is
+  // timed against the whole video and edited in the panel; its subtitle lines can be dragged here.
   const entries = sequenceEntries(doc);
   const entry = entries.find((e) => e.id === sceneId);
   // Frames this scene shares with the next one, while that one's transition runs.
@@ -262,7 +341,7 @@ export function Timeline() {
                   <span className="tl-bar-label">{asset?.type === 'text' ? asset.text.split('\n')[0] : asset?.label ?? layer.asset}</span>
                   <span className="tl-grip tl-grip-end" onPointerDown={(e) => dragBar(e, id, 'end')} />
                 </div>
-                {cueBlocks(layer.asset, 0, start, duration, layer.media?.from ?? 0)}
+                {cueBlocks(layer.asset, 0, start, duration, layer.media?.from ?? 0, { kind: 'layer', sceneId, layerId: id }, !layer.locked)}
                 {keyframeList(layer)
                   .filter((k) => k.frame < duration)
                   .map((k) => (
@@ -290,7 +369,14 @@ export function Timeline() {
               {doc.assets[track.asset]?.type === 'captions' ? '字幕' : '♪'} {id}
             </div>
             <div className="tl-track">
-              {cueBlocks(track.asset, entry!.start + start - trackRange(track, whole).start, start, duration, track.media?.from ?? 0)}
+              {cueBlocks(
+                track.asset,
+                entry!.start + start - trackRange(track, whole).start,
+                start,
+                duration,
+                track.media?.from ?? 0,
+                { kind: 'track', id },
+              )}
               <div className="tl-bar tl-bar-track" style={{ left: pct(start), width: pct(duration) }}>
                 <span className="tl-bar-label">
                   {doc.assets[track.asset]?.type === 'captions' ? '整片字幕' : '整片配乐'} · {doc.assets[track.asset]?.label ?? track.asset}

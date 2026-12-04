@@ -1046,13 +1046,50 @@ input[type='checkbox'] {
 }
 .tl-cue {
   position: absolute;
-  bottom: 5px;
-  height: 4px;
-  border-radius: 2px;
+  top: 7px;
+  bottom: 7px;
+  min-width: 4px;
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--sky) 55%, var(--panel-2));
+  border: 1px solid var(--sky);
+  color: #04131c;
+  cursor: grab;
+  overflow: hidden;
+  z-index: 2;
+  touch-action: none;
+}
+.tl-cue:hover {
   background: var(--sky);
-  box-shadow: 0 0 0 1px var(--panel);
+}
+.tl-cue.is-locked {
+  cursor: pointer;
+  opacity: 0.6;
+}
+.tl-cue-text {
+  flex: 1;
+  min-width: 0;
+  padding: 0 3px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: none;
-  z-index: 1;
+}
+.tl-cue-grip {
+  width: 5px;
+  align-self: stretch;
+  flex-shrink: 0;
+  cursor: ew-resize;
+}
+.tl-cue-grip:hover {
+  background: rgba(0, 0, 0, 0.25);
+}
+.tl-cue.is-locked .tl-cue-grip {
+  cursor: pointer;
 }
 .tl-dot-captions {
   background: var(--sky);

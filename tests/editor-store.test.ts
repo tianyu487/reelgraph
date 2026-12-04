@@ -94,3 +94,28 @@ describe('locking', () => {
     expect(layers().a).not.toHaveProperty('locked');
   });
 });
+
+import { updateCue } from '../src/editor/store';
+
+describe('moving subtitle lines', () => {
+  const withLines = (): VideoDoc => ({
+    ...doc(),
+    assets: {
+      ...doc().assets,
+      subs: { type: 'captions', cues: { 0: { end: 1, text: 'one' }, 2000: { end: 3, text: 'two' } } },
+    },
+  });
+
+  it('moves a line to a new key and keeps its text', () => {
+    init(withLines(), {}, {}, 'browser');
+    expect(updateCue('subs', '0', { start: 0.5, end: 1.5 })).toBe('500');
+    const cues = (useEditor.getState().doc.assets.subs as { cues: object }).cues;
+    expect(cues).toEqual({ 500: { end: 1.5, text: 'one' }, 2000: { end: 3, text: 'two' } });
+  });
+
+  it('refuses to land exactly on another line instead of replacing it', () => {
+    init(withLines(), {}, {}, 'browser');
+    expect(updateCue('subs', '0', { start: 2 })).toBe('0');
+    expect(Object.keys((useEditor.getState().doc.assets.subs as { cues: object }).cues)).toEqual(['0', '2000']);
+  });
+});

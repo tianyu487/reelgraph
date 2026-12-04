@@ -1,0 +1,353 @@
+/**
+ * Dimension checking and compilation of a parsed expression.
+ *
+ * `analyze` works out the dimension of every node before anything is evaluated,
+ * so "length + time" is reported with its place even if that branch would never
+ * run. `compile` turns a checked tree into a plain function over SI numbers;
+ * it evaluates in a fixed order with IEEE doubles and nothing else, and stops
+ * with a located error instead of producing NaN or Infinity.
+ */
+import { CONSTANTS, ExprError, type Node, type Span } from './parse';
+import {
+  DIMENSIONLESS,
+  describeDims,
+  dimsEqual,
+  dimsSymbol,
+  divDims,
+  isDimensionless,
+  mulDims,
+  powDims,
+  type Dims,
+} from './units';
+
+export type Type = { kind: 'num'; dims: Dims } | { kind: 'bool' };
+
+const num = (dims: Dims): Type => ({ kind: 'num', dims });
+const NUM1 = num(DIMENSIONLESS);
+const BOOL: Type = { kind: 'bool' };
+
+/** Marks a subtree that already produced an error, so one mistake gives one message. */
+const POISON = Symbol('poison');
+type Result = Type | typeof POISON;
+
+const describe = (t: Type) => (t.kind === 'bool' ? '真假判断' : describeDims(t.dims));
+
+/** The value of a constant dimensionless subtree (for exponents), or undefined. */
+export function constValue(node: Node): number | undefined {
+  switch (node.k) {
+    case 'num':
+      return isDimensionless(node.dims) ? node.value : undefined;
+    case 'name':
+      return CONSTANTS[node.name];
+    case 'unary': {
+      const v = constValue(node.arg);
+      return v === undefined || node.op === 'not' ? undefined : node.op === '-' ? -v : v;
+    }
+    case 'bin': {
+      const a = constValue(node.left);
+      const b = constValue(node.right);
+      if (a === undefined || b === undefined) return undefined;
+      if (node.op === '+') return a + b;
+      if (node.op === '-') return a - b;
+      if (node.op === '*') return a * b;
+      if (node.op === '/') return a / b;
+      if (node.op === '^') return a ** b;
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Infers the type of an expression.
+ * @param typeOf  the type of a name, or undefined when it does not exist (reported by the caller via onUnknown)
+ */
+export function analyze(
+  node: Node,
+  typeOf: (name: string, span: Span) => Type | undefined,
+): { type: Type | null; errors: ExprError[]; types: WeakMap<Node, Type> } {
+  const errors: ExprError[] = [];
+  const types = new WeakMap<Node, Type>();
+  const fail = (message: string, span: Span): Result => {
+    errors.push(new ExprError(message, span));
+    return POISON;
+  };
+  const needNum = (t: Result, span: Span, what: string): t is { kind: 'num'; dims: Dims } => {
+    if (t === POISON) return false;
+    if (t.kind !== 'num') {
+      fail(`${what}需要一个数，这里是真假判断`, span);
+      return false;
+    }
+    return true;
+  };
+
+  const visit = (n: Node): Result => {
+    const t = visitNode(n);
+    if (t !== POISON) types.set(n, t);
+    return t;
+  };
+
+  const visitNode = (n: Node): Result => {
+    switch (n.k) {
+      case 'num':
+        return num(n.dims);
+      case 'name': {
+        if (n.name in CONSTANTS) return NUM1;
+        const t = typeOf(n.name, n.span);
+        return t ?? POISON; // the caller reported it
+      }
+      case 'unary': {
+        const a = visit(n.arg);
+        if (a === POISON) return POISON;
+        if (n.op === 'not') return a.kind === 'bool' ? BOOL : fail('not 后面需要一个真假判断', n.arg.span);
+        return needNum(a, n.arg.span, `${n.op} 号后面`) ? a : POISON;
+      }
+      case 'bin': {
+        const l = visit(n.left);
+        const r = visit(n.right);
+        if (l === POISON || r === POISON) return POISON;
+        const op = n.op;
+        if (op === 'and' || op === 'or') {
+          if (l.kind !== 'bool' || r.kind !== 'bool') return fail(`${op} 两边都必须是真假判断`, n.span);
+          return BOOL;
+        }
+        if (!needNum(l, n.left.span, `${op} 左边`) || !needNum(r, n.right.span, `${op} 右边`)) return POISON;
+        switch (op) {
+          case '+':
+          case '-':
+            if (!dimsEqual(l.dims, r.dims)) {
+              return fail(`不能把 ${describe(l)} 和 ${describe(r)} ${op === '+' ? '相加' : '相减'}`, n.opSpan);
+            }
+            return l;
+          case '*':
+            return num(mulDims(l.dims, r.dims));
+          case '/':
+            return num(divDims(l.dims, r.dims));
+          case '^': {
+            if (!isDimensionless(r.dims)) return fail(`指数必须是无量纲的数，这里是 ${describe(r)}`, n.right.span);
+            if (isDimensionless(l.dims)) return NUM1;
+            const k = constValue(n.right);
+            if (k === undefined) return fail(`有量纲的量（${describe(l)}）只能取常数次方，例如 x^2、x^(1/2)`, n.right.span);
+            return num(powDims(l.dims, k));
+          }
+          default:
+            if (!dimsEqual(l.dims, r.dims)) return fail(`比较的两边量纲不同：${describe(l)} 和 ${describe(r)}`, n.opSpan);
+            return BOOL;
+        }
+      }
+      case 'call': {
+        const args = n.args.map(visit);
+        if (args.some((a) => a === POISON)) return POISON;
+        const ts = args as Type[];
+        const arity = (min: number, max = min): boolean => {
+          if (ts.length < min || ts.length > max) {
+            fail(`${n.fn} 需要 ${min === max ? min : `${min} 到 ${max === Infinity ? '任意多' : max}`} 个参数，这里有 ${ts.length} 个`, n.span);
+            return false;
+          }
+          return ts.every((t, i) => needNum(t, n.args[i].span, `${n.fn} 的参数`));
+        };
+        const dimsOf = (i: number) => (ts[i] as { kind: 'num'; dims: Dims }).dims;
+        const sameDims = (): Result => {
+          for (let i = 1; i < ts.length; i++) {
+            if (!dimsEqual(dimsOf(0), dimsOf(i))) {
+              return fail(`${n.fn} 的参数量纲必须相同：${describe(ts[0])} 和 ${describe(ts[i])}`, n.args[i].span);
+            }
+          }
+          return num(dimsOf(0));
+        };
+        const dimensionless = (role: string): Result => {
+          for (let i = 0; i < ts.length; i++) {
+            if (!isDimensionless(dimsOf(i))) return fail(`${n.fn} 的参数必须${role}，这里是 ${describe(ts[i])}`, n.args[i].span);
+          }
+          return NUM1;
+        };
+        switch (n.fn) {
+          case 'sin':
+          case 'cos':
+          case 'tan':
+            return arity(1) ? dimensionless('是角度（rad、deg）或无量纲的数') : POISON;
+          case 'asin':
+          case 'acos':
+          case 'atan':
+          case 'exp':
+          case 'ln':
+          case 'log10':
+          case 'floor':
+          case 'round':
+            return arity(1) ? dimensionless('是无量纲的数') : POISON;
+          case 'sqrt':
+            return arity(1) ? num(powDims(dimsOf(0), 0.5)) : POISON;
+          case 'abs':
+            return arity(1) ? num(dimsOf(0)) : POISON;
+          case 'atan2': {
+            if (!arity(2)) return POISON;
+            const r = sameDims();
+            return r === POISON ? r : NUM1;
+          }
+          case 'hypot':
+          case 'min':
+          case 'max':
+            return arity(2, Infinity) ? sameDims() : POISON;
+          case 'clamp':
+            return arity(3) ? sameDims() : POISON;
+        }
+        return fail(`没有 ${n.fn} 这个函数`, n.nameSpan);
+      }
+    }
+  };
+
+  const t = visit(node);
+  return { type: t === POISON ? null : t, errors, types };
+}
+
+/** Reads the current value of a name. */
+export type Lookup = (name: string) => number;
+
+export type Compiled = (get: Lookup) => number | boolean;
+
+const show = (x: number, dims: Dims = DIMENSIONLESS) => {
+  const v = Number(x.toPrecision(6));
+  const unit = dimsSymbol(dims);
+  return unit === '1' ? String(v) : `${v} ${unit}`;
+};
+
+/**
+ * A function computing the expression. Run `analyze` first: compile assumes the
+ * tree is dimensionally sound. `dimsOf` gives the dimension of each sub-tree for
+ * error messages (the analysis result), and may return undefined.
+ */
+export function compile(node: Node, dimsOf: (n: Node) => Dims | undefined = () => undefined): Compiled {
+  const finite = (x: number, n: Node, what: string): number => {
+    if (Number.isFinite(x)) return x;
+    throw new ExprError(`${what}的结果是 ${Number.isNaN(x) ? 'NaN' : x > 0 ? '+∞' : '−∞'}`, n.span);
+  };
+  const build = (n: Node): Compiled => {
+    switch (n.k) {
+      case 'num': {
+        const v = n.value;
+        return () => v;
+      }
+      case 'name': {
+        const c = CONSTANTS[n.name];
+        if (c !== undefined) return () => c;
+        const name = n.name;
+        return (get) => get(name);
+      }
+      case 'unary': {
+        const a = build(n.arg);
+        if (n.op === 'not') return (get) => !a(get);
+        if (n.op === '-') return (get) => -(a(get) as number);
+        return a;
+      }
+      case 'bin': {
+        const l = build(n.left);
+        const r = build(n.right);
+        switch (n.op) {
+          case 'and':
+            return (get) => (l(get) as boolean) && (r(get) as boolean);
+          case 'or':
+            return (get) => (l(get) as boolean) || (r(get) as boolean);
+          case '+':
+            return (get) => finite((l(get) as number) + (r(get) as number), n, '加法');
+          case '-':
+            return (get) => finite((l(get) as number) - (r(get) as number), n, '减法');
+          case '*':
+            return (get) => finite((l(get) as number) * (r(get) as number), n, '乘法');
+          case '/':
+            return (get) => {
+              const b = r(get) as number;
+              if (b === 0) throw new ExprError('除以零', n.right.span);
+              return finite((l(get) as number) / b, n, '除法');
+            };
+          case '^':
+            return (get) => {
+              const a = l(get) as number;
+              const b = r(get) as number;
+              if (a < 0 && !Number.isInteger(b)) throw new ExprError(`负数（${show(a)}）不能取非整数次方（${show(b)}）`, n.span);
+              if (a === 0 && b < 0) throw new ExprError('0 不能取负数次方', n.span);
+              return finite(a ** b, n, '乘方');
+            };
+          case '<':
+            return (get) => (l(get) as number) < (r(get) as number);
+          case '>':
+            return (get) => (l(get) as number) > (r(get) as number);
+          case '<=':
+            return (get) => (l(get) as number) <= (r(get) as number);
+          case '>=':
+            return (get) => (l(get) as number) >= (r(get) as number);
+          case '==':
+            return (get) => l(get) === r(get);
+          case '!=':
+            return (get) => l(get) !== r(get);
+        }
+        throw new Error('unknown operator');
+      }
+      case 'call': {
+        const args = n.args.map(build);
+        const a0 = args[0];
+        const arg = (i: number) => n.args[i];
+        const one = (f: (x: number) => number, guard?: (x: number) => string | null): Compiled =>
+          (get) => {
+            const x = a0(get) as number;
+            const problem = guard?.(x);
+            if (problem) throw new ExprError(problem, arg(0).span);
+            return finite(f(x), n, `${n.fn}()`);
+          };
+        const dims0 = () => dimsOf(arg(0));
+        switch (n.fn) {
+          case 'sin':
+            return one(Math.sin);
+          case 'cos':
+            return one(Math.cos);
+          case 'tan':
+            return one(Math.tan);
+          case 'asin':
+            return one(Math.asin, (x) => (x < -1 || x > 1 ? `asin 的参数必须在 −1 到 1 之间，这里是 ${show(x)}` : null));
+          case 'acos':
+            return one(Math.acos, (x) => (x < -1 || x > 1 ? `acos 的参数必须在 −1 到 1 之间，这里是 ${show(x)}` : null));
+          case 'atan':
+            return one(Math.atan);
+          case 'exp':
+            return one(Math.exp);
+          case 'ln':
+            return one(Math.log, (x) => (x <= 0 ? `ln 的参数必须大于 0，这里是 ${show(x)}` : null));
+          case 'log10':
+            return one(Math.log10, (x) => (x <= 0 ? `log10 的参数必须大于 0，这里是 ${show(x)}` : null));
+          case 'floor':
+            return one(Math.floor);
+          case 'round':
+            // half away from zero, the rule taught in school and used for display
+            return one((x) => Math.sign(x) * Math.round(Math.abs(x)));
+          case 'sqrt':
+            return one(Math.sqrt, (x) => (x < 0 ? `sqrt 的参数不能是负数，这里是 ${show(x, dims0())}` : null));
+          case 'abs':
+            return one(Math.abs);
+          case 'atan2':
+            return (get) => {
+              const y = args[0](get) as number;
+              const x = args[1](get) as number;
+              if (x === 0 && y === 0) throw new ExprError('atan2(0, 0) 没有定义', n.span);
+              return Math.atan2(y, x);
+            };
+          case 'hypot':
+            return (get) => finite(Math.hypot(...args.map((f) => f(get) as number)), n, 'hypot()');
+          case 'min':
+            return (get) => Math.min(...args.map((f) => f(get) as number));
+          case 'max':
+            return (get) => Math.max(...args.map((f) => f(get) as number));
+          case 'clamp':
+            return (get) => {
+              const x = args[0](get) as number;
+              const lo = args[1](get) as number;
+              const hi = args[2](get) as number;
+              if (lo > hi) throw new ExprError(`clamp 的下限（${show(lo, dims0())}）大于上限（${show(hi, dims0())}）`, n.span);
+              return Math.min(hi, Math.max(lo, x));
+            };
+        }
+        throw new Error(`unknown function ${n.fn}`);
+      }
+    }
+  };
+  return build(node);
+}

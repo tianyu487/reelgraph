@@ -61,6 +61,8 @@ layer(assetId, {
                               // letterSpacing, fontFamily, fit, background, radius, padding
   media?,                     // video layers only: { from?, volume?, fadeIn?, fadeOut? }
   keyframes?,                 // { [frame]: { x?, y?, w?, h?, rotation?, opacity?, scale?, ease? } }
+  group?, locked?,            // editing aids set from the canvas; they do not change the picture.
+                              // Keep them if they are there; do not add them yourself.
 })
 
 // Keyframes. Keys are frame numbers counted from when the layer appears. Mention only the

@@ -12,6 +12,7 @@ import { cx } from './fields';
 import { bounds, coversFrame, drawnBox, intersects, rotate, union, type Box } from './geometry';
 import {
   checkpoint,
+  groupMembers,
   layerFrame,
   openScene,
   select,
@@ -20,6 +21,7 @@ import {
   setFrame,
   setPlaying,
   toggleLayerSelection,
+  unlocked,
   updateLayerPose,
   updateLayersPose,
   updateTrack,
@@ -177,7 +179,7 @@ export function StageEditor() {
     // A layer that covers the whole frame is a background: it is under everything you might want
     // to box-select, so dragging on it draws a selection box instead of moving it (click still selects it).
     const background = coversFrame(pose, doc.width, doc.height);
-    return [{ id, visible, pose, background }];
+    return [{ id, visible, pose, background, locked: !!layer.locked }];
   });
 
   /** Runs `onMove` with the pointer's travel in video pixels until the button is released. */
@@ -208,12 +210,22 @@ export function StageEditor() {
     e.stopPropagation();
     e.preventDefault();
     setPlaying(false);
-    if (mode === 'move' && e.shiftKey) return toggleLayerSelection(sceneId, layerId);
+    // Alt picks one member of a group on its own.
+    if (mode === 'move' && e.shiftKey) return toggleLayerSelection(sceneId, layerId, e.altKey);
 
-    // Dragging one of several selected layers moves them all; anything else acts on this layer alone.
+    // Dragging one of several selected layers moves them all. Otherwise a layer is picked
+    // together with its group. Locked layers are only selected, never moved.
     const current = selectedLayerIds(useEditor.getState().selection, sceneId);
-    const ids = mode === 'move' && current.length > 1 && current.includes(layerId) ? current : [layerId];
-    if (ids.length === 1) select({ kind: 'layer', sceneId, layerId });
+    const picked =
+      mode !== 'move' || e.altKey
+        ? [layerId]
+        : current.length > 1 && current.includes(layerId)
+          ? current
+          : groupMembers(scene, layerId);
+    if (picked.length === 1) select({ kind: 'layer', sceneId, layerId });
+    else if (picked !== current) selectLayers(sceneId, picked);
+    const ids = unlocked(scene, picked);
+    if (!ids.includes(layerId)) return;
 
     // Everything is measured on the boxes as drawn at the playhead, so animated and scaled layers
     // behave like still ones. The result is written at the playhead (see updateLayersPose).
@@ -318,7 +330,9 @@ export function StageEditor() {
       const y1 = (ev.clientY - rect.top) / scale;
       const box = { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) };
       setMarquee(box);
-      const hit = onStage.filter((l) => l.visible && !l.background && intersects(bounds(l.pose), box)).map((l) => l.id);
+      const hit = onStage
+        .filter((l) => l.visible && !l.background && !l.locked && intersects(bounds(l.pose), box))
+        .flatMap((l) => groupMembers(scene, l.id));
       selectLayers(sceneId, [...hit.reverse(), ...keep]);
     };
     const up = () => {
@@ -386,14 +400,21 @@ export function StageEditor() {
             </MediaContext.Provider>
           </div>
 
-          {onStage.map(({ id, visible, pose, background }) => {
+          {onStage.map(({ id, visible, pose, background, locked }) => {
             const selected = selectedIds.includes(id);
-            if (!visible && !selected) return null;
+            // A locked layer cannot be picked on the stage; it shows only when picked on the timeline.
+            if ((!visible || locked) && !selected) return null;
             const box = drawnBox(pose);
             return (
               <div
                 key={id}
-                className={cx('hit', selected && 'is-selected', !visible && 'is-hidden', background && !selected && 'is-background')}
+                className={cx(
+                  'hit',
+                  selected && 'is-selected',
+                  !visible && 'is-hidden',
+                  background && !selected && 'is-background',
+                  locked && 'is-locked',
+                )}
                 style={{
                   left: box.x * scale,
                   top: box.y * scale,
@@ -408,7 +429,8 @@ export function StageEditor() {
                 }
                 onDoubleClick={() => focusText(id)}
               >
-                {id === single && (
+                {id === single && locked && <div className="hit-label">{id} · 已锁定</div>}
+                {id === single && !locked && (
                   <>
                     <div className="hit-label">
                       {id}
@@ -497,7 +519,7 @@ export function StageEditor() {
         <span className="frame-count">
           第 {frame + 1} / {scene.duration} 帧
         </span>
-        <span className="transport-hint">Shift 点选或拖框多选 · Alt 关闭吸附 · 方向键微调 · 有关键帧的图层：拖动即在当前帧打点</span>
+        <span className="transport-hint">点编组里的图层选中整组，Alt 点选单个 · Shift 点选或拖框多选 · Alt 关闭吸附 · 方向键微调 · 有关键帧的图层：拖动即在当前帧打点</span>
       </div>
       <Timeline />
     </div>

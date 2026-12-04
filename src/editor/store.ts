@@ -172,10 +172,63 @@ export function selectLayers(sceneId: string, ids: string[]) {
   select({ kind: 'layer', sceneId, layerId: unique[0], also: unique.slice(1) });
 }
 
-/** Add a layer to the selection or take it out (Shift-click). */
-export function toggleLayerSelection(sceneId: string, layerId: string) {
+/** The layer and the other members of its group, if it has one. */
+export function groupMembers(scene: Scene | undefined, layerId: string): string[] {
+  const group = scene?.layers[layerId]?.group;
+  if (!scene || !group) return [layerId];
+  return [layerId, ...Object.keys(scene.layers).filter((id) => id !== layerId && scene.layers[id].group === group)];
+}
+
+/** Of the given layers, the ones that may be changed on the stage. */
+export function unlocked(scene: Scene | undefined, ids: string[]): string[] {
+  return ids.filter((id) => scene?.layers[id] && !scene.layers[id].locked);
+}
+
+/** Put layers in one new group (taking them out of any group they were in). Two or more needed. */
+export function groupLayers(sceneId: string, ids: string[]): string | null {
+  const scene = get().doc.scenes[sceneId];
+  const members = ids.filter((id) => scene?.layers[id]);
+  if (!scene || members.length < 2) return null;
+  const taken = new Set(Object.values(scene.layers).map((l) => l.group));
+  let n = 1;
+  while (taken.has(`g${n}`)) n++;
+  const group = `g${n}`;
+  edit((doc) => {
+    for (const id of members) doc.scenes[sceneId].layers[id].group = group;
+  });
+  selectLayers(sceneId, members);
+  return group;
+}
+
+/** Dissolve the groups that any of the given layers belong to. */
+export function ungroupLayers(sceneId: string, ids: string[]) {
+  edit((doc) => {
+    const scene = doc.scenes[sceneId];
+    if (!scene) return;
+    const groups = new Set(ids.map((id) => scene.layers[id]?.group).filter(Boolean));
+    for (const layer of Object.values(scene.layers)) if (layer.group && groups.has(layer.group)) delete layer.group;
+  });
+}
+
+export function setLocked(sceneId: string, ids: string[], locked: boolean) {
+  edit((doc) => {
+    for (const id of ids) {
+      const layer = doc.scenes[sceneId]?.layers[id];
+      if (!layer) continue;
+      if (locked) layer.locked = true;
+      else delete layer.locked;
+    }
+  });
+}
+
+/** Add a layer (with its group, unless `single`) to the selection or take it out (Shift-click). */
+export function toggleLayerSelection(sceneId: string, layerId: string, single = false) {
   const current = selectedLayerIds(get().selection, sceneId);
-  selectLayers(sceneId, current.includes(layerId) ? current.filter((id) => id !== layerId) : [layerId, ...current]);
+  const members = single ? [layerId] : groupMembers(get().doc.scenes[sceneId], layerId);
+  selectLayers(
+    sceneId,
+    current.includes(layerId) ? current.filter((id) => !members.includes(id)) : [...members, ...current],
+  );
 }
 export const setView = (view: View) => set({ view, playing: false });
 export const setFrame = (frame: number) => set({ frame });
@@ -274,8 +327,8 @@ function posesAt(sceneId: string, ids: string[]): { id: string; pose: Pose }[] {
   const scene = state.doc.scenes[sceneId];
   return ids.flatMap((id) => {
     const layer = scene?.layers[id];
-    // Sounds have no place on the stage.
-    if (!layer || state.doc.assets[layer.asset]?.type === 'audio') return [];
+    // Sounds have no place on the stage, and locked layers stay where they are.
+    if (!layer || layer.locked || state.doc.assets[layer.asset]?.type === 'audio') return [];
     return [{ id, pose: poseAt(layer, layerFrame(state, sceneId, id)) }];
   });
 }
@@ -454,6 +507,9 @@ export function duplicateLayers(sceneId: string, ids: string[]) {
     const scene = doc.scenes[sceneId];
     if (!scene) return;
     let z = Math.max(0, ...Object.values(scene.layers).map((l) => l.z ?? 0));
+    // Copies of members of one group form a new group of their own; copies are never locked.
+    const taken = new Set(Object.values(scene.layers).map((l) => l.group));
+    const renamed = new Map<string, string>();
     for (const id of ids) {
       const layer = scene.layers[id];
       if (!layer) continue;
@@ -461,6 +517,16 @@ export function duplicateLayers(sceneId: string, ids: string[]) {
       copy.x += 24;
       copy.y += 24;
       copy.z = ++z;
+      delete copy.locked;
+      if (copy.group) {
+        if (!renamed.has(copy.group)) {
+          let n = 1;
+          while (taken.has(`g${n}`)) n++;
+          taken.add(`g${n}`);
+          renamed.set(copy.group, `g${n}`);
+        }
+        copy.group = renamed.get(copy.group);
+      }
       // An animated layer is where its keyframes say, so those move too.
       for (const kf of Object.values(copy.keyframes ?? {})) {
         if (typeof kf.x === 'number') kf.x += 24;

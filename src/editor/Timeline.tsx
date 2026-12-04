@@ -14,11 +14,26 @@ import {
   select,
   selectedLayerIds,
   setFrame,
+  setLocked,
   setPlaying,
   toggleLayerSelection,
   updateLayer,
   useEditor,
 } from './store';
+
+function LockIcon({ open }: { open: boolean }) {
+  return (
+    <svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true">
+      <rect x="1" y="5.5" width="9" height="6" rx="1.3" fill="currentColor" />
+      <path
+        d={open ? 'M3 5.5V3.6a2.5 2.5 0 0 1 4.9-.7' : 'M3 5.5V3.6a2.5 2.5 0 0 1 5 0v1.9'}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+      />
+    </svg>
+  );
+}
 
 function rulerStep(seconds: number): number {
   if (seconds <= 4) return 0.5;
@@ -64,9 +79,10 @@ export function Timeline() {
     if (e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
-    if (e.shiftKey) return toggleLayerSelection(sceneId, layerId);
+    if (e.shiftKey) return toggleLayerSelection(sceneId, layerId, true);
     select({ kind: 'layer', sceneId, layerId });
     const layer = scene.layers[layerId];
+    if (layer.locked) return; // locked: can be picked here, not changed
     const orig = layerRange(scene, layer);
     const untilEnd = layer.duration === undefined;
     const width = trackRef.current!.getBoundingClientRect().width;
@@ -116,6 +132,7 @@ export function Timeline() {
     const { start, duration } = layerRange(scene, scene.layers[layerId]);
     const origin = Number(key);
     setFrame(Math.min(total - 1, start + origin));
+    if (scene.layers[layerId].locked) return;
     const width = trackRef.current!.getBoundingClientRect().width;
     const startX = e.clientX;
     let current = key;
@@ -211,12 +228,29 @@ export function Timeline() {
               key={id}
               className={cx('tl-row', selectedIds.includes(id) && 'is-selected')}
               onPointerDown={(e) =>
-                e.shiftKey ? toggleLayerSelection(sceneId, id) : select({ kind: 'layer', sceneId, layerId: id })
+                e.shiftKey ? toggleLayerSelection(sceneId, id, true) : select({ kind: 'layer', sceneId, layerId: id })
               }
             >
               <div className="tl-label" title={id}>
                 <span className={`tl-dot tl-dot-${asset?.type}`} />
-                {id}
+                <span className="tl-name">{id}</span>
+                {layer.group && (
+                  <span className="tl-group" title={`编组 ${layer.group}：在舞台上点其中一个就选中整组`}>
+                    {layer.group}
+                  </span>
+                )}
+                {asset?.type !== 'audio' && (
+                  <button
+                    className={cx('tl-lock', layer.locked && 'is-on')}
+                    title={layer.locked ? '已锁定：舞台上不能选中、移动或删除。点击解锁' : '锁定'}
+                    aria-label={layer.locked ? '解锁' : '锁定'}
+                    aria-pressed={!!layer.locked}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => setLocked(sceneId, [id], !layer.locked)}
+                  >
+                    <LockIcon open={!layer.locked} />
+                  </button>
+                )}
               </div>
               <div className="tl-track">
                 <div

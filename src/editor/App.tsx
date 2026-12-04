@@ -10,6 +10,10 @@ import {
   duplicateAsset,
   duplicateLayers,
   duplicateScene,
+  groupLayers,
+  setLocked,
+  ungroupLayers,
+  unlocked,
   layerFrame,
   redo,
   removeElements,
@@ -88,7 +92,7 @@ function useShortcuts() {
           sceneId,
           Object.keys(scene.layers).filter((id) => {
             const layer = scene.layers[id];
-            if (doc.assets[layer.asset]?.type === 'audio') return false;
+            if (layer.locked || doc.assets[layer.asset]?.type === 'audio') return false;
             return !coversFrame(poseAt(layer, layerFrame(state, sceneId, id)), doc.width, doc.height);
           }),
         );
@@ -96,9 +100,21 @@ function useShortcuts() {
       if (key === 'escape') return select({ kind: 'scene', id: sceneId });
       if (picked.length === 0 || !scene) return;
 
+      if (mod && key === 'g') {
+        e.preventDefault();
+        return e.shiftKey ? ungroupLayers(sceneId, picked) : void groupLayers(sceneId, picked);
+      }
+      if (mod && e.shiftKey && key === 'l') {
+        e.preventDefault();
+        return setLocked(sceneId, picked, picked.some((id) => !scene.layers[id]?.locked));
+      }
+      // Below: changes made on the stage, which locked layers are exempt from.
+      const movable = unlocked(scene, picked);
+      if (movable.length === 0) return;
+
       if (key === 'delete' || key === 'backspace') {
         e.preventDefault();
-        return removeElements({ layers: picked.map((layerId) => ({ sceneId, layerId })) });
+        return removeElements({ layers: movable.map((layerId) => ({ sceneId, layerId })) });
       }
       const step = e.shiftKey ? 10 : 1;
       const nudge: Record<string, [number, number]> = {
@@ -114,12 +130,12 @@ function useShortcuts() {
         updateLayersPose(
           sceneId,
           Object.fromEntries(
-            picked.map((id) => {
+            movable.map((id) => {
               const pose = poseAt(scene.layers[id], layerFrame(state, sceneId, id));
               return [id, { x: Math.round(pose.x) + dx, y: Math.round(pose.y) + dy }];
             }),
           ),
-          { coalesce: `nudge:${picked.join(',')}` },
+          { coalesce: `nudge:${movable.join(',')}` },
         );
       }
     };

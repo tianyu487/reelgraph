@@ -718,6 +718,10 @@ input[type='checkbox'] {
 .hit:hover {
   outline: 1px solid color-mix(in srgb, var(--select) 70%, transparent);
 }
+.hit.is-locked {
+  cursor: not-allowed;
+  outline-style: dotted;
+}
 .hit.is-background {
   cursor: crosshair;
 }
@@ -881,6 +885,47 @@ input[type='checkbox'] {
   font-family: inherit;
   font-size: 11px;
   color: var(--faint);
+}
+.tl-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tl-group {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--violet) 25%, transparent);
+  color: #d6cbff;
+  font-size: 10px;
+  line-height: 15px;
+}
+.tl-lock {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  opacity: 0;
+}
+.tl-row:hover .tl-lock,
+.tl-lock.is-on,
+.tl-lock:focus-visible {
+  opacity: 1;
+}
+.tl-lock.is-on {
+  color: var(--accent);
+}
+.tl-lock:hover {
+  background: var(--panel-3);
+  color: var(--text);
 }
 .tl-dot {
   width: 7px;

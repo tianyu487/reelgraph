@@ -17,7 +17,13 @@ import {
   alignLayers,
   distributeLayers,
   duplicateLayers,
+  groupLayers,
+  groupMembers,
   removeCue,
+  selectLayers,
+  setLocked,
+  ungroupLayers,
+  unlocked,
   replaceCues,
   selectedLayerIds,
   updateCue,
@@ -337,17 +343,40 @@ function MultiPanel({ sceneId, ids }: { sceneId: string; ids: string[] }) {
   const doc = useEditor((s) => s.doc);
   const scene = doc.scenes[sceneId];
   if (!scene) return null;
+  const groups = new Set(ids.map((id) => scene.layers[id]?.group));
+  const oneGroup = groups.size === 1 && !groups.has(undefined);
+  const grouped = [...groups].some(Boolean);
+  const anyUnlocked = ids.some((id) => !scene.layers[id]?.locked);
+  const movable = unlocked(scene, ids);
   return (
     <>
       <header className="panel-head">
         <div>
-          <div className="panel-kicker">多选 · {scene.label ?? sceneId}</div>
+          <div className="panel-kicker">{oneGroup ? `编组 ${[...groups][0]}` : '多选'} · {scene.label ?? sceneId}</div>
           <h2>{ids.length} 个图层</h2>
         </div>
       </header>
       <div className="panel-actions">
+        {!oneGroup && (
+          <button className="btn btn-small" onClick={() => groupLayers(sceneId, ids)} title="编组后，在舞台上点其中一个就会选中整组（Ctrl/⌘ + G）">
+            编组
+          </button>
+        )}
+        {grouped && (
+          <button className="btn btn-small" onClick={() => ungroupLayers(sceneId, ids)} title="Ctrl/⌘ + Shift + G">
+            取消编组
+          </button>
+        )}
+        <button className="btn btn-small" onClick={() => setLocked(sceneId, ids, anyUnlocked)}>
+          {anyUnlocked ? '全部锁定' : '全部解锁'}
+        </button>
         <button className="btn btn-small" onClick={() => duplicateLayers(sceneId, ids)}>复制</button>
-        <button className="btn btn-small btn-danger" onClick={() => removeElements({ layers: ids.map((layerId) => ({ sceneId, layerId })) })}>
+        <button
+          className="btn btn-small btn-danger"
+          disabled={movable.length === 0}
+          title={movable.length < ids.length ? '已锁定的图层不会被删除' : undefined}
+          onClick={() => removeElements({ layers: movable.map((layerId) => ({ sceneId, layerId })) })}
+        >
           删除
         </button>
       </div>
@@ -553,6 +582,24 @@ function LayerPanel({ sceneId, layerId }: { sceneId: string; layerId: string }) 
         )}
         <button className="btn btn-small" onClick={() => duplicateLayer(sceneId, layerId)}>复制</button>
         <button className="btn btn-small btn-danger" onClick={() => removeLayer(sceneId, layerId)}>删除</button>
+        {!isAudio && (
+          <button
+            className="btn btn-small"
+            onClick={() => setLocked(sceneId, [layerId], !layer.locked)}
+            title="锁定后，舞台上不能选中、移动或删除这个图层（Ctrl/⌘ + Shift + L）"
+          >
+            {layer.locked ? '解锁' : '锁定'}
+          </button>
+        )}
+        {layer.group && (
+          <button
+            className="btn btn-small"
+            onClick={() => selectLayers(sceneId, groupMembers(scene, layerId))}
+            title={`这个图层属于编组 ${layer.group}`}
+          >
+            选中整组 {layer.group}
+          </button>
+        )}
         {origin === 'edited' && (
           <button className="btn btn-small" onClick={() => resetToCode(element)} title="丢弃这个图层上的全部手动调整">
             ↺ 还原为代码

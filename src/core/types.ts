@@ -135,6 +135,10 @@ export interface Layer {
   opacity?: number;
   /** Size multiplier around the centre of the box. 1 is natural size. */
   scale?: number;
+  /** Layers with the same group id are selected and moved together on the stage. Editing only. */
+  group?: string;
+  /** A locked layer cannot be picked, moved or deleted on the stage. Editing only. */
+  locked?: boolean;
   /** Stacking order. Higher is in front. */
   z?: number;
   /** Frames, relative to the scene start. */

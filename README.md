@@ -92,6 +92,7 @@ npm run typecheck
 它们都是 `reelgraph` 命令的简写，也可以直接运行 `npx reelgraph <命令>`，
 用 `--project <目录>` 指定别的项目文件夹，`npx reelgraph --help` 查看全部选项。
 `render` 的参数：`--out 路径`、`--scale 2`（两倍分辨率）、`--crf 18`（画质，越小越好）。
+导出几帧图片（封面、预览图）：`npx reelgraph still --frames 0,90,300`，图片写到 `stills/`。
 找不到浏览器或 FFmpeg 时，用环境变量 `CHROME_PATH`、`FFMPEG_PATH` 指定。
 
 ## 编辑器的四个视图
@@ -361,12 +362,13 @@ ReelGraph 不内置对话框，它的代码层就是给 AI 编程助手（Claude
 
 ```
 packages/reelgraph/          编辑器和运行时，即 npm 包 reelgraph
-  bin/reelgraph.mjs            命令行：dev / render / bake / build
+  bin/reelgraph.mjs            命令行：dev / render / still / bake / build
   src/core/                    运行时：数据类型、合并逻辑、动画函数、画面绘制（用户代码 import 'reelgraph' 得到的就是它）
   src/editor/                  编辑器：流程画布、画面编辑、时间轴、属性面板
   src/render/                  导出用的页面
   scripts/                     Vite 配置、导出、固化、开发服务器上的本地读写接口
-  tests/                       单元测试
+  tests/                       单元测试；tests/visual/ 是画面回归测试和基准图
+  e2e/                         编辑器的浏览器测试（Playwright）
 packages/create-reelgraph/   npm create reelgraph 用的新建项目脚本和模板
 examples/demo/               示例视频，也是开发时打开的项目
 ```
@@ -376,12 +378,24 @@ npm install          # 在仓库根目录，一次装好所有包
 npm run dev          # 用编辑器打开 examples/demo
 npm test             # 单元测试
 npm run typecheck    # 所有包的类型检查
+npm run test:visual  # 画面回归测试：渲染示例的关键帧，逐像素对比基准图
+npm run test:e2e     # 浏览器测试：在 Chrome 里真实操作编辑器
 npm run render       # 导出示例视频
 npm run build:demo   # 打包示例的单文件演示
 ```
 
-每次推送到 `main` 和每个 Pull Request 都会在 GitHub Actions 上跑类型检查、测试和打包，
-完整导出一次示例视频并检查结果（MP4 和 SRT 可以在那次运行的页面上下载），
+**画面回归测试**取每个场景中段的一帧和每个转场的中点，共 11 帧，和 `packages/reelgraph/tests/visual/golden/`
+里的基准图对比。差异超过 0.5% 像素就失败，并把实际图、基准图和差异图写到 `test-results/visual/`。
+有意改变画面时，先看过新画面，再运行 `npm run test:visual -- --update` 更新基准图，和改动一起提交。
+不同机器的文字抗锯齿略有差别（实测不到 0.3%），在容差之内。
+
+**浏览器测试**用 Playwright 驱动本机安装的 Google Chrome，覆盖流程画布的连线和转场、
+舞台上的拖动缩放和关键帧、多选对齐编组锁定、字幕拖动和 SRT 导入、固化到代码、改代码后编辑器停留原处。
+测试操作的是示例项目的临时副本，不会改动 `examples/demo`。
+
+每次推送到 `main` 和每个 Pull Request 都会在 GitHub Actions 上跑类型检查、单元测试和打包，
+完整导出一次示例视频并检查结果（MP4 和 SRT 可以在那次运行的页面上下载）、跑画面回归测试和浏览器测试
+（失败时差异图和 Playwright 报告同样可以下载），
 并把两个包打包后在仓库之外新建一个项目，确认用户拿到的东西能装、能检查、能导出。
 
 ## 当前限制

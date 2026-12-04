@@ -15,6 +15,8 @@
     "bake": "npm run bake -w examples/demo",
     "build:demo": "npm run build -w examples/demo",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm test -w reelgraph"
+    "test": "npm test -w reelgraph",
+    "test:visual": "npm run test:visual -w reelgraph",
+    "test:e2e": "npm run e2e -w reelgraph"
   }
 }

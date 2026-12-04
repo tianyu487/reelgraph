@@ -72,6 +72,41 @@ jobs:
           name: sample-video
           path: examples/demo/out/
           retention-days: 14
+      # Frames from every scene and transition, compared pixel by pixel with tests/visual/golden.
+      - name: Compare frames with the golden images
+        run: npm run test:visual
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-diff
+          path: test-results/visual/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  e2e:
+    name: Editor in a real browser
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Check Chrome
+        run: google-chrome --version
+      - run: npm run test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            playwright-report/
+            test-results/e2e/
+          retention-days: 14
+          if-no-files-found: ignore
 
   scaffold:
     name: New project from the packed packages

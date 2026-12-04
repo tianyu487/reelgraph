@@ -164,29 +164,60 @@ async function mixAudio({ silent, out, clips, total, baseUrl, tmpDir }) {
  * @param {number} [opts.crf]     x264 quality, lower is better (default 18)
  * @param {(frame: number, total: number) => void} [opts.onProgress]
  */
-export async function renderVideo({ url, out, scale = 1, crf = 18, onProgress }) {
+/** Headless Chrome on the export page, sized to the video. The caller closes `browser`. */
+export async function openRenderPage(url, scale = 1) {
   const { default: puppeteer } = await import('puppeteer-core');
   const args = ['--hide-scrollbars', '--force-color-profile=srgb'];
   // Chrome's sandbox cannot start as root (containers, CI).
   if (process.getuid?.() === 0 || process.env.REELGRAPH_NO_SANDBOX) args.push('--no-sandbox');
-
-  out = path.resolve(out);
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'reelgraph-'));
-  const silent = path.join(tmpDir, 'picture.mp4');
-
   const browser = await puppeteer.launch({ executablePath: findChrome(), headless: true, args });
-  let encoder;
   try {
     const page = await browser.newPage();
     page.on('pageerror', (err) => console.error('[render page]', err.message));
     await page.goto(new URL('/render.html', url).href, { waitUntil: 'load' });
     await page.waitForFunction('window.__reel && window.__reel.ready', { timeout: 60_000 });
-
     const info = await page.evaluate(() => window.__reel.info);
-    const clips = await page.evaluate(() => window.__reel.audio);
     if (info.totalFrames < 1) throw new Error('输出序列为空：请先把至少一个场景连到「输出」节点。');
     await page.setViewport({ width: info.width, height: info.height, deviceScaleFactor: scale });
+    return { browser, page, info };
+  } catch (err) {
+    await browser.close();
+    throw err;
+  }
+}
+
+/**
+ * Single frames as PNG files: `<outDir>/frame-<n>.png`. Frames past the end are
+ * clamped to the last one. Returns the files written.
+ */
+export async function renderStills({ url, frames, outDir, scale = 1 }) {
+  const { browser, page, info } = await openRenderPage(url, scale);
+  try {
+    fs.mkdirSync(outDir, { recursive: true });
+    const files = [];
+    for (const requested of frames) {
+      const frame = Math.max(0, Math.min(info.totalFrames - 1, Math.round(requested)));
+      await page.evaluate((f) => window.__reel.setFrame(f), frame);
+      const file = path.join(outDir, `frame-${frame}.png`);
+      fs.writeFileSync(file, await page.screenshot({ type: 'png' }));
+      files.push(file);
+    }
+    return { ...info, files, warnings: await page.evaluate(() => window.__reel.warnings) };
+  } finally {
+    await browser.close();
+  }
+}
+
+export async function renderVideo({ url, out, scale = 1, crf = 18, onProgress }) {
+  out = path.resolve(out);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'reelgraph-'));
+  const silent = path.join(tmpDir, 'picture.mp4');
+
+  const { browser, page, info } = await openRenderPage(url, scale);
+  let encoder;
+  try {
+    const clips = await page.evaluate(() => window.__reel.audio);
 
     encoder = spawn(
       FFMPEG,

@@ -13,7 +13,14 @@ Checks, from the repository root:
 npm run typecheck
 npm test
 npm run render       # exports examples/demo/out/video.mp4
+npm run test:visual  # renders frames of the demo and compares them with packages/reelgraph/tests/visual/golden
+npm run test:e2e     # drives the editor in Chrome (Playwright, uses the installed Google Chrome)
 ```
+
+A change that is meant to alter how the demo looks: check the frames, then run
+`npm run test:visual -- --update` and commit the new golden images with the change.
+A visual failure writes actual / expected / diff images to `test-results/visual/`.
+The browser tests edit a temporary copy of the demo, never `examples/demo` itself.
 
 Keep `examples/demo/AGENTS.md` and `packages/create-reelgraph/template/AGENTS.md` identical.
 Both package versions move together (see the `version` fields).

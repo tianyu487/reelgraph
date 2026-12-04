@@ -1,0 +1,36 @@
+import { defineConfig } from '@playwright/test';
+import { copyDemo, repoDir } from './tests/demo-copy.mjs';
+
+// One throwaway copy of the demo for the whole run. The config is loaded again in each
+// worker; they inherit the environment variable and reuse the copy.
+process.env.REELGRAPH_E2E_PROJECT ??= copyDemo('reelgraph-e2e-');
+const project = process.env.REELGRAPH_E2E_PROJECT;
+const port = Number(process.env.REELGRAPH_E2E_PORT ?? 5191);
+
+export default defineConfig({
+  testDir: './e2e',
+  // The tests share one editor and one project folder, so they run one after another.
+  workers: 1,
+  fullyParallel: false,
+  forbidOnly: !!process.env.CI,
+  timeout: 30_000,
+  expect: { timeout: 5_000 },
+  outputDir: `${repoDir}/test-results/e2e`,
+  reporter: process.env.CI
+    ? [['list'], ['html', { open: 'never', outputFolder: `${repoDir}/playwright-report` }]]
+    : 'list',
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    // The system's Chrome, the same browser the exporter uses. No browser download.
+    channel: 'chrome',
+    viewport: { width: 1500, height: 900 },
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  webServer: {
+    command: `node bin/reelgraph.mjs dev --project "${project}" --port ${port} --host 127.0.0.1`,
+    url: `http://127.0.0.1:${port}/`,
+    reuseExistingServer: false,
+    timeout: 60_000,
+  },
+});

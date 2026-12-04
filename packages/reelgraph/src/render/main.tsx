@@ -10,7 +10,7 @@ import project from 'virtual:reelgraph/project';
 import { resolveDoc } from '../core/patch';
 import type { CueInput } from '../core/captions';
 import { loadFontsFor } from '../core/fonts';
-import { audioClips, captionCues, totalFrames, type AudioClip } from '../core/timeline';
+import { audioClips, captionCues, sequenceEntries, totalFrames, type AudioClip, type SequenceEntry } from '../core/timeline';
 import { VideoView } from '../core/view';
 
 declare global {
@@ -22,6 +22,8 @@ declare global {
       audio: AudioClip[];
       /** Every subtitle line on the final timeline, for the .srt file written next to the video. */
       captions: CueInput[];
+      /** The scenes on the final timeline, with their transitions. */
+      scenes: SequenceEntry[];
       /** Videos that could not be brought to the requested frame in time. */
       warnings: string[];
       setFrame(frame: number): Promise<void>;
@@ -114,6 +116,7 @@ async function main() {
     },
     audio: audioClips(doc),
     captions: captionCues(doc),
+    scenes: sequenceEntries(doc),
     get warnings() {
       return [...warnings];
     },

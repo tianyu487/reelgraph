@@ -8,9 +8,9 @@
  *
  * One frame per scene and one in the middle of every transition. The demo is
  * copied to a temporary folder first, so local canvas edits do not count.
- * Anti-aliased pixels are ignored (they differ slightly between machines, see
- * the README on fonts); anything else above the limit fails, and a diff image
- * is written to test-results/visual.
+ * Frames are compared as averages of small pixel blocks, so the slightly different
+ * text anti-aliasing of other machines passes; anything above the limit fails, and a
+ * diff image is written to test-results/visual.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,14 +27,20 @@ const resultDir = path.join(repo, 'test-results/visual');
 const update = process.argv.includes('--update');
 
 /**
- * How far apart two pixels' colours may be and still count as the same (pixelmatch's scale).
+ * How far apart two colours may be and still count as the same (pixelmatch's scale).
  * At the default 0.1 a crossfade at 40% instead of 50% opacity went unnoticed; 0.05 catches it.
  */
 const PIXEL_THRESHOLD = 0.05;
 /**
- * Share of the frame that may differ (after ignoring anti-aliasing) before the test fails.
- * Measured: the same frames rendered with different system font settings differ by up to
- * 0.3%; a crossfade at the wrong opacity differs by 6%.
+ * Frames are compared as averages of BLOCK×BLOCK pixel squares. Text edges are
+ * anti-aliased a little differently by each Chrome version and machine (up to 0.8%
+ * of single pixels differed between this machine and GitHub's), and averaging evens
+ * that out; a moved, missing or recoloured element still changes whole blocks.
+ */
+const BLOCK = 4;
+/**
+ * Share of blocks that may differ before the test fails. Measured on the demo:
+ * a title moved by 3 px changes 1.1% of blocks, a crossfade at the wrong opacity 4.9%.
  */
 const MAX_DIFF_RATIO = Number(process.env.VISUAL_MAX_DIFF ?? 0.005);
 
@@ -50,6 +56,21 @@ function pickFrames(scenes) {
   return out;
 }
 
+/** Average k×k blocks: anti-aliasing noise on glyph edges evens out, real changes stay. */
+function shrink(png, k) {
+  const w = Math.floor(png.width / k), h = Math.floor(png.height / k);
+  const out = new PNG({ width: w, height: h });
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      for (let c = 0; c < 4; c++) {
+        let sum = 0;
+        for (let dy = 0; dy < k; dy++)
+          for (let dx = 0; dx < k; dx++) sum += png.data[((y * k + dy) * png.width + x * k + dx) * 4 + c];
+        out.data[(y * w + x) * 4 + c] = Math.round(sum / (k * k));
+      }
+  return out;
+}
+
 async function main() {
   const project = copyDemo('reelgraph-visual-');
   const server = await createProjectServer(project, { port: 0, host: '127.0.0.1' });
@@ -60,7 +81,7 @@ async function main() {
   const failures = [];
   try {
     const frames = pickFrames(await page.evaluate(() => window.__reel.scenes));
-    const limit = Math.round(info.width * info.height * MAX_DIFF_RATIO);
+    const limit = Math.round(Math.floor(info.width / BLOCK) * Math.floor(info.height / BLOCK) * MAX_DIFF_RATIO);
     for (const { name, frame } of frames) {
       await page.evaluate((f) => window.__reel.setFrame(f), frame);
       const shot = await page.screenshot({ type: 'png' });
@@ -77,15 +98,20 @@ async function main() {
         continue;
       }
       const diff = new PNG({ width: a.width, height: a.height });
-      const bad = pixelmatch(a.data, b.data, diff.data, a.width, a.height, { threshold: PIXEL_THRESHOLD });
+      const raw = pixelmatch(a.data, b.data, diff.data, a.width, a.height, { threshold: PIXEL_THRESHOLD });
+      const sa = shrink(a, BLOCK);
+      const sb = shrink(b, BLOCK);
+      const bad = pixelmatch(sa.data, sb.data, null, sa.width, sa.height, { threshold: PIXEL_THRESHOLD });
       const status = bad > limit ? '✗' : '✓';
-      console.log(`  ${status} ${name.padEnd(22)} 第 ${String(frame).padStart(3)} 帧  不同像素 ${bad}（上限 ${limit}）`);
+      console.log(
+        `  ${status} ${name.padEnd(22)} 第 ${String(frame).padStart(3)} 帧  不同的块 ${String(bad).padStart(4)}（上限 ${limit}），不同像素 ${raw}`,
+      );
       if (bad > limit) {
         fs.mkdirSync(resultDir, { recursive: true });
         fs.writeFileSync(path.join(resultDir, `${name}-actual.png`), shot);
         fs.copyFileSync(golden, path.join(resultDir, `${name}-expected.png`));
         fs.writeFileSync(path.join(resultDir, `${name}-diff.png`), PNG.sync.write(diff));
-        failures.push(`${name}: ${bad} 个像素不同`);
+        failures.push(`${name}: ${bad} 个块不同`);
       }
     }
     const warnings = await page.evaluate(() => window.__reel.warnings);

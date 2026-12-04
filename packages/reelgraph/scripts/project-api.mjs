@@ -9,11 +9,15 @@
  *   GET  /api/render        export progress
  *   GET  /api/render/file   download the finished MP4
  *   POST /api/bake[?dry=1]  write the canvas edits into video.tsx (dry: only report)
+ *   GET  /api/ai            AI panel: configuration, conversation, whether it is working
+ *   POST /api/ai            AI panel: send a message { text, context }
+ *   POST /api/ai/stop|undo|reset
  *
  * It only exists while `reelgraph dev` is running and only touches files inside the project folder.
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { createAiSession } from './ai-agent.mjs';
 import { bake } from './bake.mjs';
 import { renderVideo } from './render-core.mjs';
 
@@ -116,16 +120,34 @@ export function projectApi({ projectDir }) {
   const uploadsDir = path.join(projectDir, 'uploads');
   const outFile = path.join(projectDir, 'out/video.mp4');
   const job = { state: 'idle', frame: 0, total: 0, error: '', warnings: [] };
+  /** While the AI panel is changing files, the editor waits and reloads once at the end. */
+  let holding = false;
+  let ai = null;
+  const inProject = (file) => !path.relative(projectDir, file).startsWith('..');
 
   return {
     name: 'reelgraph-project-api',
     apply: 'serve',
+
+    handleHotUpdate({ file }) {
+      if (holding && inProject(file)) return [];
+    },
 
     configureServer(server) {
       const baseUrl = () => {
         const address = server.httpServer?.address();
         return `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 5173}`;
       };
+
+      ai = createAiSession({
+        projectDir,
+        load: (id) => server.ssrLoadModule(id),
+        invalidate: () => server.moduleGraph.invalidateAll(),
+        hold: (on) => {
+          holding = on;
+        },
+        reload: () => server.ws.send({ type: 'full-reload', path: '*' }),
+      });
 
       server.middlewares.use(async (req, res, next) => {
         const url = new URL(req.url ?? '/', 'http://localhost');
@@ -195,6 +217,23 @@ export function projectApi({ projectDir }) {
               dryRun: url.searchParams.has('dry'),
             });
             return json(res, 200, result);
+          }
+
+          if (url.pathname === '/api/ai') {
+            if (req.method === 'GET') return json(res, 200, ai.state());
+            if (req.method === 'POST') {
+              const { text, context } = JSON.parse((await readBody(req, 1024 * 1024)).toString('utf8') || '{}');
+              if (!ai.send(text, context)) return json(res, 409, { error: 'AI 正在处理上一条消息' });
+              return json(res, 200, ai.state());
+            }
+          }
+          if (url.pathname.startsWith('/api/ai/') && req.method === 'POST') {
+            const action = url.pathname.slice('/api/ai/'.length);
+            if (action === 'stop') ai.stop();
+            else if (action === 'undo') ai.undo();
+            else if (action === 'reset') ai.reset();
+            else return json(res, 404, { error: 'not found' });
+            return json(res, 200, ai.state());
           }
 
           if (url.pathname === '/api/render/file' && req.method === 'GET') {

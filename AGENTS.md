@@ -21,6 +21,7 @@ A change that is meant to alter how the demo looks: check the frames, then run
 `npm run test:visual -- --update` and commit the new golden images with the change.
 A visual failure writes actual / expected / diff images to `test-results/visual/`.
 The browser tests edit a temporary copy of the demo, never `examples/demo` itself.
+The AI panel's tests use `packages/reelgraph/e2e/mock-model.mjs`, a scripted OpenAI-compatible server; no key needed.
 
 Keep `examples/demo/AGENTS.md` and `packages/create-reelgraph/template/AGENTS.md` identical.
 Both package versions move together (see the `version` fields).

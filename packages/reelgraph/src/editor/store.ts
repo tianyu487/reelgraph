@@ -103,13 +103,13 @@ const PLACE_KEY = 'reelgraph:place';
 
 /**
  * Saving video.tsx reloads the page. Remember where the user was (view, scene,
- * playhead) for this tab, so the reload lands on the same picture.
+ * playhead, selection) for this tab, so the reload lands on the same picture.
  */
 export function rememberPlace() {
   subscribePlace ??= useEditor.subscribe((s, prev) => {
-    if (s.view === prev.view && s.sceneId === prev.sceneId && s.frame === prev.frame) return;
+    if (s.view === prev.view && s.sceneId === prev.sceneId && s.frame === prev.frame && s.selection === prev.selection) return;
     try {
-      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ view: s.view, sceneId: s.sceneId, frame: s.frame }));
+      sessionStorage.setItem(PLACE_KEY, JSON.stringify({ view: s.view, sceneId: s.sceneId, frame: s.frame, selection: s.selection }));
     } catch {
       // no storage: start from the default place next time
     }
@@ -127,24 +127,33 @@ function restorePlace() {
       view: views.includes(place.view) ? place.view : 'flow',
       sceneId: place.sceneId,
       frame: Math.max(0, Math.min(scene.duration - 1, Number(place.frame) || 0)),
+      ...(place.selection !== undefined ? { selection: liveSelection(get().doc, place.selection) } : {}),
     });
   } catch {
     // nothing saved, or storage unavailable
   }
 }
 
+/** The part of a selection that still exists in this document. */
+function liveSelection(doc: VideoDoc, selection: Selection): Selection {
+  if (!selection || typeof selection !== 'object') return null;
+  if (selection.kind === 'layer') {
+    const layers = doc.scenes[selection.sceneId]?.layers ?? {};
+    const alive = [selection.layerId, ...(selection.also ?? [])].filter((id) => layers[id]);
+    return alive.length ? { kind: 'layer', sceneId: selection.sceneId, layerId: alive[0], also: alive.slice(1) } : null;
+  }
+  if (selection.kind === 'asset' && !doc.assets[selection.id]) return null;
+  if (selection.kind === 'scene' && !doc.scenes[selection.id]) return null;
+  if (selection.kind === 'track' && !doc.tracks?.[selection.id]) return null;
+  if (!['layer', 'asset', 'scene', 'track', 'output'].includes(selection.kind)) return null;
+  return selection;
+}
+
 function commit(doc: VideoDoc, extra: Partial<EditorState> = {}) {
   const state = get();
   let { sceneId, selection } = { ...state, ...extra };
   if (!doc.scenes[sceneId]) sceneId = doc.sequence[0] ?? Object.keys(doc.scenes)[0] ?? '';
-  if (selection?.kind === 'layer') {
-    const layers = doc.scenes[selection.sceneId]?.layers ?? {};
-    const alive = [selection.layerId, ...(selection.also ?? [])].filter((id) => layers[id]);
-    selection = alive.length ? { kind: 'layer', sceneId: selection.sceneId, layerId: alive[0], also: alive.slice(1) } : null;
-  }
-  if (selection?.kind === 'asset' && !doc.assets[selection.id]) selection = null;
-  if (selection?.kind === 'scene' && !doc.scenes[selection.id]) selection = null;
-  if (selection?.kind === 'track' && !doc.tracks?.[selection.id]) selection = null;
+  selection = liveSelection(doc, selection);
   const frame = Math.min(state.frame, Math.max(0, (doc.scenes[sceneId]?.duration ?? 1) - 1));
   set({ ...extra, doc, patch: diff(state.base, doc) ?? {}, sceneId, selection, frame });
 }

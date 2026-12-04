@@ -2,7 +2,9 @@
 
 Write a video in code (React components and a timeline), then adjust it by hand on a node
 canvas and a stage editor. Manual edits are stored separately in `canvas.json`, so the code
-can be regenerated, by you or an AI agent, without losing them.
+can be regenerated, by you or an AI agent, without losing them. The editor has an AI panel
+that edits the code for you (set ANTHROPIC_API_KEY, or OPENAI_API_KEY with OPENAI_BASE_URL and
+REELGRAPH_AI_MODEL for any OpenAI-compatible API, in the project's .env.local).
 
 Start a project:
 

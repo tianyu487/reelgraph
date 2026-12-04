@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AiPanel, useAiPanelOpen } from './AiPanel';
 import { ExportDialog } from './ExportDialog';
 import { cx } from './fields';
 import { FlowCanvas } from './FlowCanvas';
@@ -167,6 +168,7 @@ export function App() {
   const orphanCount = useEditor((s) => s.orphans.length);
   const edits = useEditor((s) => listChanges(s.patch, s.base).length);
   const [exporting, setExporting] = useState(false);
+  const [aiOpen, setAiOpen] = useAiPanelOpen();
   // Left by the bake dialog just before the page reloads with the rewritten code. It is only
   // believed if it is fresh and the manual edits really went down, i.e. the bake took effect.
   const [bakeNote, setBakeNote] = useState<{ baked: number; kept: number; before: number; at: number } | null>(() => {
@@ -216,6 +218,16 @@ export function App() {
           <button className="btn btn-icon" onClick={redo} disabled={!canRedo} title="重做（Ctrl/⌘ + Shift + Z）" aria-label="重做">
             ↷
           </button>
+          {__HAS_API__ && (
+            <button
+              className={cx('btn', aiOpen && 'is-on')}
+              onClick={() => setAiOpen(!aiOpen)}
+              aria-pressed={aiOpen}
+              title="让 AI 修改 video.tsx 和组件"
+            >
+              AI 助手
+            </button>
+          )}
           <button className="btn btn-accent" onClick={() => setExporting(true)}>
             导出 MP4
           </button>
@@ -253,6 +265,7 @@ export function App() {
             <Inspector onExport={() => setExporting(true)} />
           </aside>
         )}
+        {__HAS_API__ && aiOpen && <AiPanel onClose={() => setAiOpen(false)} />}
       </main>
 
       {exporting && <ExportDialog onClose={() => setExporting(false)} />}

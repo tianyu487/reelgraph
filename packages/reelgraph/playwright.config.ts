@@ -6,6 +6,8 @@ import { copyDemo, repoDir } from './tests/demo-copy.mjs';
 process.env.REELGRAPH_E2E_PROJECT ??= copyDemo('reelgraph-e2e-');
 const project = process.env.REELGRAPH_E2E_PROJECT;
 const port = Number(process.env.REELGRAPH_E2E_PORT ?? 5191);
+// A stand-in for the model API behind the AI panel (e2e/mock-model.mjs).
+const modelPort = port + 1;
 
 export default defineConfig({
   testDir: './e2e',
@@ -27,10 +29,24 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  webServer: {
-    command: `node bin/reelgraph.mjs dev --project "${project}" --port ${port} --host 127.0.0.1`,
-    url: `http://127.0.0.1:${port}/`,
-    reuseExistingServer: false,
-    timeout: 60_000,
-  },
+  webServer: [
+    {
+      command: `node e2e/mock-model.mjs ${modelPort}`,
+      url: `http://127.0.0.1:${modelPort}/`,
+      reuseExistingServer: false,
+      timeout: 10_000,
+    },
+    {
+      command: `node bin/reelgraph.mjs dev --project "${project}" --port ${port} --host 127.0.0.1`,
+      url: `http://127.0.0.1:${port}/`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: {
+        REELGRAPH_AI_PROVIDER: 'openai',
+        OPENAI_API_KEY: 'test-key',
+        OPENAI_BASE_URL: `http://127.0.0.1:${modelPort}/v1`,
+        REELGRAPH_AI_MODEL: 'mock-model',
+      },
+    },
+  ],
 });

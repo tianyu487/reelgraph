@@ -334,13 +334,41 @@ npm run bake                # 写入
 
 ## 配合 AI 使用
 
-ReelGraph 不内置对话框，它的代码层就是给 AI 编程助手（Claude Code、Cursor 等）写的：
+代码层就是给 AI 写的。两种用法可以混着来：
+
+**编辑器里的 AI 助手。** 点右上角「AI 助手」，用一句话描述改动，例如「把开场标题改成新品发布，字号大一点」。
+AI 直接修改 `video.tsx` 和 `components/`，然后自动检查：加载代码、把每个场景画一遍。没通过就把问题交回给 AI 修正
+（最多三轮），通过后编辑器刷新一次，停在原来的场景、帧和选中的图层上。
+
+- 消息会带上你正在看的内容（视图、场景、选中的图层、播放头），所以可以说「这个标题」「让选中的图层从左边滑入」。
+- 每次修改下面都有改动了哪些文件和「撤销这次修改」，一键恢复到修改之前。正在修改时可以随时停止。
+- AI 只能改项目里的代码文件，不能改 `canvas.json`、`package.json` 和 `.env`，你的手动调整不会被它覆盖。
+- 对话保存在本地开发服务器上，刷新页面不会丢；重启 `reelgraph dev` 后清空。
+
+配置模型：在项目文件夹里新建 `.env.local`（已在 `.gitignore` 里，不会提交），写入下面两种之一，然后重启 `npm run dev`。
+
+```bash
+# Claude
+ANTHROPIC_API_KEY=sk-ant-...
+# REELGRAPH_AI_MODEL=claude-sonnet-5-5      可选，默认就是它
+
+# 或者任何 OpenAI 兼容的接口：OpenAI、DeepSeek、通义千问、Kimi、本地模型服务……
+OPENAI_API_KEY=sk-...
+OPENAI_BASE_URL=https://api.deepseek.com/v1
+REELGRAPH_AI_MODEL=deepseek-chat
+```
+
+也可以用同名的环境变量。两种 key 都有时默认用 Claude，`REELGRAPH_AI_PROVIDER=openai` 改用另一种。
+key 只在你的电脑上由 `reelgraph dev` 使用，不会发给浏览器；模型需要支持工具调用（function calling）。
+打包出来的单文件演示没有 AI 助手。
+
+**外部的 AI 编程助手**（Claude Code、Cursor 等）：
 
 1. 让 AI 按项目里 [`AGENTS.md`](examples/demo/AGENTS.md) 的约定生成或修改 `video.tsx` 和 `components/`。
 2. 保存后编辑器自动刷新。在画布上把不满意的地方直接调好。
 3. 之后再让 AI 改内容、加场景、换组件，只要 id 不变，你的调整原样保留。
 
-`AGENTS.md` 里写明了 AI 需要遵守的规则：id 稳定、不改 `canvas.json`、画面只依赖帧号。
+`AGENTS.md` 里写明了 AI 需要遵守的规则：id 稳定、不改 `canvas.json`、画面只依赖帧号。编辑器里的 AI 助手也遵守同一份规则。
 
 ## 为什么自带渲染层，而不是直接基于 Remotion
 
@@ -391,7 +419,8 @@ npm run build:demo   # 打包示例的单文件演示
 基准图在 Linux 上生成；同版本 Chrome 的 Linux 机器上结果逐像素相同。Mac、Windows 或不同版本的 Chrome 文字边缘略有差别，按块平均后大多抵消。标题移动 3 像素（约 1.1% 的块）或转场透明度不对（约 4.9%）都会失败。
 
 **浏览器测试**用 Playwright 驱动本机安装的 Google Chrome，覆盖流程画布的连线和转场、
-舞台上的拖动缩放和关键帧、多选对齐编组锁定、字幕拖动和 SRT 导入、固化到代码、改代码后编辑器停留原处。
+舞台上的拖动缩放和关键帧、多选对齐编组锁定、字幕拖动和 SRT 导入、固化到代码、改代码后编辑器停留原处，
+以及 AI 助手（用 `e2e/mock-model.mjs` 模拟一个 OpenAI 兼容的模型接口，不需要真的 key）。
 测试操作的是示例项目的临时副本，不会改动 `examples/demo`。
 
 每次推送到 `main` 和每个 Pull Request 都会在 GitHub Actions 上跑类型检查、单元测试和打包，
@@ -415,7 +444,7 @@ npm run build:demo   # 打包示例的单文件演示
 - 自定义参考线；整组只能等比缩放，不能单向拉伸。
 - 固化只认识 `defineVideo({...})` 里直接写出的结构；用循环或函数生成的场景和图层写不进去，会留在画布层。
 - 导出只在本机进行，没有云端或分布式渲染。表情符号等内置字体没有的字符仍然用系统字体。
-- 内置的 AI 对话面板。
+- AI 助手不能看画面（不读截图），也不能新增图片、视频等素材文件，只能使用项目里已有的素材。
 
 ## 许可
 

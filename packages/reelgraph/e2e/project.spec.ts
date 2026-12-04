@@ -5,6 +5,7 @@ import {
   currentFrame,
   drag,
   openEditor,
+  panelTitle,
   row,
   sceneTab,
   source,
@@ -78,10 +79,12 @@ test('saving video.tsx reloads the editor where it was', async ({ page }) => {
   await page.keyboard.press('.');
   await page.keyboard.press('.');
   const frame = await currentFrame(page);
+  await row(page, 'heading').click();
 
   writeSource(source().replace("dataHeading: text('数据驱动的画面')", "dataHeading: text('数据驱动的画面！')"));
   await expect(page.locator('[data-layer="heading"]')).toHaveText('数据驱动的画面！', { timeout: 15_000 });
   await expect(page.locator('.tab.is-active')).toHaveText('画面');
   await expect(page.locator('.scene-tab.is-active')).toContainText('数据图表');
   expect(await currentFrame(page)).toBe(frame);
+  await expect(panelTitle(page)).toHaveText('heading');
 });

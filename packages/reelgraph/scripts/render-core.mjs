@@ -164,13 +164,48 @@ async function mixAudio({ silent, out, clips, total, baseUrl, tmpDir }) {
  * @param {number} [opts.crf]     x264 quality, lower is better (default 18)
  * @param {(frame: number, total: number) => void} [opts.onProgress]
  */
+/**
+ * On Linux, Chrome takes text hinting and anti-aliasing from the system's fontconfig,
+ * so the same video came out with slightly different text on different machines.
+ * The export browser gets the system configuration (fonts, aliases) with those
+ * render settings fixed on top. Other systems do not read fontconfig.
+ */
+function pinnedFontConfig() {
+  if (process.platform !== 'linux' || process.env.FONTCONFIG_FILE) return null;
+  const file = path.join(os.tmpdir(), 'reelgraph-fonts.conf');
+  const xml = `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+  <match target="font">
+    <edit name="antialias" mode="assign"><bool>true</bool></edit>
+    <edit name="hinting" mode="assign"><bool>false</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintnone</const></edit>
+    <edit name="autohint" mode="assign"><bool>false</bool></edit>
+    <edit name="rgba" mode="assign"><const>none</const></edit>
+    <edit name="lcdfilter" mode="assign"><const>lcdnone</const></edit>
+    <edit name="embeddedbitmap" mode="assign"><bool>false</bool></edit>
+  </match>
+</fontconfig>
+`;
+  try {
+    if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== xml) fs.writeFileSync(file, xml);
+    return file;
+  } catch {
+    return null;
+  }
+}
+
 /** Headless Chrome on the export page, sized to the video. The caller closes `browser`. */
 export async function openRenderPage(url, scale = 1) {
   const { default: puppeteer } = await import('puppeteer-core');
   const args = ['--hide-scrollbars', '--force-color-profile=srgb'];
   // Chrome's sandbox cannot start as root (containers, CI).
   if (process.getuid?.() === 0 || process.env.REELGRAPH_NO_SANDBOX) args.push('--no-sandbox');
-  const browser = await puppeteer.launch({ executablePath: findChrome(), headless: true, args });
+  const env = { ...process.env };
+  const fontConfig = pinnedFontConfig();
+  if (fontConfig) env.FONTCONFIG_FILE = fontConfig;
+  const browser = await puppeteer.launch({ executablePath: findChrome(), headless: true, args, env });
   try {
     const page = await browser.newPage();
     page.on('pageerror', (err) => console.error('[render page]', err.message));

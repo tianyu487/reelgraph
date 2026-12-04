@@ -32,10 +32,10 @@ const update = process.argv.includes('--update');
  */
 const PIXEL_THRESHOLD = 0.05;
 /**
- * Frames are compared as averages of BLOCK×BLOCK pixel squares. Text edges are
- * anti-aliased a little differently by each Chrome version and machine (up to 0.8%
- * of single pixels differed between this machine and GitHub's), and averaging evens
- * that out; a moved, missing or recoloured element still changes whole blocks.
+ * Frames are compared as averages of BLOCK×BLOCK pixel squares. On Linux the export
+ * pins text rendering, so the same Chrome version gives identical frames; elsewhere,
+ * or with another Chrome, text edges differ a little, and averaging evens that out.
+ * A moved, missing or recoloured element still changes whole blocks.
  */
 const BLOCK = 4;
 /**

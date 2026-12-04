@@ -197,7 +197,8 @@ function pinnedFontConfig() {
 }
 
 /** Headless Chrome on the export page, sized to the video. The caller closes `browser`. */
-export async function openRenderPage(url, scale = 1) {
+/** Headless Chrome with the export settings (sRGB, pinned text rendering). The caller closes it. */
+export async function launchBrowser() {
   const { default: puppeteer } = await import('puppeteer-core');
   const args = ['--hide-scrollbars', '--force-color-profile=srgb'];
   // Chrome's sandbox cannot start as root (containers, CI).
@@ -205,7 +206,11 @@ export async function openRenderPage(url, scale = 1) {
   const env = { ...process.env };
   const fontConfig = pinnedFontConfig();
   if (fontConfig) env.FONTCONFIG_FILE = fontConfig;
-  const browser = await puppeteer.launch({ executablePath: findChrome(), headless: true, args, env });
+  return puppeteer.launch({ executablePath: findChrome(), headless: true, args, env });
+}
+
+export async function openRenderPage(url, scale = 1) {
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     page.on('pageerror', (err) => console.error('[render page]', err.message));

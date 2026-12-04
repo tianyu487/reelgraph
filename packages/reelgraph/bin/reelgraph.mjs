@@ -14,6 +14,7 @@ const HELP = `用法：reelgraph <命令> [选项]
   dev       打开编辑器（默认 http://localhost:5173）
   render    导出 MP4 和字幕文件到 out/
   still     把指定的几帧导出为 PNG（封面、预览图）
+  figure    把图示导出为 SVG / PDF / PNG（论文插图）
   bake      把画布上的手动调整写回 video.tsx
   build     打包成一个可以单独打开的 HTML（在线演示用）
 
@@ -25,6 +26,8 @@ const HELP = `用法：reelgraph <命令> [选项]
 dev：     --port <端口>  --host <地址>
 render：  --out <文件>（默认 out/video.mp4） --scale <倍数> --crf <画质，越小越好，默认 18> --url <已运行的编辑器地址>
 still：   --frames <帧号,帧号…>  --out <目录>（默认 stills） --scale <倍数>
+figure：  [图示 id …] --format svg,pdf,png（默认 svg,pdf） --out <目录>（默认 figures） --dpi <PNG 分辨率，默认 600>
+          --at <秒，导出哪一时刻> --strict（有检查未通过就不写文件）
 bake：    --dry-run   只列出会写入什么，不改文件
 build：   --out <目录>（默认 dist）`;
 
@@ -33,6 +36,7 @@ const OPTIONS = {
   dev: { port: 'number', host: 'string' },
   render: { out: 'string', scale: 'number', crf: 'number', url: 'string' },
   still: { frames: 'string', out: 'string', scale: 'number', url: 'string' },
+  figure: { format: 'string', out: 'string', dpi: 'number', at: 'number', strict: 'flag' },
   bake: { 'dry-run': 'flag' },
   build: { out: 'string' },
 };
@@ -43,7 +47,12 @@ function parse(argv) {
   const known = { project: 'string', ...(OPTIONS[command] ?? {}) };
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i];
-    if (!arg.startsWith('--')) throw new Error(`看不懂的参数：${arg}`);
+    if (!arg.startsWith('--')) {
+      // figure ids are the only positional arguments
+      if (command !== 'figure') throw new Error(`看不懂的参数：${arg}`);
+      (opts.ids ??= []).push(arg);
+      continue;
+    }
     const [name, inline] = arg.slice(2).split('=', 2);
     const kind = known[name];
     if (!kind) throw new Error(`${command} 不支持参数 --${name}。运行 reelgraph --help 查看用法。`);
@@ -91,6 +100,11 @@ async function main() {
   if (command === 'still') {
     const { runStill } = await import('../scripts/render.mjs');
     await runStill({ projectDir, ...opts });
+    return;
+  }
+  if (command === 'figure') {
+    const { runFigure } = await import('../scripts/figure.mjs');
+    await runFigure({ projectDir, ...opts });
     return;
   }
   if (command === 'bake') {

@@ -12,6 +12,7 @@ import { clamp, easing } from './animate';
 import { ErrorBoundary, FrameContext, Placeholder, useFrame, type FrameInfo } from './runtime';
 import { captionBox, cueAt } from './captions';
 import { fonts } from './fonts';
+import { DiagramView } from './diagram/view';
 import { poseAt } from './pose';
 import { activeScenes, layerRange, mediaGain, mediaTime, sequenceEntries, totalFrames, trackRange } from './timeline';
 import type {
@@ -242,6 +243,15 @@ function AssetView({
   }
   if (asset.type === 'audio') return null;
   if (asset.type === 'captions') return <CaptionElement asset={asset} style={style} media={media} />;
+  if (asset.type === 'diagram') {
+    return (
+      <div style={boxStyle(style)}>
+        <ErrorBoundary label="图示出错">
+          <DiagramView asset={asset} background={style.background ?? '#ffffff'} />
+        </ErrorBoundary>
+      </div>
+    );
+  }
 
   const Comp = components[asset.component];
   if (!Comp) return <Placeholder title={`未找到组件 ${asset.component}`} detail="请在 video.tsx 的 components 中注册" />;

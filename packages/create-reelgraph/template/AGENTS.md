@@ -107,6 +107,35 @@ user's manual edits are stored per keyframe (by frame number) and per property.
 `sequence` lists scene ids in playback order. Scenes left out are drafts: visible on the
 canvas, not rendered.
 
+## Diagrams for papers (`reelgraph/diagram`)
+
+Scientific figures are data, not code: `diagram({...})` from `reelgraph/diagram`, used as an asset
+(`assets: { fig }`, `layer('fig', box)`) and exported with `npx reelgraph figure`. Do not draw
+figures with your own SVG or components: the diagram engine checks units and geometry, yours would not.
+
+- Every length, time, force… carries a unit: `'2 cm'`, `'9.8 m/s^2'`, `'30 deg'`. A bare number is
+  an error except 0. On the page (no `frame`) lengths are `mm`. Multiplication is explicit (`2 * x`).
+- `params: { k: param(20, 'N/m', { min, max, label }) }`, `derived: { omega: 'sqrt(k / m)' }`;
+  `t` is the time in seconds (the video's time; `at` sets it for the exported figure).
+- `frames: { lab: frame({ origin: [x_mm, y_mm], scale: '1 cm = 7 mm', yUp: true }) }`. With
+  `frame: 'lab'` an object's points are physical coordinates in that frame.
+- Points are `[x, y]` or an anchor `'block.left'` (`center`, `left`, `right`, `top`, `bottom`,
+  `start`, `end`, …). Connect things through anchors rather than repeating coordinates.
+- Objects: `line`, `arrow`, `polyline`, `polygon`, `rect`, `circle`, `arc`, `spring`, `ground`,
+  `guide`, `dimension`, `vector` (with `scale: '1 N = 1 mm'`), `angleMark`, `label`, `axes`, `plot`
+  (`fn` an expression of `var`), `points` and `dataLine` (from `data`).
+- Data: `data: { run: csv(raw, { columns: { t: 's', x: 'cm' }, source: '…' }) }` with
+  `import raw from './data/file.csv?raw'`. Never type measured values into code by hand and never
+  invent data; if data is illustrative, say so in `source` and in the figure.
+- Text: `{T in s:.2f}` inserts a value; `$…$` is TeX. Colours: `blue`, `orange`, `green`, `red`,
+  `purple`, `sky`, `yellow`, `gray`, `black` (Okabe–Ito, readable with colour blindness).
+- `checks: [attached('spring.end', 'block.left'), holds('L0 - A > 1 cm', 'why'), inside([...]), noOverlap([...])]`.
+  Add checks for the physical conditions the figure assumes. A failing check means the figure is
+  wrong: fix the parameters or the drawing, never remove the check to silence it.
+- `preset: 'nature-single'` (also `nature-1.5`, `nature-double`, `science-1/2/3`, `elsevier-single/1.5/double`,
+  `ieee-single/double`) checks width, height, text size and line widths on export.
+- Give every figure an `alt` text describing what it shows.
+
 ## Baking the canvas layer into code (only when asked)
 
 Run `npm run bake` (add `-- --dry-run` to preview). It rewrites `video.tsx` in place with
@@ -129,6 +158,7 @@ user's corrections stay attached to them.
 ```bash
 npm run typecheck
 npm run render     # writes out/video.mp4 and out/video.srt
+npx reelgraph figure --strict   # if the project has diagrams: exports them, fails on any check
 ```
 
 The editor (`npm run dev`) reloads by itself when you save `video.tsx`.

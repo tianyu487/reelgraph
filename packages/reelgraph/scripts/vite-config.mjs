@@ -17,6 +17,7 @@ import { projectApi } from './project-api.mjs';
 export const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const coreEntry = path.join(packageDir, 'src/core/index.ts');
 export const corePatch = path.join(packageDir, 'src/core/patch.ts');
+export const diagramEntry = path.join(packageDir, 'src/core/diagram/index.ts');
 
 const PROJECT_ID = 'virtual:reelgraph/project';
 
@@ -79,7 +80,10 @@ export function createConfig({ projectDir, command, singleFile = false, outDir, 
       ...(singleFile ? [viteSingleFile()] : []),
     ],
     resolve: {
-      alias: { reelgraph: coreEntry },
+      alias: [
+        { find: /^reelgraph$/, replacement: coreEntry },
+        { find: /^reelgraph\/diagram$/, replacement: diagramEntry },
+      ],
       // The project's components and the editor must share one React.
       dedupe: ['react', 'react-dom'],
     },

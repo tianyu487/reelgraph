@@ -1,3 +1,4 @@
+import type { DiagramAsset } from './diagram/types';
 import type { ComponentType } from 'react';
 
 export type Json = string | number | boolean | Json[] | { [key: string]: Json };
@@ -47,7 +48,8 @@ export interface CaptionsAsset {
   cues: Record<string, Cue>;
   label?: string;
 }
-export type Asset = TextAsset | ImageAsset | VideoAsset | AudioAsset | CaptionsAsset | ComponentAsset;
+export type { DiagramAsset };
+export type Asset = TextAsset | ImageAsset | VideoAsset | AudioAsset | CaptionsAsset | ComponentAsset | DiagramAsset;
 
 /** How a video or audio file is played by one layer or track. Times are in seconds. */
 export interface MediaOptions {

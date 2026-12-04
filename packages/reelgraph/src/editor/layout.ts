@@ -6,7 +6,7 @@ const COLUMN = 340;
 const SCENE_X = 300;
 const ASSET_TOP = 310;
 const ASSET_GAP = 16;
-const ASSET_HEIGHT = { text: 126, image: 166, video: 176, audio: 104, captions: 112, component: 96 } as const;
+const ASSET_HEIGHT = { text: 126, image: 166, video: 176, audio: 104, captions: 112, component: 96, diagram: 166 } as const;
 
 /**
  * Positions for every node on the flow canvas. Nodes the user has dragged keep

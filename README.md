@@ -308,6 +308,59 @@ tracks: {
 不带专利编解码器的 Chromium 只能用 WebM。不要在自己的组件里直接写 `<video>` / `<audio>`，
 它们不会跟时间轴同步，声音也不会进成片。
 
+## 参数化图示（论文插图）
+
+`reelgraph/diagram` 用数据描述科研示意图：物理量带单位，几何关系由表达式算出，同一份描述既能导出投稿用的
+SVG / PDF / PNG，也能作为素材放进视频、随时间 `t` 动起来。完整示例见 `examples/figures`（弹簧振子、阻尼振动曲线 + CSV 数据点、斜面受力）。
+
+```ts
+import { attached, diagram, frame, ground, param, rect, spring } from 'reelgraph/diagram';
+
+export const oscillator = diagram({
+  label: '弹簧振子',
+  size: { width: 120, height: 60, unit: 'mm' },          // 成图尺寸
+  alt: '水平弹簧振子……',                                 // 无障碍描述，写进 SVG/PDF
+  params: {
+    k: param(20, 'N/m', { min: 1, max: 100, label: '劲度系数' }),
+    m: param(0.5, 'kg'),
+    A: param(3, 'cm', { show: 'cm' }),
+  },
+  derived: { omega: 'sqrt(k / m)', T: { expr: '2 * pi / omega', unit: 's' }, x: 'A * cos(omega * t)' },
+  frames: { lab: frame({ origin: [12, 33], scale: '1 cm = 7 mm', yUp: true }) }, // 物理坐标 → 页面 mm
+  objects: {
+    floor: ground({ frame: 'lab', from: [0, 0], to: ['14 cm', 0] }),
+    block: rect({ frame: 'lab', center: ['6 cm + x', '1 cm'], size: ['2 cm', '2 cm'] }),
+    spring: spring({ frame: 'lab', from: [0, '1 cm'], to: 'block.left', coils: 9, diameter: '0.8 cm' }),
+  },
+  checks: [attached('spring.end', 'block.left')],
+});
+```
+
+精确性规则（详见设计文档）：
+
+- **量纲在编译时检查**：`'6 cm + x'` 里 `x` 必须是长度；需要长度的地方写裸数字（0 除外）会报错，并指出是哪个对象的哪个字段。
+  错误都在绘制之前一次性报告，绝不画出一张“差不多”的图。
+- **曲线自适应采样**，与真实曲线的偏差不超过 0.01 mm；遇到间断点和定义域外的值会断开，不会连成一条假线。
+- **CSV 数据逐点保留**：`csv(text, { columns: { t: 's', x: 'cm' } })` 严格解析，任何一格不是数字、列数不对都会报出文件里的行号；
+  测试会把画出的每个点换算回物理量，与原始数据逐一比对。
+- **检查**：`holds('L0 - A > 1 cm')`、`attached`、`inside`（不出画面）、`noOverlap`（标注不重叠）在每次绘制时运行，导出时报告。
+- 文字里 `{T in s:.2f}` 插入数值（四舍五入、负号用 U+2212、数和单位之间用窄空格）；`$…$` 是 TeX 公式（MathJax）。
+
+导出：
+
+```bash
+npx reelgraph figure                      # 导出项目里所有图示：figures/<id>.svg 和 .pdf
+npx reelgraph figure oscillator --format svg,pdf,png --dpi 600 --strict
+```
+
+- **SVG**：文字和公式都转成轮廓，任何电脑上看起来都一样。
+- **PDF**：纯矢量，正文文字**保留为文字**（自带字体以 TrueType 子集嵌入，可复制、可检索；Nature 等期刊要求不要把文字转成轮廓），
+  公式是轮廓。页面就是图的精确尺寸。
+- **PNG**：按 `--dpi` 输出，文件里写明分辨率，像素尺寸 = 毫米 ÷ 25.4 × dpi。
+- 设 `preset: 'nature-single'` 等期刊预设，导出时检查宽度、高度上限、字号和线宽。已有 Nature（89 / 120–136 / 183 mm）、
+  Science（57 / 121 / 184 mm）、Elsevier（90 / 140 / 190 mm）、IEEE（88.9 / 182 mm），数值和出处写在 `src/core/diagram/presets.ts`。
+  `--strict` 时有任何检查不通过就不写文件。
+
 ## 固化：把画布层写回代码
 
 画布层一直留着也没有问题，它就是设计的一部分。但当你想让代码重新成为唯一的事实来源（比如要交接、要代码审查，
@@ -445,6 +498,8 @@ npm run build:demo   # 打包示例的单文件演示
 - 固化只认识 `defineVideo({...})` 里直接写出的结构；用循环或函数生成的场景和图层写不进去，会留在画布层。
 - 导出只在本机进行，没有云端或分布式渲染。表情符号等内置字体没有的字符仍然用系统字体。
 - AI 助手不能看画面（不读截图），也不能新增图片、视频等素材文件，只能使用项目里已有的素材。
+- 图示：公式在 PDF 里是轮廓（不能复制）；自带字体是 Noto Sans SC，而 Nature、IEEE 推荐 Arial / Helvetica / Times；
+  还不能在编辑器里拖动图示的参数、看检查结果，也没有“沿路径放置”“重复”“分组”这类对象（第三阶段）。
 
 ## 许可
 

@@ -4,3 +4,6 @@
  * Use it from the project's tsconfig: "types": ["reelgraph/client"].
  */
 /// <reference types="vite/client" />
+
+/** fontkit ships no types; reelgraph declares the part it uses (src/core/diagram/text.ts). */
+declare module 'fontkit';

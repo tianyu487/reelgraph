@@ -4,6 +4,10 @@ This is the ReelGraph source (a monorepo), not a video project.
 
 - `packages/reelgraph`: the editor, the runtime and the `reelgraph` command. Published to npm as `reelgraph`.
 - `packages/create-reelgraph`: `npm create reelgraph`; copies `template/` into a new folder.
+- `examples/figures`: parametric diagrams (`reelgraph/diagram`, source in `packages/reelgraph/src/core/diagram`).
+  Precision rules: units are checked at compile time, curves stay within 0.01 mm, CSV values are
+  kept exactly; `tests/diagram.test.ts` measures the output against values computed independently.
+  Do not loosen a tolerance to make a test pass. The PDF checks need poppler-utils (`pdftotext`, `pdftoppm`).
 - `examples/demo`: the sample video. When you change the video itself (`video.tsx`, `components/`),
   follow `examples/demo/AGENTS.md`, which is the same file every new project gets.
 
@@ -13,7 +17,9 @@ Checks, from the repository root:
 npm run typecheck
 npm test
 npm run render       # exports examples/demo/out/video.mp4
-npm run test:visual  # renders frames of the demo and compares them with packages/reelgraph/tests/visual/golden
+npm run test:visual  # renders frames of the demo and compares them with packages/reelgraph/tests/visual/golden,
+                     # then exports examples/figures (SVG/PDF/PNG) and checks them (tests/visual/figures.mjs)
+npm run figures      # exports examples/figures to examples/figures/figures/
 npm run test:e2e     # drives the editor in Chrome (Playwright, uses the installed Google Chrome)
 ```
 

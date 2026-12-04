@@ -1,0 +1,56 @@
+/**
+ * A scene as a standalone SVG file: sized in mm, everything as paths
+ * (text and formulas included), so it needs no fonts to look right.
+ */
+import type { Item, Scene } from './build';
+import { n } from './svgpath';
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export type TextMode = 'outline' | 'font';
+
+/** The font family a text item is written in, in 'font' mode. Defaults to the bundled family. */
+export type FontName = (family: string, weight: number) => string;
+
+export function itemToSvg(i: Item, textMode: TextMode = 'outline', fontName?: FontName): string {
+  const attrs = [
+    i.transform ? `transform="${i.transform}"` : '',
+    i.stroke && i.stroke !== 'none' ? `stroke="${esc(i.stroke)}" stroke-width="${n(i.width ?? 0)}" stroke-linecap="round" stroke-linejoin="round"` : '',
+    `fill="${esc(i.fill ?? 'none')}"`,
+    i.dash ? `stroke-dasharray="${i.dash}"` : '',
+    i.opacity !== undefined && i.opacity < 1 ? `opacity="${n(i.opacity)}"` : '',
+    i.color ? `color="${esc(i.color)}"` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  if (i.body !== undefined) return `<g ${attrs}>${i.body}</g>`;
+  if (textMode === 'font' && i.text) {
+    // real text, each character at the position the outline has; the fonts are embedded by the PDF export
+    const t = i.text;
+    // every character has its own x, so spaces are simply left out (no font needed for them)
+    const keep = [...t.content].map((ch, k) => [ch, t.xs[k]] as const).filter(([ch]) => !/\s/u.test(ch));
+    return `<text ${attrs} x="${keep.map(([, x]) => n(x)).join(' ')}" y="0" font-family="'${esc(fontName ? fontName(t.family, t.weight) : t.family)}'" font-size="${n(t.size)}" font-weight="${t.weight}" xml:space="preserve">${esc(keep.map(([ch]) => ch).join(''))}</text>`;
+  }
+  return `<path d="${i.d ?? ''}" ${attrs}/>`;
+}
+
+export function sceneToSvg(
+  scene: Scene,
+  options: { title?: string; desc?: string; includeAux?: boolean; text?: TextMode; head?: string; fontName?: FontName } = {},
+): string {
+  const body = scene.items
+    .filter((i) => options.includeAux || !i.aux)
+    .map((i) => itemToSvg(i, options.text, options.fontName))
+    .join('\n  ');
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${n(scene.width)}mm" height="${n(scene.height)}mm" viewBox="0 0 ${n(scene.width)} ${n(scene.height)}">`,
+    options.title ? `  <title>${esc(options.title)}</title>` : '',
+    options.desc ? `  <desc>${esc(options.desc)}</desc>` : '',
+    options.head ?? '',
+    `  ${body}`,
+    '</svg>',
+    '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}

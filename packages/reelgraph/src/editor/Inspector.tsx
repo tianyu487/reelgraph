@@ -111,7 +111,7 @@ function useOverride(element: string[]) {
   });
 }
 
-const KIND_LABEL = { text: '文本', image: '图片', video: '视频', audio: '音频', captions: '字幕', component: '组件' } as const;
+const KIND_LABEL = { text: '文本', image: '图片', video: '视频', audio: '音频', captions: '字幕', component: '组件', diagram: '图示' } as const;
 
 /** Without a project folder (hosted demo) files are embedded in the saved state, so keep them small. */
 const INLINE_LIMIT = 2 * 1024 * 1024;

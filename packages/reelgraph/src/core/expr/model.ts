@@ -109,8 +109,11 @@ export interface CompiledModel {
   upstreamParams(name: string): string[];
   /** A fresh incremental evaluator. */
   evaluator(): Evaluator;
-  /** Compiles an extra expression against this model (assertions, object properties, labels). */
-  expression(path: string, src: string): ModelExpression;
+  /**
+   * Compiles an extra expression against this model (assertions, object properties, labels).
+   * `locals` adds names only this expression can read, e.g. the variable of a plotted function.
+   */
+  expression(path: string, src: string, locals?: Record<string, Dims>): ModelExpression;
 }
 
 export interface ModelExpression {
@@ -368,7 +371,7 @@ export function compileModel(input: ModelInput): CompiledModel {
     downstream,
     upstreamParams,
     evaluator: () => new Evaluator(model, baseValues, runDerived),
-    expression(path, src) {
+    expression(path, src, locals = {}) {
       const errs: ModelError[] = [];
       let node: Node;
       try {
@@ -378,9 +381,10 @@ export function compileModel(input: ModelInput): CompiledModel {
         return { errors: [withPlace(path, src, err)], type: null, reads: [], usesTime: false, run: () => NaN };
       }
       const result = analyze(node, (n, span) => {
+        if (n in locals) return { kind: 'num', dims: locals[n] };
         const q = quantities.get(n);
         if (q) return { kind: 'num', dims: q.dims };
-        const near = suggest(n, known());
+        const near = suggest(n, [...Object.keys(locals), ...known()]);
         errs.push(withPlace(path, src, new ExprError(`没有 ${n} 这个量${near ? `，是不是 ${near}？` : ''}`, span)));
         return undefined;
       });
@@ -391,7 +395,7 @@ export function compileModel(input: ModelInput): CompiledModel {
         errors: errs,
         type: errs.length ? null : result.type,
         reads: r,
-        usesTime: r.some((x) => quantities.get(x)?.usesTime),
+        usesTime: r.some((x) => !(x in locals) && quantities.get(x)?.usesTime),
         run(values) {
           if (!fn) throw errs[0];
           try {

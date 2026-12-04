@@ -153,6 +153,7 @@ const KIND = {
   audio: ['♪', '音频'],
   captions: ['CC', '字幕'],
   component: ['</>', '组件'],
+  diagram: ['∠', '图示'],
 } as const;
 
 function AssetNode({ data, selected }: NodeProps<FlowNode>) {

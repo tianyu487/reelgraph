@@ -142,7 +142,8 @@ export function resolveDoc(base: VideoDoc, patch: Patch | null | undefined): Res
         ((asset.type === 'image' || asset.type === 'video' || asset.type === 'audio') &&
           typeof asset.src === 'string') ||
         (asset.type === 'captions' && isObj(asset.cues)) ||
-        (asset.type === 'component' && typeof asset.component === 'string'));
+        (asset.type === 'component' && typeof asset.component === 'string') ||
+        (asset.type === 'diagram' && isObj(asset.objects) && isObj(asset.size)));
     if (!ok) {
       delete doc.assets[id];
       orphans.push(['assets', id]);

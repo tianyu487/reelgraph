@@ -1,0 +1,120 @@
+/**
+ * Static figures on the server: every diagram of a project drawn at its time,
+ * as SVG with text as outlines (self-contained) and as SVG with text kept as
+ * text plus the @font-face rules for the fonts it uses (for the PDF, where
+ * Chrome embeds them). Loaded with Vite's ssrLoadModule by scripts/figure.mjs.
+ */
+import { resolveDoc, type Patch } from '../core/patch';
+import type { VideoProject } from '../core/types';
+import { buildScene, compileDiagram, markFaceSourcesSet, prepareDiagram, sceneToSvg, setFaceSources, type Scene } from '../core/diagram';
+import { nodeFaceSources } from '../core/diagram/fonts-node';
+import { checkPreset, PRESETS } from '../core/diagram/presets';
+import type { DiagramAsset } from '../core/diagram/types';
+import { staticSubset } from './static-font';
+
+let ready = false;
+const faces = () => nodeFaceSources(import.meta.url);
+
+export interface Figure {
+  id: string;
+  label?: string;
+  width: number;
+  height: number;
+  /** Text as outlines: looks the same everywhere, no fonts needed. */
+  svgOutline: string;
+  /** Text kept as text, with @font-face rules (base64) for the fonts it uses. */
+  svgText: string;
+  /** Errors that stop the export. */
+  errors: string[];
+  /** Checks and preset rules that failed. */
+  warnings: string[];
+  checks: Scene['checks'];
+}
+
+/** The family name a static subset is installed under: one per bundled family and weight. */
+const staticName = (family: string, weight: number) => `ReelGraph ${family.includes('Mono') ? 'Mono' : 'Sans'} ${weight}`;
+
+/**
+ * @font-face rules for the text of a scene: for every font file and weight used,
+ * a static TrueType subset of exactly the characters needed (see static-font.ts).
+ */
+async function fontFaceRules(scene: Scene): Promise<string> {
+  const used = new Map<string, Set<string>>(); // "family|weight" → characters
+  for (const i of scene.items) {
+    if (!i.text || i.aux) continue;
+    const key = `${i.text.family}|${i.text.weight}`;
+    const set = used.get(key) ?? new Set<string>();
+    for (const ch of i.text.content) if (!/\s/.test(ch)) set.add(ch);
+    used.set(key, set);
+  }
+  const fontkit = (await import('fontkit')) as { create(data: Uint8Array): unknown };
+  const rules: string[] = [];
+  for (const [key, chars] of used) {
+    const [family, w] = key.split('|');
+    const weight = Number(w);
+    for (const source of faces().filter((f) => f.family === family)) {
+      const mine = [...chars].filter((ch) => source.ranges.some(([a, b]) => ch.codePointAt(0)! >= a && ch.codePointAt(0)! <= b));
+      if (!mine.length) continue;
+      const raw = await source.load();
+      const font = fontkit.create(raw instanceof Uint8Array ? raw : new Uint8Array(raw));
+      const ttf = staticSubset(font as Parameters<typeof staticSubset>[0], weight, mine, staticName(family, weight));
+      const range = mine.map((ch) => `U+${ch.codePointAt(0)!.toString(16)}`).join(',');
+      rules.push(`@font-face{font-family:'${staticName(family, weight)}';src:url(data:font/ttf;base64,${Buffer.from(ttf).toString('base64')}) format('truetype');unicode-range:${range};}`);
+    }
+  }
+  return rules.length ? `  <style>${rules.join('')}</style>` : '';
+}
+
+export async function renderFigures(options: {
+  project: VideoProject;
+  patch?: Patch;
+  ids?: string[];
+  at?: number;
+}): Promise<Figure[]> {
+  if (!ready) {
+    setFaceSources(faces());
+    markFaceSourcesSet();
+    ready = true;
+  }
+  const { doc } = resolveDoc(options.project.doc, options.patch ?? {});
+  const diagrams = Object.entries(doc.assets).filter(([, a]) => a.type === 'diagram') as [string, DiagramAsset][];
+  const wanted = options.ids?.length ? options.ids : diagrams.map(([id]) => id);
+  const out: Figure[] = [];
+  for (const id of wanted) {
+    const asset = diagrams.find(([k]) => k === id)?.[1];
+    if (!asset) {
+      out.push({ id, width: 0, height: 0, svgOutline: '', svgText: '', errors: [`没有名为 ${id} 的图示（有：${diagrams.map(([k]) => k).join('、') || '无'}）`], warnings: [], checks: [] });
+      continue;
+    }
+    const compiled = compileDiagram(asset);
+    const errors = [...compiled.errors];
+    let scene: Scene | null = null;
+    if (!errors.length) {
+      await prepareDiagram(compiled);
+      scene = buildScene(compiled, options.at ?? asset.at ?? 0);
+      errors.push(...scene.errors);
+    }
+    const warnings: string[] = [];
+    if (scene) {
+      for (const c of scene.checks) if (!c.ok) warnings.push(`检查未通过（checks[${c.index}]）：${c.message}`);
+      if (asset.preset) {
+        if (!PRESETS[asset.preset]) errors.push(`没有名为 ${asset.preset} 的期刊预设`);
+        // PDF keeps text as text; the SVG and PNG are outlines. Check what the PDF will be.
+        else warnings.push(...checkPreset(asset.preset, scene, 'font'));
+      }
+    }
+    const meta = { title: asset.label ?? id, desc: asset.alt };
+    out.push({
+      id,
+      label: asset.label,
+      width: asset.size.width,
+      height: asset.size.height,
+      svgOutline: scene ? sceneToSvg(scene, { ...meta, text: 'outline' }) : '',
+      svgText: scene ? sceneToSvg(scene, { ...meta, text: 'font', head: await fontFaceRules(scene), fontName: staticName }) : '',
+      errors,
+      warnings,
+      checks: scene?.checks ?? [],
+    });
+  }
+  return out;
+}

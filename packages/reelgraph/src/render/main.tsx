@@ -12,6 +12,7 @@ import type { CueInput } from '../core/captions';
 import { loadFontsFor } from '../core/fonts';
 import { audioClips, captionCues, sequenceEntries, totalFrames, type AudioClip, type SequenceEntry } from '../core/timeline';
 import { VideoView } from '../core/view';
+import { diagramsSettled } from '../core/diagram/view';
 
 declare global {
   interface Window {
@@ -73,6 +74,7 @@ async function videoReady(video: HTMLVideoElement): Promise<void> {
 }
 
 async function settle(): Promise<void> {
+  await diagramsSettled(); // fonts and formulas of diagrams
   await Promise.all(Array.from(document.querySelectorAll('video')).map(videoReady));
   const images = Array.from(document.images);
   await Promise.all(

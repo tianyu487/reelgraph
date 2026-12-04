@@ -1,0 +1,95 @@
+/**
+ * A diagram as a layer: drawn at the layer's time t = frame / fps, scaled to
+ * the layer box. The same scene the static export writes, as React elements.
+ */
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useFrame } from '../runtime';
+import { buildScene, compileDiagram, type Item } from './build';
+import { prepareDiagram } from './index';
+import type { DiagramAsset } from './types';
+
+/** Work the export page must wait for before taking a screenshot. */
+const pending = new Set<Promise<unknown>>();
+export async function diagramsSettled(): Promise<void> {
+  while (pending.size) await Promise.all([...pending]);
+}
+
+const prepared = new WeakSet<object>();
+
+function ItemView({ item }: { item: Item }) {
+  const common = {
+    transform: item.transform,
+    fill: item.fill ?? 'none',
+    stroke: item.stroke && item.stroke !== 'none' ? item.stroke : undefined,
+    strokeWidth: item.stroke && item.stroke !== 'none' ? item.width : undefined,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    strokeDasharray: item.dash,
+    opacity: item.opacity,
+  };
+  if (item.body !== undefined) return <g {...common} color={item.color} dangerouslySetInnerHTML={{ __html: item.body }} />;
+  return <path d={item.d} {...common} />;
+}
+
+const errorStyle: CSSProperties = {
+  width: '100%',
+  height: '100%',
+  boxSizing: 'border-box',
+  padding: 8,
+  overflow: 'hidden',
+  background: '#fff4f2',
+  border: '1px solid #d55e00',
+  color: '#8a2c00',
+  font: '12px/1.5 system-ui, sans-serif',
+  whiteSpace: 'pre-wrap',
+};
+
+export function DiagramView({ asset, background = '#ffffff' }: { asset: DiagramAsset; background?: string }) {
+  const { frame, fps } = useFrame();
+  const compiled = useMemo(() => compileDiagram(asset), [asset]);
+  const [ready, setReady] = useState(() => prepared.has(compiled));
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (prepared.has(compiled) || compiled.errors.length) return;
+    let alive = true;
+    const p = prepareDiagram(compiled)
+      .then(() => {
+        prepared.add(compiled);
+        if (alive) setReady(true);
+      })
+      .catch((err) => alive && setLoadError(err instanceof Error ? err.message : String(err)));
+    pending.add(p);
+    void p.finally(() => pending.delete(p));
+    return () => {
+      alive = false;
+    };
+  }, [compiled]);
+
+  if (compiled.errors.length) return <div style={errorStyle}>{`图示有 ${compiled.errors.length} 处错误：\n${compiled.errors.slice(0, 6).join('\n')}`}</div>;
+  if (loadError) return <div style={errorStyle}>{loadError}</div>;
+  if (!ready && !prepared.has(compiled)) return null;
+
+  const t = (asset.at ?? 0) + frame / fps;
+  const scene = buildScene(compiled, t);
+  return (
+    <svg
+      viewBox={`0 0 ${scene.width} ${scene.height}`}
+      width="100%"
+      height="100%"
+      preserveAspectRatio="xMidYMid meet"
+      style={{ display: 'block', background }}
+      role="img"
+      aria-label={asset.alt ?? asset.label}
+    >
+      {scene.items.filter((i) => !i.aux).map((item, i) => (
+        <ItemView key={i} item={item} />
+      ))}
+      {scene.errors.length > 0 && (
+        <text x={2} y={4} fontSize={3} fill="#d55e00">
+          {scene.errors[0]}
+        </text>
+      )}
+    </svg>
+  );
+}

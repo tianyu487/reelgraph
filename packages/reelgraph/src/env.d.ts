@@ -8,3 +8,6 @@ declare module 'virtual:reelgraph/project' {
   const project: import('./core/types').VideoProject;
   export default project;
 }
+
+/** fontkit ships no types; src/core/diagram/text.ts declares the part it uses. */
+declare module 'fontkit';

@@ -133,7 +133,8 @@ function restorePlace() {
     if (!scene) return;
     const views: View[] = ['flow', 'stage', 'preview', 'layers', 'diagram'];
     const diagram: OpenDiagram | null = place.diagram && get().doc.assets[place.diagram.id]?.type === 'diagram' ? place.diagram : null;
-    const view: View = views.includes(place.view) && (place.view !== 'diagram' || diagram) ? place.view : 'flow';
+    const hasDiagrams = Object.values(get().doc.assets).some((a) => a.type === 'diagram');
+    const view: View = views.includes(place.view) && (place.view !== 'diagram' || diagram || hasDiagrams) ? place.view : 'flow';
     set({
       view,
       diagram,

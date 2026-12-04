@@ -117,8 +117,28 @@ test('dragging the block changes only A; everything that does not depend on A st
 
   for (const id of untouched) expect(await html(page, id), id).toBe(before[id]);
   expect(await html(page, 'block')).not.toBe(blockBefore);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(canvasJson).toEqual({});
+  await expect(paramInput(page, 'A')).toHaveValue('3');
+  expect(await html(page, 'block')).toBe(blockBefore);
+
+  // the choice is remembered: no question the second time
+  await dragMm(page, blockGrip, [blockGrip[0] - 3.5, blockGrip[1]]);
+  await expect(chooser).toBeHidden();
+  await expect.poll(A).toBe(0.025);
+
+  // Pixels of the untouched part, in a complete render of the new state. (Right after a drag,
+  // Chrome repaints only the area that changed, and on a software rasteriser the edge pixels of a
+  // formula crossing that area can come out slightly differently, though nothing in it changed.)
+  await page.waitForTimeout(800); // canvas.json saved
+  await page.reload();
+  await expect(page.locator('.tab', { hasText: '图示' })).toBeVisible();
+  await page.locator('.tab', { hasText: '图示' }).click();
+  await expect(group(page, 'block')).toBeVisible();
   await expect(page.locator('.check-good', { hasText: '在整个取值范围内都通过' })).toBeVisible({ timeout: 15_000 });
   expect(await canvasBox()).toEqual(boxBefore);
+  for (const id of untouched) expect(await html(page, id), id).toBe(before[id]);
   const pixelsAfter = await band();
   if (!pixelsAfter.equals(pixelsBefore)) {
     // say where, so a failure on another machine can be understood from the log alone
@@ -141,16 +161,6 @@ test('dragging the block changes only A; everything that does not depend on A st
     expect.soft(`${a.width}×${a.height} vs ${b.width}×${b.height}: ${n} pixels differ in ${JSON.stringify(box)}`).toBe('identical');
   }
   expect(pixelsAfter.equals(pixelsBefore)).toBe(true);
-
-  await page.keyboard.press('Control+z');
-  await expect.poll(canvasJson).toEqual({});
-  await expect(paramInput(page, 'A')).toHaveValue('3');
-  expect(await html(page, 'block')).toBe(blockBefore);
-
-  // the choice is remembered: no question the second time
-  await dragMm(page, blockGrip, [blockGrip[0] - 3.5, blockGrip[1]]);
-  await expect(chooser).toBeHidden();
-  await expect.poll(A).toBe(0.025);
 });
 
 test('when the position does not depend on A at this moment, dragging says so and changes nothing', async ({ page }) => {

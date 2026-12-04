@@ -11,6 +11,7 @@ import {
 import { clamp, easing } from './animate';
 import { ErrorBoundary, FrameContext, Placeholder, useFrame, type FrameInfo } from './runtime';
 import { captionBox, cueAt } from './captions';
+import { fonts } from './fonts';
 import { poseAt } from './pose';
 import { activeScenes, layerRange, mediaGain, mediaTime, sequenceEntries, totalFrames, trackRange } from './timeline';
 import type {
@@ -26,8 +27,8 @@ import type {
   VideoDoc,
 } from './types';
 
-export const DEFAULT_FONT =
-  '"Inter", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif';
+/** The font text gets when its style names none: the bundled Noto Sans SC (see fonts.ts). */
+export const DEFAULT_FONT = fonts.sans;
 
 /**
  * How video and audio elements should behave where a scene is drawn.
@@ -338,6 +339,8 @@ export function SceneView({
         height: doc.height,
         overflow: 'hidden',
         background: scene.background ?? '#000000',
+        // Anything a component draws inherits the bundled font too.
+        fontFamily: DEFAULT_FONT,
       }}
     >
       {orderedLayers(scene).map(([id, layer]) => {

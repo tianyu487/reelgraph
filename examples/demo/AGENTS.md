@@ -32,7 +32,12 @@ Your job is to change the code layer without destroying those adjustments.
    has to survive `JSON.stringify`: no functions, no JSX, no `undefined` inside arrays.
    Put behaviour in components and pass data to them through `component(name, props)`.
 
-6. **Register every component** you reference in `components: { ... }` of `defineVideo`.
+6. **Use the bundled fonts.** Text without a `fontFamily` already uses `fonts.sans`. When you
+   set a font, use `fonts.sans` or `fonts.mono` from 'reelgraph' (in components:
+   ``font: `700 28px ${fonts.mono}` ``). A system font name such as `Menlo` or `PingFang SC`
+   renders differently, or not at all, on another machine.
+
+7. **Register every component** you reference in `components: { ... }` of `defineVideo`.
    Give props sensible defaults so a component still renders with `{}`.
 
 ## API (import from `reelgraph`)

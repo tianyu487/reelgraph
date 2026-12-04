@@ -6,7 +6,7 @@
  * this file. They live in project/canvas.json and are applied on top, so this
  * file can be regenerated without losing them. Keep ids stable for that reason.
  */
-import { audio, captions, component, defineVideo, image, layer, scene, text, track, video } from 'reelgraph';
+import { audio, captions, component, defineVideo, fonts, image, layer, scene, text, track, video } from 'reelgraph';
 import clip from './assets/loop.webm';
 import mark from './assets/mark.svg';
 import pad from './assets/pad.mp3';
@@ -274,7 +274,7 @@ export default defineVideo({
           x: 490, y: 470, w: 300, h: 64,
           style: {
             fontSize: 26,
-            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+            fontFamily: fonts.mono,
             align: 'center',
             valign: 'middle',
             color: AMBER,

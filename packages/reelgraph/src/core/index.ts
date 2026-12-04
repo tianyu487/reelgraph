@@ -3,6 +3,7 @@ export * from './define';
 export * from './animate';
 export { poseAt, keyframeList, hasKeyframes, type Pose, type PoseKey } from './pose';
 export { useFrame, type FrameInfo } from './runtime';
+export { fonts } from './fonts';
 export { parseCaptions, formatSrt, cueList, cueAt, type CueInput } from './captions';
 export { SceneView, VideoView, Soundtrack, CaptionTracks, MediaContext, DEFAULT_FONT } from './view';
 export {

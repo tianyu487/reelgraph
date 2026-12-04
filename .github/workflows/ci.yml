@@ -46,10 +46,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Install FFmpeg and CJK fonts
+      # No system CJK fonts on purpose: the video must render with the fonts ReelGraph ships.
+      - name: Install FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Check Chrome
         run: google-chrome --version
       - run: npm run render

@@ -1,4 +1,4 @@
-import { spring, useFrame } from 'reelgraph';
+import { fonts, spring, useFrame } from 'reelgraph';
 
 export interface Step {
   title: string;
@@ -46,7 +46,7 @@ export function StepCards({
                 borderRadius: 14,
                 background: accent,
                 color: '#0e1116',
-                font: '800 26px/52px ui-monospace, SFMono-Regular, Menlo, monospace',
+                font: `800 26px/52px ${fonts.mono}`,
                 textAlign: 'center',
               }}
             >

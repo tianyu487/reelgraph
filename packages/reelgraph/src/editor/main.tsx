@@ -1,5 +1,6 @@
 import '@xyflow/react/dist/style.css';
 import './editor.css';
+import '../fonts.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import project from 'virtual:reelgraph/project';

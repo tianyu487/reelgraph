@@ -1,4 +1,4 @@
-import { easing, interpolate, useFrame } from 'reelgraph';
+import { easing, fonts, interpolate, useFrame } from 'reelgraph';
 
 export interface Bar {
   label: string;
@@ -54,7 +54,7 @@ export function BarChart({
               style={{
                 width: 110,
                 flexShrink: 0,
-                font: '700 28px/1 ui-monospace, SFMono-Regular, Menlo, monospace',
+                font: `700 28px/1 ${fonts.mono}`,
                 color: '#f4f1ea',
                 fontVariantNumeric: 'tabular-nums',
               }}

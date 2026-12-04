@@ -3,11 +3,13 @@
  * headless browser, asks for one frame at a time and takes a screenshot.
  * It draws exactly what the editor preview draws: code layer + canvas patch.
  */
+import '../fonts.css';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import project from 'virtual:reelgraph/project';
 import { resolveDoc } from '../core/patch';
 import type { CueInput } from '../core/captions';
+import { loadFontsFor } from '../core/fonts';
 import { audioClips, captionCues, totalFrames, type AudioClip } from '../core/timeline';
 import { VideoView } from '../core/view';
 
@@ -81,6 +83,9 @@ async function settle(): Promise<void> {
           }),
     ),
   );
+  // Bundled fonts come in pieces by character range and load only when needed: ask for the
+  // pieces this frame's text uses, then wait for anything else the layout started loading.
+  await loadFontsFor(document.body.innerText);
   await document.fonts.ready;
   await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 }

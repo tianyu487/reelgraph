@@ -64,13 +64,28 @@ function projectModule(entry) {
  * @param {string} [opts.outDir]       Build output folder.
  * @param {object} [opts.server]       Extra Vite server options (port, host, middlewareMode...).
  */
+/**
+ * Vite's cache for a project: in its node_modules. When node_modules is a link to a shared
+ * folder (test copies of the examples), two dev servers would share one cache and disturb
+ * each other's dependency optimisation, so the cache goes in the project folder instead.
+ */
+function cacheDirFor(projectDir) {
+  const modules = path.join(projectDir, 'node_modules');
+  try {
+    if (fs.lstatSync(modules).isSymbolicLink()) return path.join(projectDir, '.vite-reelgraph');
+  } catch {
+    // no node_modules yet
+  }
+  return path.join(modules, '.vite-reelgraph');
+}
+
 export function createConfig({ projectDir, command, singleFile = false, outDir, server = {}, logLevel = 'info' }) {
   const { entry } = findProject(projectDir);
   return {
     configFile: false,
     root: packageDir,
     // Keep Vite's cache with the project, not inside node_modules/reelgraph, which may be read-only.
-    cacheDir: path.join(projectDir, 'node_modules/.vite-reelgraph'),
+    cacheDir: cacheDirFor(projectDir),
     logLevel,
     plugins: [
       react(),

@@ -25,7 +25,7 @@ import { corePatch } from './vite-config.mjs';
 export async function bake({ projectDir, load, invalidate, dryRun = false }) {
   const sourceFile = path.join(projectDir, 'video.tsx');
   const canvasFile = path.join(projectDir, 'canvas.json');
-  const { resolveDoc, diff, listChanges, combinePatches } = await load(corePatch);
+  const { resolveDoc, diff, listChanges, combinePatches, deepEqual } = await load(corePatch);
 
   const read = async () => {
     invalidate();
@@ -51,7 +51,15 @@ export async function bake({ projectDir, load, invalidate, dryRun = false }) {
 
   fs.writeFileSync(sourceFile, result.source);
   try {
-    const rebuilt = await read();
+    // The new code changes the document (that is the point). If it still evaluates to exactly the
+    // old one, the module system handed back the old module: wait and read again rather than
+    // writing a canvas layer computed from stale code.
+    let rebuilt = await read();
+    for (let i = 0; i < 20 && deepEqual(rebuilt, base); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      rebuilt = await read();
+    }
+    if (deepEqual(rebuilt, base)) throw new Error('改写后的 video.tsx 读出来和改写前一样，已放弃这次固化');
     // Whatever the new code does not say yet is, by definition, what stays in the canvas layer.
     const remaining = diff(rebuilt, before.doc) ?? {};
     const left = listChanges(remaining, rebuilt);

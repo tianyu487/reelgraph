@@ -796,6 +796,9 @@ input[type='checkbox'] {
   pointer-events: none;
   z-index: 5;
 }
+.group-box .group-handle {
+  pointer-events: auto;
+}
 .marquee {
   position: absolute;
   border: 1px solid var(--select);

@@ -107,3 +107,34 @@ export function distributeOffsets(boxes: Box[], axis: 'x' | 'y'): number[] {
   }
   return out;
 }
+
+/**
+ * Where a layer goes when a group is scaled by `k` around a fixed point. The
+ * layer's own size is changed through `scale`, so everything in it (text
+ * included) grows with the group, and its centre moves away from the point.
+ */
+export function scaleAbout(pose: Pose, ax: number, ay: number, k: number): Pick<Pose, 'x' | 'y' | 'scale'> {
+  const cx = ax + (pose.x + pose.w / 2 - ax) * k;
+  const cy = ay + (pose.y + pose.h / 2 - ay) * k;
+  return { x: cx - pose.w / 2, y: cy - pose.h / 2, scale: pose.scale * k };
+}
+
+/** Where a layer goes when a group is turned by `deg` around a point: its centre orbits, and it turns too. */
+export function rotateAbout(pose: Pose, ox: number, oy: number, deg: number): Pick<Pose, 'x' | 'y' | 'rotation'> {
+  const [dx, dy] = rotate(pose.x + pose.w / 2 - ox, pose.y + pose.h / 2 - oy, deg);
+  const turned = (((pose.rotation + deg + 180) % 360) + 360) % 360 - 180;
+  return { x: ox + dx - pose.w / 2, y: oy + dy - pose.h / 2, rotation: turned === -180 ? 180 : turned };
+}
+
+/**
+ * How much a group grows when its corner handle is dragged to `p`, with the
+ * opposite corner `anchor` fixed: the pointer projected onto the diagonal.
+ * Keeps proportions, so the layers keep their shape.
+ */
+export function cornerScale(anchor: { x: number; y: number }, corner: { x: number; y: number }, p: { x: number; y: number }): number {
+  const dx = corner.x - anchor.x;
+  const dy = corner.y - anchor.y;
+  const length = dx * dx + dy * dy;
+  if (length === 0) return 1;
+  return Math.max(0.05, ((p.x - anchor.x) * dx + (p.y - anchor.y) * dy) / length);
+}

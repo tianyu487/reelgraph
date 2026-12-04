@@ -9,7 +9,18 @@ import { keyframeList, poseAt } from '../core/pose';
 import { formatTime, layerRange, totalFrames, trackRange } from '../core/timeline';
 import { CaptionTracks, globalFrame, MediaContext, orderedLayers, SceneView, Soundtrack } from '../core/view';
 import { cx } from './fields';
-import { bounds, coversFrame, drawnBox, intersects, rotate, union, type Box } from './geometry';
+import {
+  bounds,
+  cornerScale,
+  coversFrame,
+  drawnBox,
+  intersects,
+  rotate,
+  rotateAbout,
+  scaleAbout,
+  union,
+  type Box,
+} from './geometry';
 import {
   checkpoint,
   groupMembers,
@@ -280,6 +291,60 @@ export function StageEditor() {
     });
   };
 
+  /**
+   * Scaling or turning a multiple selection as one. Corner handles scale it
+   * proportionally around the opposite corner; the round handle turns it
+   * around its centre (Shift: 15° steps). Locked layers stay out of it.
+   */
+  const startGroupTransform = (e: ReactPointerEvent, mode: 'rotate' | [number, number]) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    setPlaying(false);
+    const ids = unlocked(scene, selectedLayerIds(useEditor.getState().selection, sceneId)).filter(
+      (id) => doc.assets[scene.layers[id].asset]?.type !== 'audio',
+    );
+    if (ids.length === 0) return;
+    const items = ids.map((id) => ({ id, pose: poseNow(id) }));
+    const box = union(items.map((i) => bounds(i.pose)));
+    const rect = frameRef.current!.getBoundingClientRect();
+    const toVideo = (ev: { clientX: number; clientY: number }) => ({
+      x: (ev.clientX - rect.left) / scale,
+      y: (ev.clientY - rect.top) / scale,
+    });
+    const round = (change: Record<string, number>) =>
+      Object.fromEntries(Object.entries(change).map(([k, v]) => [k, k === 'x' || k === 'y' ? Math.round(v) : v]));
+
+    if (mode === 'rotate') {
+      const ox = box.x + box.w / 2;
+      const oy = box.y + box.h / 2;
+      const start = toVideo(e);
+      const a0 = Math.atan2(start.y - oy, start.x - ox);
+      return track(e, (_dx, _dy, ev) => {
+        const p = toVideo(ev);
+        let deg = ((Math.atan2(p.y - oy, p.x - ox) - a0) * 180) / Math.PI;
+        deg = ev.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg * 10) / 10;
+        updateLayersPose(
+          sceneId,
+          Object.fromEntries(items.map((i) => [i.id, round(rotateAbout(i.pose, ox, oy, deg))])),
+          { history: false },
+        );
+      });
+    }
+
+    const [sx, sy] = mode;
+    const anchor = { x: sx > 0 ? box.x : box.x + box.w, y: sy > 0 ? box.y : box.y + box.h };
+    const corner = { x: sx > 0 ? box.x + box.w : box.x, y: sy > 0 ? box.y + box.h : box.y };
+    track(e, (_dx, _dy, ev) => {
+      const k = cornerScale(anchor, corner, toVideo(ev));
+      updateLayersPose(
+        sceneId,
+        Object.fromEntries(items.map((i) => [i.id, round(scaleAbout(i.pose, anchor.x, anchor.y, k))])),
+        { history: false },
+      );
+    });
+  };
+
   /** Whole-video subtitles have a box too. It belongs to the track, so it is the same in every scene. */
   const startTrackDrag = (e: ReactPointerEvent, trackId: string, mode: 'move' | [number, number]) => {
     if (e.button !== 0) return;
@@ -468,6 +533,32 @@ export function StageEditor() {
               style={{ left: group.x * scale, top: group.y * scale, width: group.w * scale, height: group.h * scale }}
             >
               <div className="hit-label">{selectedIds.length} 个图层</div>
+              {unlocked(scene, selectedIds).length > 0 && (
+                <>
+                  <div className="rotate-stem" />
+                  <div
+                    className="rotate-handle group-handle"
+                    title="整体旋转（按住 Shift 以 15° 吸附）"
+                    onPointerDown={(e) => startGroupTransform(e, 'rotate')}
+                  />
+                  {(
+                    [
+                      [-1, -1],
+                      [1, -1],
+                      [1, 1],
+                      [-1, 1],
+                    ] as [number, number][]
+                  ).map(([sx, sy]) => (
+                    <div
+                      key={`${sx}${sy}`}
+                      className="handle-resize group-handle"
+                      title="等比缩放整组"
+                      style={{ left: `${(sx + 1) * 50}%`, top: `${(sy + 1) * 50}%`, cursor: sx === sy ? 'nwse-resize' : 'nesw-resize' }}
+                      onPointerDown={(e) => startGroupTransform(e, [sx, sy])}
+                    />
+                  ))}
+                </>
+              )}
             </div>
           )}
 

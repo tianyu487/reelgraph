@@ -54,3 +54,30 @@ describe('distributing', () => {
     expect(distributeOffsets([{ x: 0, y: 0, w: 1, h: 1 }, { x: 9, y: 0, w: 1, h: 1 }], 'x')).toEqual([0, 0]);
   });
 });
+
+import { cornerScale, rotateAbout, scaleAbout } from '../src/editor/geometry';
+
+describe('transforming a group', () => {
+  it('scales layers away from the fixed corner and grows each one', () => {
+    // a 100x50 box whose centre is 150,75 away from the anchor at 0,0
+    expect(scaleAbout(pose(100, 50, 100, 50), 0, 0, 2)).toEqual({ x: 250, y: 125, scale: 2 });
+    // a layer on the anchor's corner stays touching it
+    const out = scaleAbout(pose(0, 0, 100, 50), 0, 0, 0.5);
+    const b = bounds({ ...pose(0, 0, 100, 50), ...out });
+    expect([b.x, b.y, b.w, b.h]).toEqual([0, 0, 50, 25]);
+  });
+
+  it('turns layers around a point and adds the angle to their own', () => {
+    const out = rotateAbout(pose(100, -10, 20, 20, { rotation: 170 }), 0, 0, 90);
+    // centre 110,0 goes to 0,110
+    expect(Math.round(out.x + 10)).toBe(0);
+    expect(Math.round(out.y + 10)).toBe(110);
+    expect(out.rotation).toBe(-100); // 260 wraps to -100
+  });
+
+  it('reads the scale from the pointer along the diagonal, never below 5%', () => {
+    expect(cornerScale({ x: 0, y: 0 }, { x: 100, y: 100 }, { x: 200, y: 200 })).toBe(2);
+    expect(cornerScale({ x: 0, y: 0 }, { x: 100, y: 100 }, { x: 150, y: 50 })).toBe(1); // sideways: no change
+    expect(cornerScale({ x: 0, y: 0 }, { x: 100, y: 100 }, { x: -50, y: -50 })).toBe(0.05);
+  });
+});

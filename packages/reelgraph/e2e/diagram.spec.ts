@@ -5,7 +5,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { PNG } from 'pngjs';
+import { createRequire } from 'node:module';
+
+/** pngjs has no type declarations; only reading is needed here. */
+const { PNG } = createRequire(import.meta.url)('pngjs') as {
+  PNG: { sync: { read(data: Buffer): { width: number; height: number; data: Buffer } } };
+};
 import { figuresDir } from '../tests/demo-copy.mjs';
 
 const dir = process.env.REELGRAPH_E2E_FIGURES!;

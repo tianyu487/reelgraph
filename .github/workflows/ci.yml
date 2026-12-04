@@ -56,11 +56,13 @@ jobs:
       - name: Check the export
         run: |
           set -eu
-          ffprobe -v error -show_entries stream=codec_type,codec_name,width,height -of csv=p=0 out/video.mp4 | tee streams.txt
-          grep -q '^video,h264,1280,720$' streams.txt
-          grep -q '^audio,aac' streams.txt
+          probe() { ffprobe -v error -select_streams "$1" -show_entries "$2" -of csv=p=0 out/video.mp4; }
+          video=$(probe v:0 stream=codec_name,width,height)
+          audio=$(probe a:0 stream=codec_name)
           duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/video.mp4)
-          echo "duration: ${duration}s"
+          echo "video: $video | audio: $audio | duration: ${duration}s"
+          test "$video" = "h264,1280,720"
+          test "$audio" = "aac"
           awk -v d="$duration" 'BEGIN { exit !(d > 15 && d < 25) }'
           test -s out/video.srt
           head -3 out/video.srt

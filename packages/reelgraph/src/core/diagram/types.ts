@@ -9,7 +9,7 @@
  * - `Point` is [x, y] in the object's frame, or an anchor of an object drawn
  *   earlier: 'block.left'.
  */
-import type { DerivedSpec, FrameSpec, ParamSpec } from '../expr';
+import type { DerivedSpec, FitSpec, FrameSpec, OdeSpec, ParamSpec } from '../expr';
 
 export type Expr = number | string;
 /** A point on the outline of another object, at fraction `s` (0–1) of its length. */
@@ -65,8 +65,21 @@ export type Shape =
   | (Base & { type: 'angle'; at: Point; from: Expr; to: Expr; r: Expr; text?: string } & TextStyle)
   | (Base & { type: 'label'; at: Point; text: string } & TextStyle)
   | (Base & { type: 'axes'; x?: AxisSpec; y?: AxisSpec; grid?: boolean } & TextStyle)
-  | (Base & { type: 'plot'; fn: string; var?: string; range: readonly [Expr, Expr] })
-  | (Base & { type: 'points'; data: string; x: string; y: string; marker?: 'circle' | 'square' | 'cross'; /** Marker size in pt. */ size?: number })
+  /** A function of `var` (default x) over `range`; or, with `fit`, a fit's curve (default range: its data). */
+  | (Base & { type: 'plot'; fn?: string; fit?: string; var?: string; range?: readonly [Expr, Expr] })
+  | (Base & {
+      type: 'points';
+      data: string;
+      x: string;
+      y: string;
+      marker?: 'circle' | 'square' | 'cross';
+      /** Marker size in pt. */
+      size?: number;
+      /** Column of standard deviations of y: drawn as error bars (±1σ). */
+      yerr?: string;
+      /** Name of a fit: plots y − fit instead of y (residuals). */
+      residual?: string;
+    })
   | (Base & { type: 'dataLine'; data: string; x: string; y: string });
 
 export type DiagramObject =
@@ -108,6 +121,10 @@ export interface DiagramAsset {
   size: { width: number; height: number; unit: 'mm' | 'px' };
   params?: Record<string, ParamSpec>;
   derived?: Record<string, DerivedSpec>;
+  /** Differential equations; their states and event times become quantities. */
+  odes?: Record<string, OdeSpec>;
+  /** Least-squares fits to `data`; the fitted parameters become quantities. */
+  fits?: Record<string, FitSpec>;
   frames?: Record<string, FrameSpec>;
   data?: Record<string, DataTable>;
   objects: Record<string, DiagramObject>;

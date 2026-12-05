@@ -8,6 +8,7 @@
  * with a located error instead of producing NaN or Infinity.
  */
 import { CONSTANTS, ExprError, type Node, type Span } from './parse';
+import { besselj0, besselj1, ellipe, ellipk, fresnelc, fresnels } from '../numeric/special';
 import {
   DIMENSIONLESS,
   describeDims,
@@ -175,6 +176,12 @@ export function analyze(
           case 'log10':
           case 'floor':
           case 'round':
+          case 'ellipk':
+          case 'ellipe':
+          case 'besselj0':
+          case 'besselj1':
+          case 'fresnelc':
+          case 'fresnels':
             return arity(1) ? dimensionless('是无量纲的数') : POISON;
           case 'sqrt':
             return arity(1) ? num(powDims(dimsOf(0), 0.5)) : POISON;
@@ -323,6 +330,18 @@ export function compile(node: Node, dimsOf: (n: Node) => Dims | undefined = () =
             return one(Math.sqrt, (x) => (x < 0 ? `sqrt 的参数不能是负数，这里是 ${show(x, dims0())}` : null));
           case 'abs':
             return one(Math.abs);
+          case 'ellipk':
+            return one(ellipk, (m) => (m < 1 ? null : `ellipk(m) 只对 m < 1 有定义（m = k²，k 是模数），这里 m = ${show(m)}`));
+          case 'ellipe':
+            return one(ellipe, (m) => (m <= 1 ? null : `ellipe(m) 只对 m ≤ 1 有定义（m = k²，k 是模数），这里 m = ${show(m)}`));
+          case 'besselj0':
+            return one(besselj0);
+          case 'besselj1':
+            return one(besselj1);
+          case 'fresnelc':
+            return one(fresnelc);
+          case 'fresnels':
+            return one(fresnels);
           case 'atan2':
             return (get) => {
               const y = args[0](get) as number;

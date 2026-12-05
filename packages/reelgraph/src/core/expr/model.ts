@@ -9,7 +9,9 @@
  */
 import { analyze, compile, constValue, type Compiled, type Type } from './compile';
 import { CONSTANTS, ExprError, FUNCTIONS, locate, namesIn, parseExpr, type Node } from './parse';
-import { DIMENSIONLESS, UnitError, describeDims, dimsEqual, parseUnit, toSI, type Dims, type UnitDef } from './units';
+import { DIMENSIONLESS, UnitError, describeDims, dimsEqual, mulDims, parseUnit, toSI, type Dims, type UnitDef } from './units';
+import { OdeError, solveOde, type OdeSolution } from '../numeric/ode';
+import { FitError, levmar, type FitResult } from '../numeric/fit';
 
 export interface ParamSpec {
   /** In `unit`. A literal number, so the editor can write a changed value back into the code. */
@@ -32,9 +34,82 @@ export interface ParamSpec {
 
 export type DerivedSpec = string | { expr: string; unit?: string; label?: string };
 
+/**
+ * An initial value problem. The states become quantities that depend on t
+ * (from the solver's continuous output); each event becomes a time quantity.
+ * Solved with Dormand–Prince 5(4), rtol 1e-10 by default (src/core/numeric/ode.ts).
+ */
+export interface OdeSpec {
+  /** Initial value of every state, with its unit: { theta: 'theta0', omega: '0 rad/s' }. */
+  init: Record<string, string | number>;
+  /** Rate of change of every state: { theta: 'omega', omega: '-g/L * sin(theta)' }. Units are checked. */
+  rates: Record<string, string>;
+  /** Start time (default 0 s). */
+  from?: string | number;
+  /** End time, e.g. '10 s' or '3*T0'. */
+  to: string | number;
+  /**
+   * Times where an expression crosses zero, each a quantity: { T: { when: 'omega', direction: 'down' } }.
+   * `occurrence` picks the n-th crossing (default 1); `stop` ends the solution there (the states then keep their final values).
+   */
+  events?: Record<string, { when: string; direction?: 'up' | 'down' | 'both'; occurrence?: number; stop?: boolean }>;
+  /** Relative tolerance (default 1e-10). Every solution is checked against one at rtol/10. */
+  rtol?: number;
+}
+
+/**
+ * Least-squares fit of a model to a data table (Levenberg–Marquardt, src/core/numeric/fit.ts).
+ * The fitted parameters become quantities, with standard uncertainties; so do
+ * `<fit>_chi2`, `<fit>_dof` and `<fit>_redchi2`.
+ */
+export interface FitSpec {
+  data: string;
+  /** Column of the independent variable; its name is the variable in `model`. */
+  x: string;
+  y: string;
+  /** Column of measurement standard deviations. Without it the uncertainties are scaled by the reduced χ². */
+  sigma?: string;
+  model: string;
+  /** Starting values with units: { A: '2 cm', gamma: '0.5 1/s' }. */
+  params: Record<string, string | number>;
+  /** More starting points; the converged fit with the smallest χ² wins. */
+  starts?: Record<string, string | number>[];
+}
+
+/** A fit as the diagram sees it: its data and its curve. */
+export interface FitInfo {
+  name: string;
+  params: string[];
+  xVar: string;
+  xDims: Dims;
+  yDims: Dims;
+  /** SI. */
+  x: number[];
+  y: number[];
+  absoluteSigma: boolean;
+  result(values: Record<string, number>): FitResult;
+  /** The fitted model at x (SI). */
+  curve(values: Record<string, number>, x: number): number;
+}
+
+interface SimSolution {
+  sol: OdeSolution;
+  /** Ended early at a stopping event. */
+  stopped: boolean;
+  t1: number;
+}
+
+const fmtSI = (x: number) => String(Number(x.toPrecision(6)));
+/** Key in a values object marking an evaluation at a tenth of the ODE tolerance (`evaluate(…, { fine: true })`). */
+export const FINE = '$fine';
+
 export interface ModelInput {
   params?: Record<string, ParamSpec>;
   derived?: Record<string, DerivedSpec>;
+  odes?: Record<string, OdeSpec>;
+  fits?: Record<string, FitSpec>;
+  /** Data tables fits read: values as written, with each column's unit. */
+  data?: Record<string, { columns: Record<string, { unit: string; values: number[] }> }>;
 }
 
 /** A problem in the model, with where it is. */
@@ -54,7 +129,8 @@ export class ModelError extends Error {
 
 export interface Quantity {
   name: string;
-  kind: 'param' | 'derived' | 'time';
+  /** state: of an ODE (depends on t); event: a time an ODE found; fit: a fitted parameter or statistic. */
+  kind: 'param' | 'derived' | 'time' | 'state' | 'event' | 'fit';
   dims: Dims;
   /** The unit it was written in (params) or declared with (derived); SI otherwise. */
   unit: UnitDef & { text: string };
@@ -101,8 +177,16 @@ export interface CompiledModel {
   quantities: ReadonlyMap<string, Quantity>;
   /** Derived quantities in an order where each comes after what it reads. */
   order: string[];
-  /** All values in SI at time t. Throws ModelError if a value cannot be computed. */
-  evaluate(t: number, overrides?: Record<string, number>): Record<string, number>;
+  /**
+   * All values in SI at time t. Throws ModelError if a value cannot be computed.
+   * `fine`: solve differential equations at a tenth of their tolerance (the accuracy self-check).
+   */
+  evaluate(t: number, overrides?: Record<string, number>, options?: { fine?: boolean }): Record<string, number>;
+  /** The values at another time: what depends on t is recomputed (with the same accuracy as `values`). */
+  atTime(values: Record<string, number>, t: number): Record<string, number>;
+  fits: ReadonlyMap<string, FitInfo>;
+  /** Standard uncertainty (SI) of a fitted parameter, at these values. */
+  uncertainty(name: string, values: Record<string, number>): number | undefined;
   /** Names whose value changes when `name` changes (not including it), in evaluation order. */
   downstream(name: string): string[];
   /** Parameters `name` depends on, directly or indirectly. */
@@ -130,6 +214,7 @@ export function compileModel(input: ModelInput): CompiledModel {
   const quantities = new Map<string, Quantity>();
   const params = input.params ?? {};
   const derived = input.derived ?? {};
+  const fits = new Map<string, FitInfo>();
 
   const unitOf = (path: string, text: string | undefined): (UnitDef & { text: string }) | null => {
     try {
@@ -251,86 +336,549 @@ export function compileModel(input: ModelInput): CompiledModel {
     }
   }
 
-  const known = () => [...quantities.keys(), ...parsed.keys()];
+  // ---- simulations: ODE systems and fits ---------------------------------------------
+  // Each provides quantities (states and event times; fitted parameters and statistics)
+  // through one node of the dependency graph: 'ode:name' or 'fit:name'.
+  const provider = new Map<string, string>();
+  const claim = (path: string, name: string, node: string): boolean => {
+    if (!checkName(path, name)) return false;
+    if (name in params || parsed.has(name) || provider.has(name)) {
+      errors.push(new ModelError(path, `已经有叫 ${name} 的量（参数、派生量或其他仿真的结果），请换一个名字`));
+      return false;
+    }
+    provider.set(name, node);
+    return true;
+  };
+  type Src = { node: Node; src: string; path: string };
+  const parseAt = (path: string, src: unknown): Src | null => {
+    const text = typeof src === 'number' ? String(src) : src;
+    if (typeof text !== 'string') {
+      errors.push(new ModelError(path, '要写成表达式字符串，例如 \'0 rad/s\''));
+      return null;
+    }
+    try {
+      return { node: parseExpr(text), src: text, path };
+    } catch (err) {
+      if (err instanceof ExprError) errors.push(withPlace(path, text, err));
+      else throw err;
+      return null;
+    }
+  };
+  const namesOf = (s: Src | null) => (s ? [...new Set(namesIn(s.node).map((r) => r.name))].filter((n) => !(n in CONSTANTS)) : []);
+
+  interface OdeParsed {
+    name: string;
+    states: string[];
+    init: (Src | null)[];
+    rates: (Src | null)[];
+    from: Src | null;
+    to: Src | null;
+    events: { name: string; when: Src | null; direction: 'up' | 'down' | 'both'; occurrence: number; stop: boolean }[];
+    rtol: number;
+  }
+  const odeParsed = new Map<string, OdeParsed>();
+  for (const [name, spec] of Object.entries(input.odes ?? {})) {
+    const path = `odes.${name}`;
+    if (!checkName(path, name)) continue;
+    if (!spec || typeof spec !== 'object' || typeof spec.init !== 'object' || typeof spec.rates !== 'object') {
+      errors.push(new ModelError(path, '微分方程要写 init（各状态量的初值）和 rates（各状态量的变化率）'));
+      continue;
+    }
+    const node = `ode:${name}`;
+    const states = Object.keys(spec.init);
+    if (!states.length) errors.push(new ModelError(`${path}.init`, '至少要有一个状态量'));
+    for (const s of states) claim(`${path}.init.${s}`, s, node);
+    for (const r of Object.keys(spec.rates)) {
+      if (!states.includes(r)) errors.push(new ModelError(`${path}.rates.${r}`, `${r} 不是状态量：rates 的每一项都要在 init 里有初值`));
+    }
+    for (const s of states) if (!(s in spec.rates)) errors.push(new ModelError(`${path}.rates`, `缺少 ${s} 的变化率`));
+    const rtol = spec.rtol ?? 1e-10;
+    if (!(rtol >= 1e-14 && rtol <= 1e-6)) errors.push(new ModelError(`${path}.rtol`, `rtol 要在 1e-14 到 1e-6 之间（默认 1e-10），这里是 ${spec.rtol}`));
+    if (spec.to === undefined) errors.push(new ModelError(`${path}.to`, '要写求解到什么时候，例如 to: \'10 s\''));
+    const events: OdeParsed['events'] = [];
+    for (const [ev, e] of Object.entries(spec.events ?? {})) {
+      const epath = `${path}.events.${ev}`;
+      if (!claim(epath, ev, node)) continue;
+      const direction = e?.direction ?? 'both';
+      if (!['up', 'down', 'both'].includes(direction)) errors.push(new ModelError(`${epath}.direction`, "direction 只能是 'up'（由负变正）、'down'（由正变负）或 'both'"));
+      const occurrence = e?.occurrence ?? 1;
+      if (!(Number.isInteger(occurrence) && occurrence >= 1)) errors.push(new ModelError(`${epath}.occurrence`, 'occurrence 是第几次发生，从 1 开始的整数'));
+      events.push({ name: ev, when: parseAt(`${epath}.when`, e?.when), direction, occurrence, stop: !!e?.stop });
+    }
+    odeParsed.set(name, {
+      name,
+      states,
+      init: states.map((s) => parseAt(`${path}.init.${s}`, spec.init[s])),
+      rates: states.map((s) => (s in spec.rates ? parseAt(`${path}.rates.${s}`, spec.rates[s]) : null)),
+      from: spec.from === undefined ? null : parseAt(`${path}.from`, spec.from),
+      to: spec.to === undefined ? null : parseAt(`${path}.to`, spec.to),
+      events,
+      rtol,
+    });
+  }
+
+  interface FitParsed {
+    name: string;
+    params: string[];
+    guess: (Src | null)[];
+    starts: (Src | null)[][];
+    model: Src | null;
+    xVar: string;
+    x?: { dims: Dims; values: number[] };
+    y?: { dims: Dims; values: number[] };
+    sigma?: { dims: Dims; values: number[] };
+    stats: string[];
+  }
+  const fitParsed = new Map<string, FitParsed>();
+  const columnOf = (path: string, table: string, col: string | undefined): { dims: Dims; values: number[] } | undefined => {
+    if (col === undefined) return undefined;
+    const t = input.data?.[table];
+    if (!t) return undefined;
+    const c = t.columns?.[col];
+    if (!c) {
+      errors.push(new ModelError(path, `数据 ${table} 里没有 "${col}" 列（有：${Object.keys(t.columns ?? {}).join('、')}）`));
+      return undefined;
+    }
+    const u = unitOf(path, c.unit);
+    if (!u) return undefined;
+    return { dims: u.dims, values: c.values.map((v) => toSI(v, u)) };
+  };
+  for (const [name, spec] of Object.entries(input.fits ?? {})) {
+    const path = `fits.${name}`;
+    if (!checkName(path, name)) continue;
+    if (!spec || typeof spec !== 'object' || typeof spec.params !== 'object') {
+      errors.push(new ModelError(path, '拟合要写 data、x、y、model 和 params（参数的初值）'));
+      continue;
+    }
+    const node = `fit:${name}`;
+    const ps = Object.keys(spec.params);
+    if (!ps.length) errors.push(new ModelError(`${path}.params`, '至少要拟合一个参数'));
+    for (const p of ps) claim(`${path}.params.${p}`, p, node);
+    const stats = ['chi2', 'dof', 'redchi2'].map((s) => `${name}_${s}`);
+    stats.forEach((s) => claim(path, s, node));
+    if (!input.data?.[spec.data]) errors.push(new ModelError(`${path}.data`, `没有名为 ${spec.data} 的数据`));
+    const starts = (spec.starts ?? []).map((st, k) =>
+      ps.map((p) => (st && p in st ? parseAt(`${path}.starts[${k}].${p}`, st[p]) : (errors.push(new ModelError(`${path}.starts[${k}]`, `缺少 ${p} 的初值`)), null))),
+    );
+    fitParsed.set(name, {
+      name,
+      params: ps,
+      guess: ps.map((p) => parseAt(`${path}.params.${p}`, spec.params[p])),
+      starts,
+      model: parseAt(`${path}.model`, spec.model),
+      xVar: spec.x,
+      x: columnOf(`${path}.x`, spec.data, spec.x),
+      y: columnOf(`${path}.y`, spec.data, spec.y),
+      sigma: columnOf(`${path}.sigma`, spec.data, spec.sigma),
+      stats,
+    });
+  }
+
+  const known = () => [...quantities.keys(), ...parsed.keys(), ...provider.keys()];
   const unknownName = (path: string, src: string, name: string, span: { start: number; end: number }) => {
     const near = suggest(name, known());
     const dotted = name.includes('.') ? '（对象锚点在图示里才能使用）' : '';
     errors.push(withPlace(path, src, new ExprError(`没有 ${name} 这个量${dotted}${near ? `，是不是 ${near}？` : ''}`, span)));
   };
 
-  // dependency order and cycles
-  const reads = new Map<string, string[]>();
-  for (const [name, { node }] of parsed) reads.set(name, [...new Set(namesIn(node).map((r) => r.name))].filter((n) => !(n in CONSTANTS)));
-  const order: string[] = [];
+  // ---- dependency order and cycles ---------------------------------------------------
+  // graph nodes: derived names, 'ode:x', 'fit:x'; an edge for every name read
+  const nodeOf = (name: string) => (parsed.has(name) ? name : provider.get(name));
+  const nodeReads = new Map<string, string[]>();
+  for (const [name, { node }] of parsed) nodeReads.set(name, [...new Set(namesIn(node).map((r) => r.name))].filter((n) => !(n in CONSTANTS)));
+  for (const o of odeParsed.values()) {
+    const own = new Set([...o.states, ...o.events.map((e) => e.name), 't']);
+    const all = [...o.init, ...o.rates, o.from, o.to, ...o.events.map((e) => e.when)].flatMap(namesOf);
+    nodeReads.set(`ode:${o.name}`, [...new Set(all)].filter((n) => !own.has(n)));
+  }
+  for (const f of fitParsed.values()) {
+    const own = new Set([...f.params, f.xVar]);
+    const all = [f.model, ...f.guess, ...f.starts.flat()].flatMap(namesOf);
+    nodeReads.set(`fit:${f.name}`, [...new Set(all)].filter((n) => !own.has(n)));
+  }
+  const nodeOrder: string[] = [];
   const state = new Map<string, 'visiting' | 'done'>();
   const broken = new Set<string>();
-  const visit = (name: string, stack: string[]) => {
-    if (state.get(name) === 'done') return;
-    if (state.get(name) === 'visiting') {
-      const cycle = [...stack.slice(stack.indexOf(name)), name];
-      errors.push(new ModelError(`derived.${name}`, `循环依赖：${cycle.join(' → ')}`));
+  const nodeLabel = (n: string) => (n.startsWith('ode:') ? `odes.${n.slice(4)}` : n.startsWith('fit:') ? `fits.${n.slice(4)}` : `derived.${n}`);
+  const visit = (node: string, stack: string[]) => {
+    if (state.get(node) === 'done') return;
+    if (state.get(node) === 'visiting') {
+      const cycle = [...stack.slice(stack.indexOf(node)), node];
+      errors.push(new ModelError(nodeLabel(node), `循环依赖：${cycle.map((c) => c.replace(/^(ode|fit):/, '')).join(' → ')}`));
       cycle.forEach((c) => broken.add(c));
       return;
     }
-    state.set(name, 'visiting');
-    for (const r of reads.get(name) ?? []) if (parsed.has(r)) visit(r, [...stack, name]);
-    state.set(name, 'done');
-    order.push(name);
+    state.set(node, 'visiting');
+    for (const r of nodeReads.get(node) ?? []) {
+      const dep = nodeOf(r);
+      if (dep && dep !== node) visit(dep, [...stack, node]);
+    }
+    state.set(node, 'done');
+    nodeOrder.push(node);
   };
-  for (const name of parsed.keys()) visit(name, []);
+  for (const node of nodeReads.keys()) visit(node, []);
 
-  // types, in order
-  const compiled = new Map<string, Compiled>();
-  for (const name of order) {
-    if (broken.has(name)) continue;
-    const { node, src, declared, label } = parsed.get(name)!;
-    const path = `derived.${name}`;
+  // ---- types, in order ---------------------------------------------------------------
+  /** quantity name → how to compute it from the values computed before it */
+  const compiled = new Map<string, (values: Record<string, number>) => number>();
+  const order: string[] = [];
+  const reads = new Map<string, string[]>();
+  for (const [name, r] of nodeReads) if (parsed.has(name)) reads.set(name, r);
+
+  /** Type-checks an expression against the quantities known so far plus `locals`. */
+  const typeOf = (s: Src | null, locals: Record<string, Dims> = {}): { type: Type; fn: Compiled } | null => {
+    if (!s) return null;
     let missing = false;
-    const result = analyze(node, (n, span) => {
+    const result = analyze(s.node, (n, span) => {
+      if (n in locals) return { kind: 'num', dims: locals[n] };
       const q = quantities.get(n);
       if (q) return { kind: 'num', dims: q.dims };
-      if (!parsed.has(n)) unknownName(path, src, n, span);
-      missing = true; // unknown, or a derived quantity that failed: reported where it is
+      if (!nodeOf(n)) unknownName(s.path, s.src, n, span);
+      missing = true; // unknown, or provided by something that failed: reported where it is
       return undefined;
     });
-    result.errors.forEach((e) => errors.push(withPlace(path, src, e)));
-    if (!result.type || missing) continue;
-    if (result.type.kind !== 'num') {
+    result.errors.forEach((e) => errors.push(withPlace(s.path, s.src, e)));
+    if (!result.type || missing) return null;
+    const types = result.types;
+    return { type: result.type, fn: compile(s.node, (sub) => (types.get(sub) as { dims?: Dims } | undefined)?.dims) };
+  };
+  const numOf = (s: Src | null, locals?: Record<string, Dims>, role = '这里') => {
+    const r = typeOf(s, locals);
+    if (r && r.type.kind !== 'num') {
+      errors.push(new ModelError(s!.path, `${role}必须是一个数，这里是真假判断`, s!.src));
+      return null;
+    }
+    return r as { type: { kind: 'num'; dims: Dims }; fn: Compiled } | null;
+  };
+  const runAt = (path: string, src: string, fn: Compiled, values: Record<string, number>): number => {
+    try {
+      return fn((n) => values[n]) as number;
+    } catch (err) {
+      if (err instanceof ExprError) throw withPlace(path, src, err);
+      throw err;
+    }
+  };
+  const timeDependent = (names: string[]) => names.filter((n) => n !== 't' && quantities.get(n)?.usesTime);
+
+  for (const node of nodeOrder) {
+    if (broken.has(node)) continue;
+    if (node.startsWith('ode:')) {
+      compileOde(odeParsed.get(node.slice(4))!);
+      continue;
+    }
+    if (node.startsWith('fit:')) {
+      compileFit(fitParsed.get(node.slice(4))!);
+      continue;
+    }
+    const name = node;
+    const { node: tree, src, declared, label } = parsed.get(name)!;
+    const path = `derived.${name}`;
+    const r = typeOf({ node: tree, src, path });
+    if (!r) continue;
+    if (r.type.kind !== 'num') {
       errors.push(new ModelError(path, '派生量必须是一个数，这里是真假判断', src));
       continue;
     }
-    if (declared && !dimsEqual(declared.dims, result.type.dims)) {
-      errors.push(
-        new ModelError(path, `声明的单位 ${declared.text} 是 ${describeDims(declared.dims)}，但表达式算出来是 ${describeDims(result.type.dims)}`, src),
-      );
+    if (declared && !dimsEqual(declared.dims, r.type.dims)) {
+      errors.push(new ModelError(path, `声明的单位 ${declared.text} 是 ${describeDims(declared.dims)}，但表达式算出来是 ${describeDims(r.type.dims)}`, src));
       continue;
     }
-    const r = reads.get(name)!;
+    const rd = reads.get(name)!;
     quantities.set(name, {
       name,
       kind: 'derived',
-      dims: result.type.dims,
-      unit: declared ?? SI_UNIT(result.type.dims),
-      show: declared ?? SI_UNIT(result.type.dims),
+      dims: r.type.dims,
+      unit: declared ?? SI_UNIT(r.type.dims),
+      show: declared ?? SI_UNIT(r.type.dims),
       label,
-      reads: r,
-      usesTime: r.some((x) => quantities.get(x)?.usesTime),
+      reads: rd,
+      usesTime: rd.some((x) => quantities.get(x)?.usesTime),
       expr: src,
     });
-    const types = result.types;
-    compiled.set(name, compile(node, (sub) => (types.get(sub) as { dims?: Dims } | undefined)?.dims));
+    const fn = r.fn;
+    compiled.set(name, (values) => runAt(path, src, fn, values) as number);
+    order.push(name);
+  }
+
+  function compileOde(o: OdeParsed): void {
+    const path = `odes.${o.name}`;
+    const before = errors.length;
+    const inits = o.init.map((s) => numOf(s, {}, '初值'));
+    if (inits.some((x) => !x)) return;
+    const dims: Record<string, Dims> = {};
+    o.states.forEach((s, i) => (dims[s] = inits[i]!.type.dims));
+    const locals = { ...dims, t: TIME_DIMS };
+    const rates = o.rates.map((s) => numOf(s, locals, '变化率'));
+    o.rates.forEach((s, i) => {
+      const r = rates[i];
+      if (!s || !r) return;
+      const want = mulDims(dims[o.states[i]], [0, 0, -1, 0, 0, 0, 0]);
+      if (!dimsEqual(r.type.dims, want)) {
+        errors.push(new ModelError(s.path, `${o.states[i]} 的变化率应当是 ${describeDims(want)}（状态量除以时间），这里是 ${describeDims(r.type.dims)}`, s.src));
+      }
+    });
+    const span = [o.from, o.to].map((s) => numOf(s, {}, '时间'));
+    [o.from, o.to].forEach((s, i) => {
+      if (s && span[i] && !dimsEqual(span[i]!.type.dims, TIME_DIMS)) {
+        errors.push(new ModelError(s.path, `要是时间，这里是 ${describeDims(span[i]!.type.dims)}`, s.src));
+      }
+    });
+    const whens = o.events.map((e) => numOf(e.when, locals, '事件条件'));
+    if (errors.length > before || rates.some((r) => !r) || !span[1] || whens.some((w) => !w)) return;
+    // inputs: what the system reads besides its own states and t
+    const inputs = nodeReads.get(`ode:${o.name}`)!;
+    const moving = timeDependent(inputs);
+    if (moving.length) {
+      errors.push(
+        new ModelError(path, `微分方程不能读随时间变化的量 ${moving.join('、')}（它们在求解器的中间时刻没有值）；把含 t 的式子直接写进 rates，或把它也作为状态量`),
+      );
+      return;
+    }
+    for (const s of [...o.init, o.from, o.to]) {
+      if (s && namesOf(s).some((n) => n === 't' || o.states.includes(n))) {
+        errors.push(new ModelError(s.path, '初值和求解区间不能读时间 t 或状态量', s.src));
+        return;
+      }
+    }
+    const n = o.states.length;
+    // one solution per input values and accuracy, kept until the inputs change
+    const cache: Record<'normal' | 'fine', { key: number[]; sol: SimSolution } | null> = { normal: null, fine: null };
+    const solve = (values: Record<string, number>): SimSolution => {
+      const fine = values[FINE] === 1;
+      const which = fine ? 'fine' : 'normal';
+      const key = inputs.map((x) => values[x]);
+      const hit = cache[which];
+      if (hit && hit.key.length === key.length && hit.key.every((v, i) => Object.is(v, key[i]))) return hit.sol;
+      const vals: Record<string, number> = { ...values };
+      delete vals[FINE];
+      const t0 = span[0] ? runAt(o.from!.path, o.from!.src, span[0].fn, vals) : 0;
+      const t1 = runAt(o.to!.path, o.to!.src, span[1]!.fn, vals);
+      if (!(t1 > t0)) throw new ModelError(`${path}.to`, `求解的终点（${fmtSI(t1)} s）必须晚于起点（${fmtSI(t0)} s）`);
+      const y0 = inits.map((x, i) => runAt(o.init[i]!.path, o.init[i]!.src, x!.fn, vals));
+      const load = (t: number, y: ArrayLike<number>) => {
+        vals.t = t;
+        for (let i = 0; i < n; i++) vals[o.states[i]] = y[i];
+      };
+      const f = (t: number, y: Float64Array, dy: Float64Array) => {
+        load(t, y);
+        for (let i = 0; i < n; i++) dy[i] = runAt(o.rates[i]!.path, o.rates[i]!.src, rates[i]!.fn, vals);
+      };
+      // absolute tolerance from each state's scale: its initial size, or how much its
+      // rate would change it over the span; checked against the solution afterwards
+      const rtol = fine ? o.rtol / 10 : o.rtol;
+      const dy0 = new Float64Array(n);
+      f(t0, Float64Array.from(y0), dy0);
+      let scale = y0.map((v, i) => Math.max(Math.abs(v), Math.abs(dy0[i]) * (t1 - t0)) || 1);
+      const events = o.events.map((e, k) => ({
+        g: (t: number, y: Float64Array) => {
+          load(t, y);
+          return runAt(e.when!.path, e.when!.src, whens[k]!.fn, vals);
+        },
+        direction: e.direction,
+        terminal: e.stop,
+      }));
+      let sol: OdeSolution | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          sol = solveOde(f, t0, t1, y0, { rtol, atol: scale.map((s) => rtol * s), events });
+        } catch (err) {
+          if (err instanceof OdeError) throw new ModelError(path, `求解失败：${err.message}`);
+          throw err;
+        }
+        // the scale was far too large for a state that stayed small: tighten and redo
+        const peak = new Array(n).fill(0);
+        const probe = new Float64Array(n);
+        for (let k = 0; k <= 200; k++) {
+          const yk = sol.at(sol.t0 + ((sol.tEnd - sol.t0) * k) / 200, probe);
+          for (let i = 0; i < n; i++) peak[i] = Math.max(peak[i], Math.abs(yk[i]));
+        }
+        const smaller = scale.map((s, i) => (peak[i] > 0 && peak[i] < 1e-3 * s ? peak[i] : s));
+        if (smaller.every((s, i) => s === scale[i])) break;
+        scale = smaller;
+      }
+      const result: SimSolution = { sol: sol!, stopped: o.events.some((e) => e.stop) && sol!.tEnd < t1, t1 };
+      cache[which] = { key, sol: result };
+      return result;
+    };
+    const buf = new Float64Array(n);
+    o.states.forEach((s, i) => {
+      quantities.set(s, {
+        name: s,
+        kind: 'state',
+        dims: dims[s],
+        unit: SI_UNIT(dims[s]),
+        show: SI_UNIT(dims[s]),
+        reads: [...inputs, 't'],
+        usesTime: true,
+        expr: o.rates[i]!.src,
+      });
+      compiled.set(s, (values) => {
+        const { sol, stopped } = solve(values);
+        const t = values.t;
+        // after a stopping event the states keep their final values
+        if (stopped && t > sol.tEnd) return sol.at(sol.tEnd, buf)[i];
+        if (!(t >= sol.t0 && t <= sol.tEnd)) {
+          throw new ModelError(path, `t = ${fmtSI(t)} s 不在求解区间 [${fmtSI(sol.t0)}, ${fmtSI(sol.tEnd)}] s 内，${s} 没有值；把 to 设得更晚`);
+        }
+        return sol.at(t, buf)[i];
+      });
+      order.push(s);
+    });
+    o.events.forEach((e, k) => {
+      quantities.set(e.name, {
+        name: e.name,
+        kind: 'event',
+        dims: TIME_DIMS,
+        unit: { ...SI_UNIT(TIME_DIMS), text: 's' },
+        show: { ...SI_UNIT(TIME_DIMS), text: 's' },
+        label: `${o.name} 的事件`,
+        reads: inputs,
+        usesTime: false,
+        expr: e.when!.src,
+      });
+      compiled.set(e.name, (values) => {
+        const { sol } = solve(values);
+        const times = sol.events[k];
+        if (times.length < e.occurrence) {
+          const happened = times.length ? `只发生了 ${times.length} 次` : '没有发生';
+          throw new ModelError(`${path}.events.${e.name}`, `在 [${fmtSI(sol.t0)}, ${fmtSI(sol.tEnd)}] s 内 ${e.when!.src} 过零${e.occurrence > 1 ? `第 ${e.occurrence} 次` : ''}${happened}`);
+        }
+        return times[e.occurrence - 1];
+      });
+      order.push(e.name);
+    });
+  }
+
+  function compileFit(f: FitParsed): void {
+    const path = `fits.${f.name}`;
+    const before = errors.length;
+    const guesses = f.guess.map((s) => numOf(s, {}, '初值'));
+    if (guesses.some((g) => !g)) return;
+    const pdims: Record<string, Dims> = {};
+    f.params.forEach((p, i) => (pdims[p] = guesses[i]!.type.dims));
+    const starts = f.starts.map((st) => st.map((s) => numOf(s, {}, '初值')));
+    starts.forEach((st) =>
+      st.forEach((g, i) => {
+        if (g && !dimsEqual(g.type.dims, pdims[f.params[i]])) {
+          errors.push(new ModelError(f.starts[0][i]!.path, `${f.params[i]} 的初值应当是 ${describeDims(pdims[f.params[i]])}`));
+        }
+      }),
+    );
+    if (!f.x || !f.y) return;
+    const model = numOf(f.model, { ...pdims, [f.xVar]: f.x.dims }, '拟合模型');
+    if (!model) return;
+    if (!dimsEqual(model.type.dims, f.y.dims)) {
+      errors.push(new ModelError(`${path}.model`, `模型算出来是 ${describeDims(model.type.dims)}，但 y 列是 ${describeDims(f.y.dims)}`, f.model!.src));
+    }
+    if (f.sigma && !dimsEqual(f.sigma.dims, f.y.dims)) {
+      errors.push(new ModelError(`${path}.sigma`, `σ 列是 ${describeDims(f.sigma.dims)}，要和 y 列一样是 ${describeDims(f.y.dims)}`));
+    }
+    if (errors.length > before) return;
+    const inputs = nodeReads.get(`fit:${f.name}`)!;
+    const moving = timeDependent(inputs);
+    if (moving.length) {
+      errors.push(new ModelError(path, `拟合模型不能读随时间变化的量 ${moving.join('、')}`));
+      return;
+    }
+    const x = f.x.values;
+    const y = f.y.values;
+    const sigma = f.sigma?.values;
+    let cache: { key: number[]; result: FitResult } | null = null;
+    const solve = (values: Record<string, number>): FitResult => {
+      const key = inputs.map((n) => values[n]);
+      if (cache && cache.key.every((v, i) => Object.is(v, key[i]))) return cache.result;
+      const vals: Record<string, number> = { ...values };
+      const evalStarts = [guesses, ...starts].map((st, k) =>
+        st.map((g, i) => {
+          const s = k === 0 ? f.guess[i]! : f.starts[k - 1][i]!;
+          return runAt(s.path, s.src, g!.fn, vals);
+        }),
+      );
+      const m = model.fn;
+      const xs = f.xVar;
+      const ps = f.params;
+      let result: FitResult;
+      try {
+        result = levmar(
+          {
+            model: (xi, p) => {
+              vals[xs] = xi;
+              for (let j = 0; j < ps.length; j++) vals[ps[j]] = p[j];
+              return m((n) => vals[n]) as number;
+            },
+            x,
+            y,
+            sigma,
+            names: ps,
+          },
+          { starts: evalStarts },
+        );
+      } catch (err) {
+        if (err instanceof FitError || err instanceof ExprError) throw new ModelError(path, err.message);
+        throw err;
+      }
+      cache = { key, result };
+      return result;
+    };
+    fits.set(f.name, {
+      name: f.name,
+      params: f.params,
+      xVar: f.xVar,
+      xDims: f.x.dims,
+      yDims: f.y.dims,
+      x,
+      y,
+      absoluteSigma: !!sigma,
+      result: solve,
+      curve(values, xi) {
+        const r = solve(values);
+        const vals: Record<string, number> = { ...values, [f.xVar]: xi };
+        f.params.forEach((p, j) => (vals[p] = r.p[j]));
+        return runAt(`${path}.model`, f.model!.src, model.fn, vals);
+      },
+    });
+    f.params.forEach((p, j) => {
+      quantities.set(p, {
+        name: p,
+        kind: 'fit',
+        dims: pdims[p],
+        unit: SI_UNIT(pdims[p]),
+        show: SI_UNIT(pdims[p]),
+        label: `${f.name} 的拟合参数`,
+        reads: inputs,
+        usesTime: false,
+        expr: f.model!.src,
+      });
+      compiled.set(p, (values) => solve(values).p[j]);
+      order.push(p);
+    });
+    const statOf: Record<string, (r: FitResult) => number> = { chi2: (r) => r.chi2, dof: (r) => r.dof, redchi2: (r) => r.redchi2 };
+    // without σ, "χ²" is the residual sum of squares, in the unit of y squared
+    const chiDims = sigma ? DIMENSIONLESS : mulDims(f.y.dims, f.y.dims);
+    f.stats.forEach((s) => {
+      const which = s.slice(f.name.length + 1);
+      const d = which === 'dof' ? DIMENSIONLESS : chiDims;
+      quantities.set(s, {
+        name: s,
+        kind: 'fit',
+        dims: d,
+        unit: SI_UNIT(d),
+        show: SI_UNIT(d),
+        label: { chi2: sigma ? 'χ²' : '残差平方和', dof: '自由度', redchi2: sigma ? '约化 χ²' : '残差平方和 / 自由度' }[which],
+        reads: inputs,
+        usesTime: false,
+      });
+      compiled.set(s, (values) => statOf[which](solve(values)));
+      order.push(s);
+    });
   }
 
   const ok = errors.length === 0;
-  const derivedOrder = order.filter((n) => compiled.has(n));
+  const derivedOrder = order;
+  const timeOrder = order.filter((n) => quantities.get(n)?.usesTime);
 
   const runDerived = (name: string, values: Record<string, number>) => {
-    try {
-      values[name] = compiled.get(name)!((n) => values[n]) as number;
-    } catch (err) {
-      if (err instanceof ExprError) throw withPlace(`derived.${name}`, parsed.get(name)!.src, err);
-      throw err;
-    }
+    values[name] = compiled.get(name)!(values);
   };
 
   const baseValues = (t: number, overrides: Record<string, number> = {}): Record<string, number> => {
@@ -363,10 +911,26 @@ export function compileModel(input: ModelInput): CompiledModel {
     errors,
     quantities,
     order: derivedOrder,
-    evaluate(t, overrides) {
+    evaluate(t, overrides, options) {
       const values = baseValues(t, overrides);
+      if (options?.fine) values[FINE] = 1;
       for (const name of derivedOrder) runDerived(name, values);
       return values;
+    },
+    atTime(values, t) {
+      const out = { ...values, t };
+      for (const name of timeOrder) runDerived(name, out);
+      return out;
+    },
+    fits,
+    uncertainty(name, values) {
+      const q = quantities.get(name);
+      if (q?.kind !== 'fit') return undefined;
+      for (const f of fits.values()) {
+        const j = f.params.indexOf(name);
+        if (j >= 0) return f.result(values).stderr[j];
+      }
+      return undefined;
     },
     downstream,
     upstreamParams,

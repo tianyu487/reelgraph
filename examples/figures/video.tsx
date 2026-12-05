@@ -1,10 +1,13 @@
 /**
  * Parametric diagrams: the figures for papers are in spring.ts, damped.ts,
- * incline.ts and track.ts. This video shows them; `npm run figures` exports them as SVG and PDF.
+ * incline.ts, track.ts, pendulum.ts (a differential equation) and fitting.ts (a
+ * least-squares fit). This video shows them; `npm run figures` exports them as SVG, PDF and PNG.
  */
 import { defineVideo, layer, scene } from 'reelgraph';
 import { damped } from './damped';
+import { fitting } from './fitting';
 import { incline } from './incline';
+import { pendulum } from './pendulum';
 import { oscillator } from './spring';
 import { track } from './track';
 
@@ -17,7 +20,7 @@ export default defineVideo({
   width: 1280,
   height: 720,
   fps: FPS,
-  assets: { oscillator, damped, incline, track },
+  assets: { oscillator, damped, incline, track, pendulum, fitting },
   scenes: {
     // half speed; the amplitude grows from 0 to 3 cm over the first 2 seconds (60 frames)
     spring: scene({
@@ -35,6 +38,9 @@ export default defineVideo({
     damping: scene({ label: '阻尼振动', duration: sec(3), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('damped', full) } }),
     slope: scene({ label: '斜面受力', duration: sec(3), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('incline', full) } }),
     apparatus: scene({ label: '斜轨与光电门', duration: sec(3), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('track', full) } }),
+    // the pendulum swings in real time, from its own t = 0
+    swing: scene({ label: '大角度单摆', duration: sec(4), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('pendulum', full) } }),
+    fit: scene({ label: '阻尼振动拟合', duration: sec(3), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('fitting', full) } }),
   },
-  sequence: ['spring', 'damping', 'slope', 'apparatus'],
+  sequence: ['spring', 'damping', 'slope', 'apparatus', 'swing', 'fit'],
 });

@@ -23,6 +23,7 @@ import {
   type Dims,
   type Frame,
   type ModelExpression,
+  type FitInfo,
 } from '../expr';
 import { typeset } from './math';
 import { sampleCurve } from './sample';
@@ -36,6 +37,35 @@ const NONE: Dims = [0, 0, 0, 0, 0, 0, 0];
 const TIME: Dims = [0, 0, 1, 0, 0, 0, 0];
 /** Curves are drawn within this distance of the true curve, in page mm. */
 export const CURVE_TOLERANCE = 0.01;
+/** Largest difference on the page (mm) between drawings from an ODE solution and one at a tenth of its tolerance. */
+export const ODE_PAGE_TOLERANCE = 0.01;
+
+/** How a check is named in messages: checks[2], or the automatic accuracy check. */
+export const checkName = (index: number) => (index < 0 ? '自动的微分方程精度自检' : `checks[${index}]`);
+
+/** Largest distance from a point of polyline a to polyline b (one direction of the Hausdorff distance). */
+function polylineDistance(a: [number, number][], b: [number, number][]): number {
+  if (!a.length || !b.length) return a.length || b.length ? Infinity : 0;
+  // long polylines: every segment of b against a subsample of a (smooth at this scale)
+  const step = Math.max(1, Math.floor(a.length / 400));
+  const idx: number[] = [];
+  for (let i = 0; i < a.length; i += step) idx.push(i);
+  if (idx[idx.length - 1] !== a.length - 1) idx.push(a.length - 1);
+  let worst = 0;
+  for (const i of idx) {
+    const [px, py] = a[i];
+    let best = b.length === 1 ? Math.hypot(px - b[0][0], py - b[0][1]) : Infinity;
+    for (let j = 0; j + 1 < b.length && best > 0; j++) {
+      const [x0, y0] = b[j];
+      const dx = b[j + 1][0] - x0, dy = b[j + 1][1] - y0;
+      const L = dx * dx + dy * dy;
+      const u = L > 0 ? Math.max(0, Math.min(1, ((px - x0) * dx + (py - y0) * dy) / L)) : 0;
+      best = Math.min(best, Math.hypot(px - x0 - u * dx, py - y0 - u * dy));
+    }
+    worst = Math.max(worst, best);
+  }
+  return worst;
+}
 
 /** Okabe–Ito colours, distinguishable with colour vision deficiency. */
 export const PALETTE: Record<string, string> = {
@@ -80,8 +110,11 @@ export interface Box {
 }
 
 export interface CheckResult {
+  /** Index in the diagram's `checks`; negative for checks added automatically (see `odeAccuracy`). */
   index: number;
-  kind: Check['kind'];
+  kind: Check['kind'] | 'odeAccuracy';
+  /** Objects the result is about, when the check does not name them itself. */
+  objects?: string[];
   ok: boolean;
   message: string;
   /**
@@ -171,6 +204,8 @@ export interface CompiledDiagram {
   bindPaths(paths: Record<string, [number, number][][]>): void;
   /** Internal: objects the checks look at (filled on first use). */
   checkObjects?: Set<string>;
+  /** Internal: the last drawing of each object that does not change with time, with the parameter values it was drawn for. */
+  drawCache?: Map<string, { key: number[]; items: Item[]; textSizes: number[]; anchors: [string, [number, number]][]; paths?: [number, number][][]; box: Box | null }>;
   /** Times of a strobe figure (seconds), from the values at the static time. */
   snapshotTimes?: (v: Values) => number[];
 }
@@ -192,8 +227,20 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
   if (!(size.width > 0 && size.height > 0)) err('size', '画幅的宽和高必须是正数');
   if (size.unit !== 'mm') err('size.unit', '画幅单位目前只支持 mm');
 
-  const model = compileModel({ params: asset.params, derived: asset.derived });
+  const model = compileModel({ params: asset.params, derived: asset.derived, odes: asset.odes, fits: asset.fits, data: asset.data });
   model.errors.forEach((e) => errors.push(e.message));
+  /** Whether a quantity comes from a differential equation (directly or through others). */
+  const memo = new Map<string, boolean>();
+  const fromOde = (name: string): boolean => {
+    if (memo.has(name)) return memo.get(name)!;
+    memo.set(name, false);
+    const q = model.quantities.get(name);
+    const r = !!q && (q.kind === 'state' || q.kind === 'event' || q.reads.some(fromOde));
+    memo.set(name, r);
+    return r;
+  };
+  /** Objects drawn from an ODE solution without reading it at the current time (curves over t). */
+  const odeDrawn = new Set<string>();
 
   const frames = new Map<string, Frame>();
   frames.set('page', makeFrame({ origin: [0, 0], scale: '1 mm = 1 mm' }));
@@ -337,7 +384,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
     // placeholders (outside formulas) are checked against the model now, filled in when drawing
     for (const m of parts.filter((_, i) => i % 2 === 0).join(' ').matchAll(/\{([^{}]*)\}/g)) {
       const name = /^\s*([\p{L}_][\p{L}\p{N}_]*)/u.exec(m[1])?.[1];
-      if (name && !model.quantities.has(name)) err(path, `占位符 {${m[1]}} 里的 ${name} 不存在`);
+      if (name && !model.quantities.has(name) && !model.fits.has(name)) err(path, `占位符 {${m[1]}} 里的 ${name} 不存在`);
       else if (name) collect?.add(name);
     }
     return template;
@@ -828,16 +875,69 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
         break;
       }
       case 'plot': {
+        if (o.fit !== undefined) {
+          const fit = model.fits.get(o.fit);
+          if (!fit) {
+            err(`${path}.fit`, asset.fits?.[o.fit] ? `拟合 ${o.fit} 有错误，见上` : `没有名为 ${o.fit} 的拟合`);
+            break;
+          }
+          if (o.fn !== undefined) err(path, 'fn 和 fit 只能写一个');
+          if (!dimsEqual(fit.xDims, f.x.dims) || !dimsEqual(fit.yDims, f.y.dims)) {
+            err(`${path}.fit`, `拟合 ${o.fit} 是 ${describeDims(fit.yDims)} 对 ${describeDims(fit.xDims)}，和坐标系的 ${describeDims(f.y.dims)} 对 ${describeDims(f.x.dims)} 不一致`);
+            break;
+          }
+          fit.params.forEach((q) => collect?.add(q));
+          const lo = Math.min(...fit.x);
+          const hi = Math.max(...fit.x);
+          const r0 = o.range ? scalar(`${path}.range[0]`, o.range[0], f.x.dims) : () => lo;
+          const r1 = o.range ? scalar(`${path}.range[1]`, o.range[1], f.x.dims) : () => hi;
+          if (r0 && r1)
+            draw = (v, _an, out) => {
+              const pieces = sampleCurve((u: number) => f.toPage([u, fit.curve(v, u)]), r0(v), r1(v), CURVE_TOLERANCE);
+              out.item({ ...st, d: pieces.map((p) => polyline(p)).join(''), fill: 'none' });
+              pieces.forEach((p) => out.extend(p, st.width! / 2));
+              pieces.forEach((p) => out.path(p));
+              if (pieces.length) {
+                out.anchor('start', pieces[0][0]);
+                const last = pieces[pieces.length - 1];
+                out.anchor('end', last[last.length - 1]);
+              }
+            };
+          break;
+        }
+        if (o.range === undefined) {
+          err(`${path}.range`, "要写自变量的范围，例如 range: ['0 s', '2 s']");
+          break;
+        }
         const varName = o.var ?? 'x';
-        if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(varName) || model.quantities.has(varName)) {
+        // var 't': a curve over time, e.g. the solution of a differential equation, θ(t)
+        const overTime = varName === 't';
+        if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(varName) || (model.quantities.has(varName) && !overTime)) {
           err(`${path}.var`, `自变量名 "${varName}" 不能用（已被占用或不合法）`);
+          break;
+        }
+        if (overTime && !dimsEqual(f.x.dims, TIME)) {
+          err(`${path}.var`, `以时间 t 为自变量时，坐标系的 x 轴要是时间，这里是 ${describeDims(f.x.dims)}`);
           break;
         }
         const r0 = scalar(`${path}.range[0]`, o.range?.[0], f.x.dims);
         const r1 = scalar(`${path}.range[1]`, o.range?.[1], f.x.dims);
-        const fn = typeof o.fn === 'string' ? model.expression(`${path}.fn`, o.fn, { [varName]: f.x.dims }) : null;
+        const fn = typeof o.fn === 'string' ? model.expression(`${path}.fn`, o.fn, overTime ? {} : { [varName]: f.x.dims }) : null;
         if (!fn) err(`${path}.fn`, '函数要写成表达式字符串，例如 \'A * sin(omega * x)\'');
-        else {
+        else if (overTime) {
+          // the whole curve is drawn at every moment: it depends on what the time-dependent values depend on, not on t
+          expressions.push(fn);
+          for (const r of fn.reads) {
+            if (r === 't') continue;
+            if (model.quantities.get(r)?.usesTime) model.upstreamParams(r).forEach((p) => collect?.add(p));
+            else collect?.add(r);
+          }
+          if (fn.reads.some(fromOde)) odeDrawn.add(path.split('.')[1]);
+          fn.errors.forEach((m) => errors.push(m.message));
+          if (!fn.errors.length && fn.type && (fn.type.kind !== 'num' || !dimsEqual(fn.type.dims, f.y.dims))) {
+            err(`${path}.fn`, `函数值需要 ${describeDims(f.y.dims)}（y 轴），这里是 ${fn.type.kind === 'num' ? describeDims(fn.type.dims) : '真假判断'}`);
+          }
+        } else {
           expressions.push(fn);
           fn.reads.filter((r) => r !== varName).forEach((r) => collect?.add(r));
           fn.errors.forEach((m) => errors.push(m.message));
@@ -850,11 +950,13 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
             const a = r0(v);
             const b = r1(v);
             const local = { ...v };
-            const curve = (u: number) => {
-              local[varName] = u;
-              const y = fn.run(local) as number;
-              return f.toPage([u, y]);
-            };
+            const curve = overTime
+              ? (u: number) => f.toPage([u, fn.run(model.atTime(v, u)) as number])
+              : (u: number) => {
+                  local[varName] = u;
+                  const y = fn.run(local) as number;
+                  return f.toPage([u, y]);
+                };
             const pieces = sampleCurve(curve, a, b, CURVE_TOLERANCE);
             out.item({ ...st, d: pieces.map((p) => polyline(p)).join(''), fill: 'none' });
             pieces.forEach((p) => out.extend(p, st.width! / 2));
@@ -876,9 +978,31 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
         if (xs && ys && xs.length !== ys.length) err(path, 'x 列和 y 列的行数不同');
         const markerSize = o.type === 'points' ? (o.size ?? 3.4) * PT : 0;
         if (o.type === 'points' && !(markerSize > 0)) err(`${path}.size`, '标记大小（pt）必须是正数');
+        const yerr = o.type === 'points' && o.yerr !== undefined ? column(`${path}.yerr`, table, o.yerr, f.y.dims) : null;
+        if (yerr?.some((e) => !(e >= 0))) err(`${path}.yerr`, '误差棒的长度（标准差）不能是负数');
+        let residual: FitInfo | undefined;
+        if (o.type === 'points' && o.residual !== undefined) {
+          residual = model.fits.get(o.residual);
+          if (!residual) err(`${path}.residual`, asset.fits?.[o.residual] ? `拟合 ${o.residual} 有错误，见上` : `没有名为 ${o.residual} 的拟合`);
+          else {
+            residual.params.forEach((q) => collect?.add(q));
+            if (!dimsEqual(residual.xDims, f.x.dims)) err(`${path}.residual`, `拟合 ${o.residual} 的自变量是 ${describeDims(residual.xDims)}，坐标系 x 轴是 ${describeDims(f.x.dims)}`);
+          }
+        }
         if (xs && ys)
           draw = (v, _an, out) => {
-            const pts = xs.map((x, i) => f.toPage([x, ys[i]]));
+            const yv = residual ? ys.map((y, i) => y - residual!.curve(v, xs[i])) : ys;
+            const pts = xs.map((x, i) => f.toPage([x, yv[i]]));
+            if (yerr) {
+              // error bars: ±1σ, with caps as wide as the marker
+              const cap = markerSize / 2;
+              const bars = xs.map((x, i) => [f.toPage([x, yv[i] - yerr[i]]), f.toPage([x, yv[i] + yerr[i]])] as const);
+              const d = bars
+                .map(([a, b]) => `M${n(a[0])} ${n(a[1])}L${n(b[0])} ${n(b[1])}M${n(a[0] - cap)} ${n(a[1])}H${n(a[0] + cap)}M${n(b[0] - cap)} ${n(b[1])}H${n(b[0] + cap)}`)
+                .join('');
+              out.item({ ...st, d, fill: 'none' });
+              bars.forEach(([a, b]) => out.extend([a, b], cap));
+            }
             if (o.type === 'dataLine') {
               out.item({ ...st, d: polyline(pts), fill: 'none' });
               out.extend(pts, st.width! / 2);
@@ -1122,6 +1246,96 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
     }
   });
 
+  // ---- automatic: accuracy of differential equations on the page ---------------------------
+  // Every object drawn from an ODE solution is drawn again from a solution at a tenth of the
+  // tolerance; the two must agree within ODE_PAGE_TOLERANCE on the page.
+  const odeObjects = ordered
+    .filter((o) => !o.aux && [o.id, ...(info[o.id]?.uses ?? [])].some((id) => odeDrawn.has(id) || ordered.find((x) => x.id === id)?.reads.some(fromOde)))
+    .map((o) => o.id);
+  if (odeObjects.length && !errors.length) {
+    const index = -1;
+    const fineCache = new Map<string, { key: number[]; anchors: [string, [number, number]][]; paths?: [number, number][][] }>();
+    lookAt(index, odeObjects);
+    checkInfo[checkInfo.length - 1].usesTime = true;
+    const params = [...model.quantities.values()].filter((q) => q.kind === 'param').map((q) => q.name);
+    checks.push((v, scene) => {
+      const result = (ok: boolean, message: string, margin?: number): CheckResult => ({ index, kind: 'odeAccuracy', ok, message, objects: odeObjects, ...(margin !== undefined ? { margin } : {}) });
+      let fineValues: Values;
+      try {
+        fineValues = model.evaluate(v.t, Object.fromEntries(params.map((p) => [p, v[p]])), { fine: true });
+      } catch (e) {
+        return result(false, `微分方程精度自检：容差减为十分之一后无法求解（${e instanceof Error ? e.message : e}）`);
+      }
+      // redraw everything (attachments may pass through) with the finer solution
+      const finePaths: Record<string, [number, number][][]> = {};
+      const anchors: Anchors = {};
+      livePaths = finePaths;
+      try {
+        for (const o of ordered) {
+          const inf = info[o.id];
+          const key = inf && !inf.usesTime ? inf.params.map((p) => fineValues[p]) : null;
+          const hit = key && fineCache.get(o.id);
+          if (key && hit && hit.key.length === key.length && hit.key.every((x, i) => Object.is(x, key[i]))) {
+            for (const [k, pt] of hit.anchors) anchors[k] = pt;
+            if (hit.paths) finePaths[o.id] = hit.paths;
+            continue;
+          }
+          const anchorsSet: [string, [number, number]][] = [];
+          const out: Out = {
+            item: () => {},
+            textSize: () => {},
+            anchor: (name, pt) => {
+              anchors[`${o.id}.${name}`] = pt;
+              anchorsSet.push([`${o.id}.${name}`, pt]);
+            },
+            extend: () => {},
+            box: () => {},
+            path: (pts) => {
+              if (pts.length > 1) (finePaths[o.id] ??= []).push(pts.map((pt) => [pt[0], pt[1]] as [number, number]));
+            },
+          };
+          try {
+            o.draw(fineValues, anchors, out);
+            if (key) fineCache.set(o.id, { key, anchors: anchorsSet, paths: finePaths[o.id] });
+          } catch {
+            // reported by the normal drawing
+          }
+        }
+      } finally {
+        livePaths = scene.paths;
+      }
+      let worst = 0;
+      let where = '';
+      for (const id of odeObjects) {
+        const a = scene.paths[id] ?? [];
+        const b = finePaths[id] ?? [];
+        if (a.length !== b.length) return result(false, `微分方程精度自检：容差减为十分之一后 ${id} 的形状不同（${a.length} 段对 ${b.length} 段）`, -1);
+        for (let k = 0; k < a.length; k++) {
+          const d = Math.max(polylineDistance(a[k], b[k]), polylineDistance(b[k], a[k]));
+          if (d > worst) {
+            worst = d;
+            where = id;
+          }
+        }
+        // anchors (e.g. the bob of a pendulum) as well as outlines
+        for (const key of Object.keys(scene.anchors)) {
+          if (!key.startsWith(`${id}.`) || !anchors[key]) continue;
+          const d = Math.hypot(scene.anchors[key][0] - anchors[key][0], scene.anchors[key][1] - anchors[key][1]);
+          if (d > worst) {
+            worst = d;
+            where = id;
+          }
+        }
+      }
+      const ok = worst <= ODE_PAGE_TOLERANCE;
+      return result(
+        ok,
+        `微分方程精度自检：容差减为十分之一后，图上最大相差 ${worst < 1e-4 ? worst.toExponential(1) : n(worst)} mm${where && !ok ? `（${where}）` : ''}，${ok ? '不超过' : '超过'} ${ODE_PAGE_TOLERANCE} mm`,
+        ODE_PAGE_TOLERANCE - worst,
+      );
+    });
+  }
+
   return {
     asset,
     errors,
@@ -1190,8 +1404,25 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
   }
   c.bindPaths(scene.paths);
   const only = options.forChecks ? (c.checkObjects ??= new Set(c.checkInfo.flatMap((i) => i.objects))) : options.only;
+  const cache = (c.drawCache ??= new Map() as NonNullable<CompiledDiagram['drawCache']>);
   for (const o of c.objects) {
     if (only && !only.has(o.id)) continue;
+    // an object that does not change with time is drawn once per set of parameter values
+    // (scans draw the same still curve hundreds of times otherwise)
+    const inf = c.info[o.id];
+    const key = inf && !inf.usesTime ? inf.params.map((p) => values[p]) : null;
+    const hit = key && cache.get(o.id);
+    if (key && hit && hit.key.length === key.length && hit.key.every((x, i) => Object.is(x, key[i]))) {
+      scene.items.push(...hit.items);
+      scene.textSizes.push(...hit.textSizes);
+      for (const [k, pt] of hit.anchors) scene.anchors[k] = pt;
+      if (hit.paths) scene.paths[o.id] = hit.paths;
+      if (hit.box) scene.boxes[o.id] = hit.box;
+      continue;
+    }
+    const firstItem = scene.items.length;
+    const firstSize = scene.textSizes.length;
+    const anchorsSet: [string, [number, number]][] = [];
     const boxPts: [number, number][] = [];
     let box: Box | null = null;
     const out: Out = {
@@ -1201,6 +1432,7 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
       },
       anchor: (name, p) => {
         scene.anchors[`${o.id}.${name}`] = p;
+        anchorsSet.push([`${o.id}.${name}`, p]);
       },
       extend: (pts, pad = 0) => {
         for (const [x, y] of pts) boxPts.push([x - pad, y - pad], [x + pad, y + pad]);
@@ -1228,6 +1460,15 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
       };
       scene.boxes[o.id] = box;
     }
+    if (key)
+      cache.set(o.id, {
+        key,
+        items: scene.items.slice(firstItem),
+        textSizes: scene.textSizes.slice(firstSize),
+        anchors: anchorsSet,
+        paths: scene.paths[o.id],
+        box,
+      });
   }
   if (options.only && !options.forChecks) return scene;
   for (const check of c.checks) {

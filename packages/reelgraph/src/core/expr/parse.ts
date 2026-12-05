@@ -55,6 +55,9 @@ export function locate(src: string, offset: number): { line: number; col: number
 export const FUNCTIONS = new Set([
   'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'sqrt', 'exp', 'ln', 'log10',
   'abs', 'min', 'max', 'clamp', 'floor', 'round', 'hypot',
+  // special functions (src/core/numeric/special.ts): elliptic integrals with parameter m = k²,
+  // Bessel J0 and J1, Fresnel integrals C and S
+  'ellipk', 'ellipe', 'besselj0', 'besselj1', 'fresnelc', 'fresnels',
 ]);
 
 export const CONSTANTS: Record<string, number> = { pi: Math.PI, e: Math.E };

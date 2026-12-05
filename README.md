@@ -315,7 +315,7 @@ tracks: {
 ## 参数化图示（论文插图）
 
 `reelgraph/diagram` 用数据描述科研示意图：物理量带单位，几何关系由表达式算出，同一份描述既能导出投稿用的
-SVG / PDF / PNG，也能作为素材放进视频、随时间 `t` 动起来。完整示例见 `examples/figures`（弹簧振子、阻尼振动曲线 + CSV 数据点、斜面受力、斜轨与光电门）。
+SVG / PDF / PNG，也能作为素材放进视频、随时间 `t` 动起来。完整示例见 `examples/figures`（弹簧振子、阻尼振动曲线 + CSV 数据点、斜面受力、斜轨与光电门、大角度单摆（微分方程）、阻尼振动拟合）。
 
 ```ts
 import { attached, diagram, frame, ground, param, rect, spring } from 'reelgraph/diagram';
@@ -357,6 +357,35 @@ export const oscillator = diagram({
 - **重复**：`repeat({ of: line({...}), count: 'n', step: ['gap', 0] })`。个数和间距仍是参数，锚点是 `name` 和 `name_k`。
 - **频闪图**：`snapshots: { at: ['0 s', 'T/4', 'T/2'] }`，静态导出时把这几个时刻叠在一张图里，越早越淡，不动的对象只画一次。
 - 文字里 `{T in s:.2f}` 插入数值（四舍五入、负号用 U+2212、数和单位之间用窄空格）；`$…$` 是 TeX 公式（MathJax）。
+
+### 数值仿真：微分方程和参数拟合
+
+```ts
+odes: {
+  swing: ode({
+    init: { theta: 'theta0', omega: '0 rad/s' },
+    rates: { theta: 'omega', omega: '-g / L * sin(theta)' },   // 不用小角近似
+    to: '4.2 s',
+    events: { T: { when: 'omega', direction: 'down' } },       // ω 由正变负的时刻 = 周期
+  }),
+},
+fits: {
+  damp: fit({ data: 'run', x: 't', y: 'x', sigma: 'dx', model: 'A * exp(-gamma * t) * cos(omega * t + phi)',
+              params: { A: '2 cm', gamma: '0.5 s^-1', omega: '4 rad/s', phi: '0 rad' } }),
+},
+```
+
+- **常微分方程**：Dormand–Prince 5(4)，默认 rtol = 1e-10，状态量在任意时刻由连续输出插值；事件时刻用 Brent 求根。
+  每个含微分方程的图都自动加一项检查：容差减为十分之一再算一遍，图上相差不得超过 0.01 mm。
+  步长缩到时间的分辨率以下、变化率不是有限数、t 超出求解区间、事件没有发生，都会报错并指出位置，不画近似的图。
+  `plot({ fn: 'theta', var: 't', range })` 画出解随时间的曲线。
+- **参数拟合**：Levenberg–Marquardt（用 Householder QR 解阻尼方程，不形成 JᵀJ），在 NIST StRD 低、中难度数据集上
+  从两组起点都达到认证值（至少 6 位有效数字）；收敛不到或参数无法确定（数据区分不了它们）时报错，不给出看起来很小的误差。
+  给了 σ 列时不确定度按 σ 计算，没给时按约化 χ² 缩放（与 SciPy `absolute_sigma` 的两种约定相同），`{damp:method}` 在图上写明是哪一种。
+  `{gamma in 1/s:u}` 写成 `0.452(7) 1/s`（不确定度按粒子数据组的规则保留 1–2 位）。
+  `plot({ fit: 'damp' })` 画拟合曲线，`points({ …, residual: 'damp' })` 画残差，`points({ …, yerr: 'dx' })` 画误差棒。
+- **特殊函数**：`ellipk(m)`、`ellipe(m)`（参数 m = k²）、`besselj0`、`besselj1`、`fresnelc`、`fresnels`，
+  与 mpmath 50 位精度的参考值对照：相对误差 ≤ 1e-12（贝塞尔函数在零点附近用绝对误差 ≤ 1e-15）。
 
 导出：
 

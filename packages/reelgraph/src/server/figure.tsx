@@ -6,7 +6,7 @@
  */
 import { resolveDoc, type Patch } from '../core/patch';
 import type { VideoProject } from '../core/types';
-import { buildFigure, buildScene, compileDiagram, markFaceSourcesSet, prepareDiagram, sceneToSvg, setFaceSources, type Scene } from '../core/diagram';
+import { buildFigure, buildScene, compileDiagram, markFaceSourcesSet, prepareDiagram, sceneToSvg, setFaceSources, type Scene, checkName } from '../core/diagram';
 import { nodeFaceSources } from '../core/diagram/fonts-node';
 import { checkPreset, PRESETS } from '../core/diagram/presets';
 import { run as runScan, scanRange } from '../core/diagram/scan';
@@ -97,14 +97,14 @@ export async function renderFigures(options: {
     }
     const warnings: string[] = [];
     if (scene) {
-      for (const c of scene.checks) if (!c.ok) warnings.push(`检查未通过（checks[${c.index}]）：${c.message}`);
+      for (const c of scene.checks) if (!c.ok) warnings.push(`检查未通过（${checkName(c.index)}）：${c.message}`);
       // the figure must be right for every allowed parameter value, not only the current ones
       const t = options.at ?? asset.at ?? 0;
       const range = runScan(scanRange(compiled, { times: [t] }));
       for (const p of range.unbounded) warnings.push(`参数 ${p} 出现在检查里，但没有取值范围（min–max），无法检查整个范围`);
       for (const f of range.failures) {
         if (!scene.checks.find((c) => c.index === f.check.index)?.ok) continue; // already reported above
-        warnings.push(`取值范围内检查未通过（checks[${f.check.index}]）：${f.where} 时，${f.check.message}`);
+        warnings.push(`取值范围内检查未通过（${checkName(f.check.index)}）：${f.where} 时，${f.check.message}`);
       }
       if (asset.preset) {
         if (!PRESETS[asset.preset]) errors.push(`没有名为 ${asset.preset} 的期刊预设`);

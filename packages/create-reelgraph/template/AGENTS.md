@@ -142,6 +142,25 @@ figures with your own SVG or components: the diagram engine checks units and geo
 - `param(value, unit, …)` values and ranges are literals (the editor writes dragged values back);
   anything computed goes in `derived`. `drag: 'A'` on an object says which parameter dragging it changes.
 - `snapshots: { at: ['0 s', 'T/4', 'T/2'] }` makes the static export a strobe figure of those moments.
+- Differential equations: `odes: { swing: ode({ init: { theta: 'theta0', omega: '0 rad/s' }, rates:
+  { theta: 'omega', omega: '-g/L * sin(theta)' }, to: '5 s', events: { T: { when: 'omega', direction: 'down' } } }) }`.
+  The states (`theta`, `omega`) are quantities that depend on `t`; an event is the time an expression
+  crosses zero (`occurrence: n` for the n-th, `stop: true` to end there). Rates may read parameters,
+  constant derived quantities, `t` and the states, not other time-dependent quantities. Units are checked
+  (a rate is its state per second). Plot a solution over time with `plot({ fn: 'theta', var: 't', range })`.
+  Never use a closed-form or small-angle formula in place of the equation unless the figure says it is
+  an approximation. Every ODE figure gets an automatic check: solved again at a tenth of the tolerance,
+  the drawing must not move by more than 0.01 mm.
+- Fits: `fits: { damp: fit({ data: 'run', x: 't', y: 'x', sigma: 'dx', model: 'A * exp(-gamma*t)',
+  params: { A: '2 cm', gamma: '0.5 s^-1' } }) }`. The fitted parameters, `damp_chi2`, `damp_dof` and
+  `damp_redchi2` become quantities. Draw the curve with `plot({ fit: 'damp' })`, residuals with
+  `points({ …, residual: 'damp' })`, error bars with `points({ …, yerr: 'dx' })`. Write results with
+  `{gamma in 1/s:u}` (value and uncertainty, e.g. 0.452(7)) and say how the uncertainty was obtained
+  with `{damp:method}`. Never type fitted numbers into labels. A fit that does not converge or cannot
+  determine its parameters is an error: change the model or the starting values (`starts: [...]`), do
+  not hide it.
+- Special functions in expressions: `ellipk(m)`, `ellipe(m)` (parameter m = k²), `besselj0`, `besselj1`,
+  `fresnelc`, `fresnels`.
 - In a video, a diagram layer shows diagram time `t = from + speed × frame / fps`:
   `layer('osc', { ...box, time: { from: 0, speed: 0.5 } })` (speed 0.5 = half speed; default
   from the diagram's `at`, speed 1). Parameters can be animated with the layer's keyframes, in

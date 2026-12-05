@@ -10,11 +10,20 @@
  *   has no sign. Number and unit are separated by a narrow no-break space (U+202F);
  *   degrees are written "30°".
  * - `.Nf` = N decimals; `.Ng` = N significant digits; default `.3g`. No exponent notation.
+ * - `u` (fitted parameters): value(uncertainty), PDG rounding, e.g. `{gamma in 1/s:u}` → "0.452(7) 1/s".
+ * - `{fit:method}` / `{fit:method_en}` says how a fit's uncertainties were obtained.
  */
 import type { CompiledModel } from './model';
 import { UnitError, describeDims, dimsEqual, fromSI, parseUnit } from './units';
+import { formatUncertain } from '../numeric/fit';
 
 export class FormatError extends Error {}
+
+/** What `{fit:method}` and `{fit:method_en}` write: how the fit's uncertainties were obtained. */
+export const FIT_METHOD_TEXT = {
+  method: { absolute: '不确定度按给定的测量误差计算', scaled: '不确定度由残差的离散程度估计（按约化卡方缩放）' },
+  method_en: { absolute: 'uncertainties from the given measurement errors', scaled: 'uncertainties scaled by the reduced chi-squared' },
+} as const;
 
 /** The digits of |x| as a plain decimal string, from its shortest representation. */
 function plainDigits(x: number): string {
@@ -108,10 +117,30 @@ export function formatValue(si: number, unit: string, format?: string): string {
   return `${sign}${text} ${pretty(unit)}`;
 }
 
+/**
+ * A fitted value with its standard uncertainty in parentheses, rounded by the
+ * Particle Data Group rule (formatUncertain), as a plain decimal like every
+ * number in a label: `0.452(7) 1/s`, `0.000550(7) m`. Choose the display unit
+ * to keep it short.
+ */
+export function formatWithUncertainty(si: number, uncSI: number, unit: string): string {
+  let u;
+  try {
+    u = parseUnit(unit);
+  } catch (err) {
+    throw new FormatError(err instanceof UnitError ? err.message : String(err));
+  }
+  const r = formatUncertain(fromSI(si, u), Math.abs(fromSI(uncSI, u) - fromSI(0, u)), { plain: true });
+  const body = r.short.replace(/^-/, '−');
+  if (!unit || unit === '1') return body;
+  if (unit === 'deg' || unit === '°') return `${body}°`;
+  return `${body} ${pretty(unit)}`;
+}
+
 function parseSpec(format: string | undefined): { kind: 'f' | 'g'; n: number } {
   if (format === undefined || format === '') return { kind: 'g', n: 3 };
   const m = /^\.(\d{1,2})([fg])$/.exec(format);
-  if (!m) throw new FormatError(`格式 "${format}" 无法识别：写 .2f（两位小数）或 .3g（三位有效数字）`);
+  if (!m) throw new FormatError(`格式 "${format}" 无法识别：写 .2f（两位小数）、.3g（三位有效数字），拟合参数可写 u（带不确定度）`);
   const n = Number(m[1]);
   if (m[2] === 'g' && n < 1) throw new FormatError('.g 至少要 1 位有效数字');
   return { kind: m[2] as 'f' | 'g', n };
@@ -128,6 +157,10 @@ export function formatTemplate(template: string, model: CompiledModel, values: R
     const m = /^\s*([\p{L}_][\p{L}\p{N}_]*)\s*(?:in\s+([^:\s]+))?\s*(?::\s*(\S+))?\s*$/u.exec(inner ?? '');
     if (!m) throw new FormatError(`占位符 {${inner}} 写法不对，例如 {T in s:.2f}`);
     const [, name, unit, format] = m;
+    const fit = model.fits.get(name);
+    if (fit && (format === 'method' || format === 'method_en') && unit === undefined) {
+      return FIT_METHOD_TEXT[format][fit.absoluteSigma ? 'absolute' : 'scaled'];
+    }
     const q = model.quantities.get(name);
     if (!q) throw new FormatError(`占位符 {${inner}} 里的 ${name} 不存在`);
     if (unit === undefined) {
@@ -146,6 +179,11 @@ export function formatTemplate(template: string, model: CompiledModel, values: R
       }
     }
     try {
+      if (format === 'u') {
+        const unc = model.uncertainty(name, values);
+        if (unc === undefined) throw new FormatError(`${name} 不是拟合参数，没有不确定度`);
+        return formatWithUncertainty(values[name], unc, unit ?? '');
+      }
       return formatValue(values[name], unit ?? '', format);
     } catch (err) {
       throw new FormatError(`占位符 {${inner}}：${err instanceof Error ? err.message : err}`);

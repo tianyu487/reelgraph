@@ -13,6 +13,11 @@ This is the ReelGraph source (a monorepo), not a video project.
   Diagrams in videos (layer `time`, keyframed parameters) are in `layer.ts`; `tests/diagram-video.test.tsx`
   checks that a video frame draws exactly the static figure, and the visual test compares a frame of the
   encoded MP4 with it. The project check after AI edits (`src/server/check.tsx`) runs every diagram's checks.
+  Numerics are in `src/core/numeric` (Dormand–Prince ODE solver, Brent root finding, special functions,
+  Levenberg–Marquardt): `tests/numeric.test.ts` compares them with 50-digit mpmath values
+  (`tests/numeric/reference.py` regenerates `reference.json`), closed forms and the NIST StRD certified
+  fits (`tests/numeric/nist/`). ODEs and fits enter diagrams through `odes`/`fits` in the model
+  (`src/core/expr/model.ts`), tested in `tests/diagram-sim.test.ts`.
 - Manual edits record the code value they were made against (`$codeAtEdit` in canvas.json, ignored by
   `resolveDoc`); when the code changes such a value the editor asks which to keep (`ConflictBanner.tsx`).
 - `examples/demo`: the sample video. When you change the video itself (`video.tsx`, `components/`),

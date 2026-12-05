@@ -66,23 +66,32 @@ function compare(a, b) {
 
 /**
  * The PDF (rasterised by poppler) against the PNG (Chrome): two different rasterisers,
- * so anti-aliased edge pixels are ignored and the rest counted. Measured on the four
- * example figures at 300 dpi: aligned 0.000–0.050 % of pixels differ (glyph hinting
- * of small text); the PDF shifted by 1 px (0.085 mm) right or down 0.107–0.501 %.
+ * so anti-aliased edge pixels are ignored and the rest counted. How small that count is
+ * depends on how much text and fine line work a figure has, so it is measured against the
+ * figure itself: the same comparison with the PNG moved by 1 px (0.085 mm) left, right, up
+ * and down. The images as placed must match at least twice as well as the best of those
+ * four: text that lands a pixel off fails. Measured at 300 dpi, differing pixels aligned /
+ * best 1 px shift (ratio): oscillator 142 / 3382 (0.04), damped 297 / 1182 (0.25), incline
+ * 4 / 1208 (0.00), track 415 / 1868 (0.22), pendulum 160 / 950 (0.17), fitting 1161 / 4420 (0.26).
+ * (Before phase 5 the limit was a fixed 0.075 % of the area; the text-dense `fitting`
+ * figure, correctly placed, exceeds that while a 1 px shift of it is four times worse.)
  */
-const RENDERER_MAX_RATIO = 0.00075;
+const RENDERER_MAX_SHARE = 0.5;
 
 function compareRenderers(a, b) {
-  const w = Math.min(a.width, b.width), h = Math.min(a.height, b.height);
-  const crop = (p) => {
-    if (p.width === w && p.height === h) return p;
+  const w = Math.min(a.width, b.width) - 2, h = Math.min(a.height, b.height) - 2;
+  const cut = (p, dx, dy) => {
     const o = new PNG({ width: w, height: h });
-    PNG.bitblt(p, o, 0, 0, w, h, 0, 0);
+    PNG.bitblt(p, o, dx, dy, w, h, 0, 0);
     return o;
   };
+  const A = cut(a, 1, 1);
   const diff = new PNG({ width: w, height: h });
-  const bad = pixelmatch(crop(a).data, crop(b).data, diff.data, w, h, { threshold: 0.3 });
-  return { bad, limit: Math.round(w * h * RENDERER_MAX_RATIO), diff };
+  const bad = pixelmatch(A.data, cut(b, 1, 1).data, diff.data, w, h, { threshold: 0.3 });
+  const shifted = Math.min(
+    ...[[0, 1], [2, 1], [1, 0], [1, 2]].map(([dx, dy]) => pixelmatch(A.data, cut(b, dx, dy).data, null, w, h, { threshold: 0.3 })),
+  );
+  return { bad, limit: Math.floor(shifted * RENDERER_MAX_SHARE), diff };
 }
 
 const has = (cmd) => {
@@ -168,7 +177,7 @@ export async function checkFigures({ update = false } = {}) {
         const base = path.join(out, `${f.id}-pdf`);
         execFileSync('pdftoppm', ['-r', String(DPI), '-png', '-singlefile', pdfFile, base]);
         const { bad, limit, diff } = compareRenderers(PNG.sync.read(fs.readFileSync(`${base}.png`)), png);
-        console.log(`    PDF 栅格与 PNG 比较：不同的像素 ${bad}（上限 ${limit}）`);
+        console.log(`    PDF 栅格与 PNG 比较：不同的像素 ${bad}（上限 ${limit}：错开 1 像素时最少 ${limit * 2} 的一半）`);
         if (bad > limit) {
           fs.mkdirSync(resultDir, { recursive: true });
           fs.writeFileSync(path.join(resultDir, `figure-${f.id}-pdf-vs-png.png`), PNG.sync.write(diff));

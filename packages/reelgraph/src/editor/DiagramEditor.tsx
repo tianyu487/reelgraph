@@ -322,7 +322,7 @@ export function DiagramEditor() {
   const scene = shown ? (showStrobe ? buildFigure(shown, preview?.values ?? {}) : buildScene(shown, tClamped, values)) : null;
   const usesTime =
     animated.length > 0 ||
-    (!!shown && [...shown.model.quantities.values()].some((q) => q.kind === 'derived' && q.usesTime)) ||
+    (!!shown && [...shown.model.quantities.values()].some((q) => (q.kind === 'derived' || q.kind === 'state') && q.usesTime)) ||
     !!shown?.checkInfo.some((i) => i.usesTime);
   const driven = shown && span.layer ? layerProblems(shown, span.layer, `图层 ${span.where?.layerId ?? ''} `) : { errors: [], warnings: [] };
 
@@ -927,6 +927,7 @@ function ChecksPanel({
 }) {
   const relevant = (r: CheckResult) => {
     // the objects named in the check itself, not everything they hang on
+    if (r.objects) return r.objects;
     const spec = c.asset.checks?.[r.index];
     if (!spec) return [];
     if (spec.kind === 'attached') return [spec.a, spec.b].map((x) => x.split('.')[0]);

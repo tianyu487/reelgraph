@@ -5,7 +5,7 @@
  * reported in words a model (or a person) can act on.
  */
 import { renderToString } from 'react-dom/server';
-import { buildFigure, compileDiagram, markFaceSourcesSet, prepareDiagram, setFaceSources } from '../core/diagram';
+import { buildFigure, compileDiagram, markFaceSourcesSet, prepareDiagram, setFaceSources, checkName } from '../core/diagram';
 import { fontsReady } from '../core/diagram/fonts-node';
 import { layerProblems, overridesAt, timingOf } from '../core/diagram/layer';
 import { run, scanRange, scanTime } from '../core/diagram/scan';
@@ -45,12 +45,12 @@ async function checkDiagrams(doc: VideoDoc, errors: string[], warnings: string[]
     await prepareDiagram(c);
     const figure = buildFigure(c);
     figure.errors.forEach((m) => errors.push(`图示 ${id} 在静态时刻画不出来：${m}`));
-    for (const r of figure.checks) if (!r.ok) errors.push(`图示 ${id} 的检查未通过（checks[${r.index}]）：${r.message}`);
+    for (const r of figure.checks) if (!r.ok) errors.push(`图示 ${id} 的检查未通过（${checkName(r.index)}）：${r.message}`);
     const range = run(scanRange(c, { times: [asset.at ?? 0] }));
     for (const p of range.unbounded) errors.push(`图示 ${id}：参数 ${p} 出现在检查里，但没有取值范围（min–max）`);
     for (const f of range.failures) {
       if (figure.checks.find((r) => r.index === f.check.index && !r.ok)) continue;
-      errors.push(`图示 ${id}：在取值范围内检查未通过（checks[${f.check.index}]）：${f.where} 时，${f.check.message}。请缩小这些参数的取值范围（min–max），或修改图。`);
+      errors.push(`图示 ${id}：在取值范围内检查未通过（${checkName(f.check.index)}）：${f.where} 时，${f.check.message}。请缩小这些参数的取值范围（min–max），或修改图。`);
     }
     for (const [sceneId, scene] of Object.entries(doc.scenes)) {
       for (const [layerId, layer] of Object.entries(scene.layers)) {
@@ -67,7 +67,7 @@ async function checkDiagrams(doc: VideoDoc, errors: string[], warnings: string[]
         const keyed = (t: number) => overridesAt(layer, timing, t, doc.fps);
         const samples = Math.max(120, frames);
         const time = run(scanTime(c, { from: timing.from, to, samples, overridesAt: keyed, animated }));
-        for (const f of time.failures) errors.push(`${where}：图示 ${id} 在 t = ${f.t.toFixed(3)} s 起检查未通过（checks[${f.check.index}]）：${f.check.message}`);
+        for (const f of time.failures) errors.push(`${where}：图示 ${id} 在 t = ${f.t.toFixed(3)} s 起检查未通过（${checkName(f.check.index)}）：${f.check.message}`);
       }
     }
   }

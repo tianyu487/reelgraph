@@ -44,7 +44,7 @@ async function openDiagrams(page: Page, source = pristine, which?: string) {
   await expect(page.locator('.react-flow__node').first()).toBeVisible();
   await page.locator('.tab', { hasText: '图示' }).click();
   if (which) await page.getByLabel('图示', { exact: true }).selectOption({ label: which });
-  await expect(page.locator('[data-testid=diagram-canvas] [data-object]').first()).toBeVisible();
+  await expect(page.locator('[data-testid=diagram-canvas] [data-object]:visible').first()).toBeVisible();
 }
 
 test.afterAll(() => {
@@ -315,4 +315,25 @@ test('double-clicking a diagram on the stage opens it; figures export from the d
   const res = await page.request.get(`${url}/api/figure/file?name=incline.pdf`);
   expect(res.headers()['content-type']).toBe('application/pdf');
   expect((await res.body()).subarray(0, 5).toString()).toBe('%PDF-');
+});
+
+test('a differential equation and a fit: the accuracy self-check and the scans run in the editor', async ({ page }) => {
+  await openDiagrams(page, pristine, '大角度单摆');
+  const self = page.locator('[aria-label="当前时刻的检查"] .check-item', { hasText: '微分方程精度自检' });
+  await expect(self).toHaveClass(/is-ok/);
+  await expect(self).toContainText(/图上最大相差 .* mm，不超过 0.01 mm/);
+  await expect(page.locator('.check-good', { hasText: '整段时间内都通过' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.check-good', { hasText: '在整个取值范围内都通过' })).toBeVisible({ timeout: 30_000 });
+  // clicking the self-check marks what is drawn from the solution
+  await self.click();
+  await expect(page.locator('[data-testid=diagram-canvas] g[data-object="exact"]')).toBeVisible();
+  // a new amplitude re-solves: everything still holds, including the period against K(k)
+  await paramInput(page, 'theta0').fill('170');
+  await page.locator('.diagram-title').click();
+  await expect(page.locator('.check-sum')).toHaveText('全部通过');
+
+  await page.getByLabel('图示', { exact: true }).selectOption({ label: '阻尼振动拟合' });
+  await expect(page.locator('[data-testid=diagram-canvas] g[data-object="curve"]')).toBeVisible();
+  await expect(page.locator('.check-sum')).toHaveText('全部通过');
+  await expect(page.locator('.note-error')).toHaveCount(0);
 });

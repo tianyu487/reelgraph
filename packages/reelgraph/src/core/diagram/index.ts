@@ -3,7 +3,7 @@
  *
  *   const osc = diagram({ size: { width: 120, height: 60, unit: 'mm' }, params: {...}, objects: {...} });
  */
-import { param, type DerivedSpec, type FrameSpec, type ParamSpec } from '../expr';
+import { FIT_METHOD_TEXT, param, type DerivedSpec, type FitSpec, type FrameSpec, type OdeSpec, type ParamSpec } from '../expr';
 import { compileDiagram, type CompiledDiagram } from './build';
 import { loadMath, mathReady } from './math';
 import { browserFaceSources } from './fonts-browser';
@@ -20,6 +20,8 @@ export {
   PALETTE,
   PT,
   CURVE_TOLERANCE,
+  ODE_PAGE_TOLERANCE,
+  checkName,
   type Scene,
   type Item,
   type Box,
@@ -32,7 +34,7 @@ export { sampleCurve, maxDeviation } from './sample';
 export { sceneToSvg } from './svg';
 export { setFaceSources, FontError, type FaceSource } from './text';
 export { TexError } from './math';
-export type { DiagramAsset, DiagramObject, Shape, Expr, Point, PointOn, Style, TextStyle, AxisSpec, Check, DataTable };
+export type { DiagramAsset, DiagramObject, Shape, Expr, Point, PointOn, Style, TextStyle, AxisSpec, Check, DataTable, OdeSpec, FitSpec };
 
 type Spec<T extends DiagramObject['type']> = Omit<Extract<DiagramObject, { type: T }>, 'type'>;
 const make =
@@ -65,6 +67,10 @@ export const repeat = make('repeat');
 export const pointOn = (on: string, s: Expr): PointOn => ({ on, s });
 
 export const frame = (spec: FrameSpec): FrameSpec => spec;
+/** A differential equation: ode({ init: { x: '1 cm', v: '0 m/s' }, rates: { x: 'v', v: '-k/m*x' }, to: '5 s' }). */
+export const ode = (spec: OdeSpec): OdeSpec => spec;
+/** A least-squares fit: fit({ data: 'run', x: 't', y: 'x', model: 'A*exp(-gamma*t)', params: { A: '1 cm', gamma: '1 1/s' } }). */
+export const fit = (spec: FitSpec): FitSpec => spec;
 
 export const holds = (expr: string, message?: string): Check => ({ kind: 'holds', expr, ...(message ? { message } : {}) });
 export const attached = (a: string, b: string, tolerance?: Expr): Check => ({ kind: 'attached', a, b, ...(tolerance !== undefined ? { tolerance } : {}) });
@@ -81,7 +87,9 @@ const ALWAYS = '0123456789.,+-−−×·°%()[]/=:;²³⁻¹ abcdefghijklmnopqrs
 
 /** Loads the fonts and the formula engine a diagram needs. Resolves when buildScene can run. */
 function needs(c: CompiledDiagram) {
-  const chars = ALWAYS + c.texts.join('');
+  // texts a fit can write into a label ({fit:method})
+  const fitText = c.asset.fits ? Object.values(FIT_METHOD_TEXT).flatMap((m) => Object.values(m)).join('') : '';
+  const chars = ALWAYS + c.texts.join('') + fitText;
   const families = new Set<'sans' | 'mono'>(['sans']);
   for (const o of Object.values(c.asset.objects ?? {})) if ((o as TextStyle).family === 'mono') families.add('mono');
   return { chars, families: [...families] };

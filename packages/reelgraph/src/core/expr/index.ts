@@ -28,8 +28,11 @@ export {
   type CompiledModel,
   type Quantity,
   type ModelExpression,
+  type OdeSpec,
+  type FitSpec,
+  type FitInfo,
 } from './model';
-export { formatValue, formatTemplate, FormatError } from './format';
+export { formatValue, formatTemplate, formatWithUncertainty, FormatError, FIT_METHOD_TEXT } from './format';
 export { makeFrame, parseScale, FrameError, type Frame, type FrameSpec, type Scale, type PageUnit } from './frame';
 
 /** A parameter, for use in video.tsx: `A: param(0.03, 'm', { min: 0, max: 0.04, show: 'cm' })`. */

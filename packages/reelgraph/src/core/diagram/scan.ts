@@ -111,13 +111,20 @@ export function* scanTime(
     if (!col[0]) continue;
     let found: TimeFailure | null = col[0].ok ? null : { check: col[0], t: times[0] };
     const firstBad = col.findIndex((r) => r && !r.ok);
-    // between samples: dips of the margin that the samples did not catch
+    // between samples: dips of the margin that the samples did not catch. Not for the ODE
+    // self-check: its margin is the solver's rounding-level noise, a dip at every sample
     const end = firstBad === -1 ? N : firstBad;
+    if (col[0].kind === 'odeAccuracy') {
+      if (!found && firstBad > 0) found = crossing(index, times[firstBad - 1], times[firstBad]);
+      if (found) failures.push(found);
+      continue;
+    }
     for (let i = 1; !found && i < end; i++) {
       const m = col[i]?.margin;
       const l = col[i - 1]?.margin;
       const r = col[i + 1]?.margin;
-      if (m === undefined || l === undefined || r === undefined || m > l || m > r) continue;
+      // (a flat stretch, e.g. a margin set by something that does not move, is no dip)
+      if (m === undefined || l === undefined || r === undefined || m > l || m > r || (m === l && m === r)) continue;
       const margin = (t: number) => one(t, index).margin ?? Infinity;
       const tMin = lowest(margin, times[i - 1], times[i + 1], 1e-5);
       if (one(tMin, index).ok) continue;

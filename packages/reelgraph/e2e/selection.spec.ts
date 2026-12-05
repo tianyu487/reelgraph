@@ -117,3 +117,21 @@ test('the round handle turns a selection around its centre, in 15° steps with S
   await page.keyboard.press('Control+z');
   await expect.poll(canvas).toEqual({});
 });
+
+test('with the full-frame background selected, a click still picks the layer above it; a drag moves the background', async ({ page }) => {
+  await pick(page, 'backdrop');
+  await expect(panelTitle(page)).toHaveText('backdrop');
+  // the selected background is drawn on top (for its handles); clicking the title picks the title
+  const onTitle = await stagePoint(page, 300, 300);
+  await page.mouse.click(onTitle.x, onTitle.y);
+  await expect(panelTitle(page)).toHaveText('title');
+  expect(intro().backdrop).toBeUndefined();
+  // a click where nothing lies above keeps the background
+  await pick(page, 'backdrop');
+  const empty = await stagePoint(page, 1200, 680);
+  await page.mouse.click(empty.x, empty.y);
+  await expect(panelTitle(page)).toHaveText('backdrop');
+  // dragging it still moves it
+  await drag(page, empty, { x: empty.x + 30, y: empty.y });
+  await expect.poll(() => intro().backdrop?.x).toBeGreaterThan(0);
+});

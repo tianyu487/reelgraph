@@ -19,6 +19,18 @@ export function drawnBox(pose: Pose): Box & { rotation: number } {
   return { x: pose.x + (pose.w - w) / 2, y: pose.y + (pose.h - h) / 2, w, h, rotation: pose.rotation };
 }
 
+/** Whether a point lies inside a drawn box, rotated about its centre by `rotation` degrees. */
+export function contains(box: Box & { rotation: number }, p: { x: number; y: number }): boolean {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const a = (-box.rotation * Math.PI) / 180;
+  const dx = p.x - cx;
+  const dy = p.y - cy;
+  const x = dx * Math.cos(a) - dy * Math.sin(a);
+  const y = dx * Math.sin(a) + dy * Math.cos(a);
+  return Math.abs(x) <= box.w / 2 && Math.abs(y) <= box.h / 2;
+}
+
 /** The upright rectangle that encloses a drawn (possibly rotated) box. This is what aligning works on. */
 export function bounds(pose: Pose): Box {
   const d = drawnBox(pose);

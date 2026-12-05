@@ -12,6 +12,7 @@ import { cx } from './fields';
 import {
   bounds,
   cornerScale,
+  contains,
   coversFrame,
   drawnBox,
   intersects,
@@ -246,7 +247,27 @@ export function StageEditor() {
 
     if (mode === 'move') {
       const group = union(poses.map((p) => bounds(p.pose)));
-      return track(e, (dx, dy, ev) => {
+      // A selected layer is drawn above the others so its handles stay reachable, which also
+      // puts it over layers stacked above it (a selected full-frame background covers them all).
+      // So a click on it without moving picks the topmost layer stacked above it at that point.
+      const wasSelected = current.includes(layerId);
+      const rect = frameRef.current!.getBoundingClientRect();
+      const at = { x: (e.clientX - rect.left) / scale, y: (e.clientY - rect.top) / scale };
+      const altKey = e.altKey;
+      const pickAbove = () => {
+        const index = onStage.findIndex((l) => l.id === layerId);
+        const above = onStage
+          .slice(index + 1)
+          .reverse()
+          .find((l) => l.visible && !l.locked && contains(drawnBox(l.pose), at));
+        if (!above) return;
+        const members = altKey ? [above.id] : groupMembers(scene, above.id);
+        if (members.length === 1) select({ kind: 'layer', sceneId, layerId: above.id });
+        else selectLayers(sceneId, members);
+      };
+      return track(
+        e,
+        (dx, dy, ev) => {
         const to = ev.altKey
           ? { x: group.x + dx, y: group.y + dy, guides: [] }
           : snapMove(group, group.x + dx, group.y + dy, doc.width, doc.height, 6 / scale);
@@ -258,7 +279,11 @@ export function StageEditor() {
           ),
           { history: false },
         );
-      });
+        },
+        (moved) => {
+          if (!moved && wasSelected) pickAbove();
+        },
+      );
     }
 
     const orig = drawnBox(pose);

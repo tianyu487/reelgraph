@@ -6,7 +6,10 @@ import {
   groupLayers,
   groupMembers,
   init,
+  keepManual,
+  patchToSave,
   selectedLayerIds,
+  takeCodeValue,
   setLocked,
   toggleLayerSelection,
   undo,
@@ -117,5 +120,44 @@ describe('moving subtitle lines', () => {
     init(withLines(), {}, {}, 'browser');
     expect(updateCue('subs', '0', { start: 2 })).toBe('0');
     expect(Object.keys((useEditor.getState().doc.assets.subs as { cues: object }).cues)).toEqual(['0', '2000']);
+  });
+});
+
+describe('code changed a value that was adjusted by hand', () => {
+  it('asks which to keep; until then the manual value stays; both answers resolve it', () => {
+    // an edit made against x = 0
+    init(doc(), {}, { scenes: { s: { layers: { a: { x: 50 } } } } }, 'browser');
+    const saved = patchToSave();
+    expect(saved.$codeAtEdit).toEqual({ 'scenes/s/layers/a/x': 0 });
+    expect(useEditor.getState().conflicts).toEqual([]);
+
+    // the code (an AI, or the user in video.tsx) moves a to x = 30
+    const code2 = doc();
+    code2.scenes.s.layers.a.x = 30;
+    init(code2, {}, saved, 'browser');
+    expect(useEditor.getState().conflicts).toEqual([{ path: ['scenes', 's', 'layers', 'a', 'x'], was: 0, now: 30, manual: 50 }]);
+    expect(layers().a.x).toBe(50); // nothing changes by itself
+
+    keepManual(['scenes', 's', 'layers', 'a', 'x']);
+    expect(useEditor.getState().conflicts).toEqual([]);
+    expect(layers().a.x).toBe(50);
+    expect(patchToSave().$codeAtEdit).toEqual({ 'scenes/s/layers/a/x': 30 });
+
+    init(code2, {}, saved, 'browser');
+    takeCodeValue(['scenes', 's', 'layers', 'a', 'x']);
+    expect(useEditor.getState().conflicts).toEqual([]);
+    expect(layers().a.x).toBe(30);
+    expect(patchToSave()).toEqual({});
+    undo();
+    expect(layers().a.x).toBe(50); // one undo step
+  });
+
+  it('a later edit of the same value does not hide the conflict', () => {
+    const code2 = doc();
+    code2.scenes.s.layers.a.x = 30;
+    init(code2, {}, { scenes: { s: { layers: { a: { x: 50 } } } }, $codeAtEdit: { 'scenes/s/layers/a/x': 0 } }, 'browser');
+    expect(useEditor.getState().conflicts).toHaveLength(1);
+    alignLayers('s', ['a', 'b'], 'left');
+    expect(useEditor.getState().conflicts.map((c) => c.path.join('/'))).toContain('scenes/s/layers/a/x');
   });
 });

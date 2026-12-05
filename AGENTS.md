@@ -10,6 +10,11 @@ This is the ReelGraph source (a monorepo), not a video project.
   Do not loosen a tolerance to make a test pass. The PDF checks need poppler-utils (`pdftotext`, `pdftoppm`).
   Editing diagrams (dragging by solving for a parameter, scans over time and parameter ranges) is in
   `solve.ts` and `scan.ts`, tested in `tests/diagram-edit.test.ts`; the diagram view is `src/editor/DiagramEditor.tsx`.
+  Diagrams in videos (layer `time`, keyframed parameters) are in `layer.ts`; `tests/diagram-video.test.tsx`
+  checks that a video frame draws exactly the static figure, and the visual test compares a frame of the
+  encoded MP4 with it. The project check after AI edits (`src/server/check.tsx`) runs every diagram's checks.
+- Manual edits record the code value they were made against (`$codeAtEdit` in canvas.json, ignored by
+  `resolveDoc`); when the code changes such a value the editor asks which to keep (`ConflictBanner.tsx`).
 - `examples/demo`: the sample video. When you change the video itself (`video.tsx`, `components/`),
   follow `examples/demo/AGENTS.md`, which is the same file every new project gets.
 
@@ -31,6 +36,7 @@ A visual failure writes actual / expected / diff images to `test-results/visual/
 The browser tests edit temporary copies of the demo and of `examples/figures` (each with its own dev
 server; `e2e/diagram.spec.ts` uses the latter), never the examples themselves.
 The AI panel's tests use `packages/reelgraph/e2e/mock-model.mjs`, a scripted OpenAI-compatible server; no key needed.
+`e2e/ai-diagram.spec.ts` adds a diagram to the demo copy through the scripted model and puts the copy back afterwards.
 
 Keep `examples/demo/AGENTS.md` and `packages/create-reelgraph/template/AGENTS.md` identical.
 Both package versions move together (see the `version` fields).

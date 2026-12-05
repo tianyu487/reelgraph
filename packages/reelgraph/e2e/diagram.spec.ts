@@ -43,7 +43,7 @@ async function openDiagrams(page: Page, source = pristine, which?: string) {
   await page.goto(`${url}/`);
   await expect(page.locator('.react-flow__node').first()).toBeVisible();
   await page.locator('.tab', { hasText: '图示' }).click();
-  if (which) await page.locator('.diagram-bar select').selectOption({ label: which });
+  if (which) await page.getByLabel('图示', { exact: true }).selectOption({ label: which });
   await expect(page.locator('[data-testid=diagram-canvas] [data-object]').first()).toBeVisible();
 }
 
@@ -111,7 +111,10 @@ test('dragging the block changes only A; everything that does not depend on A st
   await dragMm(page, blockGrip, [blockGrip[0] + 7, blockGrip[1]], { hold: true });
   await expect(tip(page)).toHaveText('振幅 A = 4.0 cm');
   await page.mouse.up();
-  await expect.poll(canvasJson).toEqual({ assets: { oscillator: { params: { A: { value: 0.04 } } } } });
+  // the edit, and what the code said when it was made (so a later code change can be noticed)
+  await expect
+    .poll(canvasJson)
+    .toEqual({ assets: { oscillator: { params: { A: { value: 0.04 } } } }, $codeAtEdit: { 'assets/oscillator/params/A/value': 0.03 } });
   await expect(paramInput(page, 'A')).toHaveValue('4');
   await expect(page.locator('[data-param="A"] .param-code')).toHaveText('代码里：3.0 cm');
 
@@ -167,7 +170,7 @@ test('when the position does not depend on A at this moment, dragging says so an
   await openDiagrams(page);
   // φ = −π/2: at t = 0, cos(ωt + φ) = 0 and x does not change with A
   await paramInput(page, 'phi').fill('-1.5707963267949');
-  await page.locator('.diagram-bar').click();
+  await page.locator('.diagram-title').click();
   const grip: [number, number] = [12 + 700 * 0.07 - 5, 30]; // x = 0 now; the block's left edge is on the x = 0 guide
   const p = await screen(page, ...grip);
   await page.mouse.click(p.x, p.y);
@@ -208,7 +211,7 @@ test('a check that fails later in time is found; clicking it jumps there and mar
   );
   await paramInput(page, 'A').fill('4');
   await paramInput(page, 'phi').fill('3.14');
-  await page.locator('.diagram-bar').click();
+  await page.locator('.diagram-title').click();
   const item = page.locator('[aria-label="随时间的检查"] .check-item');
   await expect(item).toContainText('block 超出画幅');
   // right edge 36 + 700 (L0 + x + 2 cm) + half the 0.7 pt stroke reaches 120 mm

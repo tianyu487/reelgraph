@@ -128,7 +128,7 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
  * are reported as orphans instead of breaking the video.
  */
 export function resolveDoc(base: VideoDoc, patch: Patch | null | undefined): Resolved {
-  const safePatch = isObj(patch) ? patch : {};
+  const safePatch = isObj(patch) ? splitCanvas(patch).patch : {};
   const doc = clone(mergePatch(base, safePatch)) as VideoDoc;
   const orphans: string[][] = [];
 
@@ -216,4 +216,69 @@ export function resolveDoc(base: VideoDoc, patch: Patch | null | undefined): Res
     reported.push(path);
   }
   return { doc, orphans: reported, orphanPatch };
+}
+
+// ---- what the code said when a manual edit was made ------------------------------------
+
+/**
+ * Key in canvas.json beside the patch (not part of it): for each manually edited
+ * path ("assets/osc/params/A/value"), the code's value at the moment of the edit
+ * (null: the code had nothing there). When the code later says something else,
+ * the editor asks which one to keep instead of silently covering the new code.
+ */
+export const CODE_AT_EDIT = '$codeAtEdit';
+export type CodeRecord = Record<string, unknown>;
+
+/** canvas.json → the patch, and the record of code values (keys starting with $ are not patch). */
+export function splitCanvas(file: Patch): { patch: Patch; record: CodeRecord } {
+  const patch: Patch = {};
+  for (const [k, v] of Object.entries(isObj(file) ? file : {})) if (!k.startsWith('$')) patch[k] = v;
+  const record = isObj(file?.[CODE_AT_EDIT]) ? (file[CODE_AT_EDIT] as CodeRecord) : {};
+  return { patch, record };
+}
+
+/** The patch and the record as canvas.json holds them. */
+export function joinCanvas(patch: Patch, record: CodeRecord): Patch {
+  return Object.keys(record).length ? { ...patch, [CODE_AT_EDIT]: record } : patch;
+}
+
+const codeValue = (base: unknown, path: string[]) => {
+  const v = getIn(base, path);
+  return v === undefined ? null : clone(v);
+};
+
+/**
+ * The record for a patch: paths already recorded keep the code value they had when
+ * they were first edited; newly edited paths get the code's value now; paths no
+ * longer edited are dropped.
+ */
+export function updateRecord(record: CodeRecord, patch: Patch, base: unknown): CodeRecord {
+  const out: CodeRecord = {};
+  for (const { path } of listChanges(patch, base)) {
+    const key = path.join('/');
+    out[key] = key in record ? record[key] : codeValue(base, path);
+  }
+  return out;
+}
+
+export interface Conflict {
+  path: string[];
+  /** The code's value when the manual edit was made (null: nothing there). */
+  was: unknown;
+  /** The code's value now. */
+  now: unknown;
+  /** The manual value, which the editor keeps showing until the user decides. */
+  manual: unknown;
+}
+
+/** Manual edits whose code value has changed since they were made. */
+export function findConflicts(base: unknown, patch: Patch, record: CodeRecord): Conflict[] {
+  const out: Conflict[] = [];
+  for (const { path, value } of listChanges(patch, base)) {
+    const key = path.join('/');
+    if (!(key in record)) continue;
+    const now = codeValue(base, path);
+    if (!deepEqual(record[key], now)) out.push({ path, was: record[key], now, manual: value });
+  }
+  return out;
 }

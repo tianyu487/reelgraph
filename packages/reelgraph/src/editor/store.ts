@@ -1,5 +1,19 @@
 import { create } from 'zustand';
-import { combinePatches, deepEqual, diff, getIn, resolveDoc, setIn, type Patch } from '../core/patch';
+import {
+  combinePatches,
+  deepEqual,
+  diff,
+  findConflicts,
+  getIn,
+  joinCanvas,
+  resolveDoc,
+  setIn,
+  splitCanvas,
+  updateRecord,
+  type CodeRecord,
+  type Conflict,
+  type Patch,
+} from '../core/patch';
 import { cueKey, cueList, toCues, type CueInput } from '../core/captions';
 import { hasKeyframes, poseAt, poseToKeyframe, type Pose } from '../core/pose';
 import { alignOffsets, bounds, distributeOffsets, union, type AlignMode } from './geometry';
@@ -44,6 +58,10 @@ export interface EditorState {
   patch: Patch;
   orphans: string[][];
   orphanPatch: Patch;
+  /** For each manually edited path, the code's value when the edit was made (saved with the patch). */
+  codeRecord: CodeRecord;
+  /** Manual edits whose code value has changed since: the editor asks which one to keep. */
+  conflicts: Conflict[];
   components: ComponentMap;
   storage: 'file' | 'browser';
   saveState: 'saved' | 'saving' | 'error';
@@ -66,6 +84,8 @@ export const useEditor = create<EditorState>(() => ({
   patch: {},
   orphans: [],
   orphanPatch: {},
+  codeRecord: {},
+  conflicts: [],
   components: {},
   storage: 'browser',
   saveState: 'saved',
@@ -84,21 +104,30 @@ const set = useEditor.setState;
 
 /** What should be written to canvas.json right now. */
 export function patchToSave(state: EditorState = get()): Patch {
-  return combinePatches(state.orphanPatch, state.patch);
+  return joinCanvas(combinePatches(state.orphanPatch, state.patch), state.codeRecord);
 }
 
-export function init(code: VideoDoc, components: ComponentMap, patch: Patch, storage: 'file' | 'browser') {
+/** Record and conflicts for a new patch: recorded code values stay until the user decides. */
+function records(base: VideoDoc, patch: Patch, orphanPatch: Patch, record: CodeRecord) {
+  const codeRecord = updateRecord(record, combinePatches(orphanPatch, patch), base);
+  return { codeRecord, conflicts: findConflicts(base, patch, codeRecord) };
+}
+
+export function init(code: VideoDoc, components: ComponentMap, file: Patch, storage: 'file' | 'browser') {
   const base: VideoDoc = { ...code, tracks: code.tracks ?? {} };
+  const { patch, record } = splitCanvas(file);
   const resolved = resolveDoc(base, patch);
+  const normalized = diff(base, resolved.doc) ?? {};
   const firstScene = resolved.doc.sequence[0] ?? Object.keys(resolved.doc.scenes)[0] ?? '';
   set({
     ready: true,
     base,
     components,
     doc: resolved.doc,
-    patch: diff(base, resolved.doc) ?? {},
+    patch: normalized,
     orphans: resolved.orphans,
     orphanPatch: resolved.orphanPatch,
+    ...records(base, normalized, resolved.orphanPatch, record),
     storage,
     sceneId: firstScene,
     frame: posterFrame(resolved.doc.scenes[firstScene]?.duration ?? 1),
@@ -168,7 +197,8 @@ function commit(doc: VideoDoc, extra: Partial<EditorState> = {}) {
   if (!doc.scenes[sceneId]) sceneId = doc.sequence[0] ?? Object.keys(doc.scenes)[0] ?? '';
   selection = liveSelection(doc, selection);
   const frame = Math.min(state.frame, Math.max(0, (doc.scenes[sceneId]?.duration ?? 1) - 1));
-  set({ ...extra, doc, patch: diff(state.base, doc) ?? {}, sceneId, selection, frame });
+  const patch = diff(state.base, doc) ?? {};
+  set({ ...extra, doc, patch, sceneId, selection, frame, ...records(state.base, patch, extra.orphanPatch ?? state.orphanPatch, state.codeRecord) });
 }
 
 /** Remember the current document as an undo step. Call once before a drag starts. */
@@ -893,5 +923,18 @@ export function resetAll() {
 }
 
 export function discardOrphans() {
-  set({ orphans: [], orphanPatch: {}, patch: { ...get().patch } });
+  const s = get();
+  set({ orphans: [], orphanPatch: {}, patch: { ...s.patch }, ...records(s.base, s.patch, {}, s.codeRecord) });
 }
+
+/** Keep the manual value: from now on the code's current value is what it was edited against. */
+export function keepManual(path: string[]) {
+  const s = get();
+  const key = path.join('/');
+  const now = getIn(s.base, path);
+  const codeRecord = { ...s.codeRecord, [key]: now === undefined ? null : structuredClone(now) };
+  set({ codeRecord, conflicts: findConflicts(s.base, s.patch, codeRecord), patch: { ...s.patch } });
+}
+
+/** Use the code's new value: the manual edit goes (one undo step). */
+export const takeCodeValue = (path: string[]) => resetToCode(path);

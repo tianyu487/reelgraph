@@ -195,12 +195,14 @@ function AudioElement({
 function AssetView({
   asset,
   assetId,
+  layer,
   style,
   media,
   components,
 }: {
   asset: Asset;
   assetId?: string;
+  layer?: Layer;
   style: LayerStyle;
   media?: MediaOptions;
   components: ComponentMap;
@@ -249,7 +251,7 @@ function AssetView({
     return (
       <div style={boxStyle(style)}>
         <ErrorBoundary label="图示出错">
-          <DiagramView asset={asset} id={assetId} background={style.background ?? '#ffffff'} />
+          <DiagramView asset={asset} id={assetId} layer={layer} background={style.background ?? '#ffffff'} />
         </ErrorBoundary>
       </div>
     );
@@ -322,7 +324,7 @@ const LayerView = memo(function LayerView(p: LayerViewProps) {
         }}
       >
         <FrameContext.Provider value={info}>
-          <AssetView asset={p.asset} assetId={layer.asset} style={layer.style ?? {}} media={layer.media} components={p.components} />
+          <AssetView asset={p.asset} assetId={layer.asset} layer={layer} style={layer.style ?? {}} media={layer.media} components={p.components} />
         </FrameContext.Provider>
       </div>
     </div>

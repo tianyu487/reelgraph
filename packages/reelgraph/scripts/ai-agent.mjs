@@ -150,7 +150,15 @@ function systemPrompt(projectDir) {
     read('AGENTS.md', 30_000) ??
     '(This project has no AGENTS.md. Read reelgraph/define.ts and reelgraph/types.ts for the API. Keep ids stable; frames must be a pure function of useFrame(); everything passed to defineVideo except components must be JSON.)';
   const source = read('video.tsx', 60_000) ?? '(missing)';
-  const canvas = read('canvas.json', 20_000) ?? '{}';
+  let canvas = read('canvas.json', 20_000) ?? '{}';
+  try {
+    // only the edits; the record of code values beside them ($codeAtEdit) is the editor's bookkeeping
+    const parsed = JSON.parse(canvas);
+    for (const key of Object.keys(parsed)) if (key.startsWith('$')) delete parsed[key];
+    canvas = JSON.stringify(parsed, null, 2);
+  } catch {
+    // shown as it is
+  }
   return `You are the assistant built into the ReelGraph video editor. The user talks to you in a side panel
 while looking at their video. You change the video by editing the project's code with your tools.
 

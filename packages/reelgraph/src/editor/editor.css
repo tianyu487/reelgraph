@@ -2319,3 +2319,25 @@ input[type='checkbox'] {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* code changed a value that was adjusted by hand */
+.banner-conflict {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+.conflict-list {
+  display: grid;
+  gap: 6px;
+}
+.conflict {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.banner-conflict .note {
+  margin: 0;
+}

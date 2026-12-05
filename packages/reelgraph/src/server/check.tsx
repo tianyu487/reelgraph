@@ -5,9 +5,15 @@
  * reported in words a model (or a person) can act on.
  */
 import { renderToString } from 'react-dom/server';
+import { buildFigure, compileDiagram, markFaceSourcesSet, prepareDiagram, setFaceSources } from '../core/diagram';
+import { fontsReady } from '../core/diagram/fonts-node';
+import { layerProblems, overridesAt, timingOf } from '../core/diagram/layer';
+import { run, scanRange, scanTime } from '../core/diagram/scan';
+import type { DiagramAsset } from '../core/diagram/types';
 import { resolveDoc, type Patch } from '../core/patch';
-import { sequenceEntries, totalFrames } from '../core/timeline';
-import type { VideoProject } from '../core/types';
+import { animatedParams } from '../core/pose';
+import { layerRange, sequenceEntries, totalFrames } from '../core/timeline';
+import type { VideoDoc, VideoProject } from '../core/types';
 import { VideoView } from '../core/view';
 
 export interface CheckResult {
@@ -20,7 +26,54 @@ export interface CheckResult {
 const firstLines = (err: unknown) =>
   err instanceof Error ? `${err.message}${err.stack ? `\n${err.stack.split('\n').slice(1, 4).join('\n')}` : ''}` : String(err);
 
-export function checkProject(project: VideoProject | undefined, patch: Patch = {}): CheckResult {
+/**
+ * Diagrams must be right, not only drawable: they compile, their checks hold at
+ * the static time, over each parameter's whole range, and over the time each
+ * layer shows them (with the layer's speed and keyframed parameters).
+ */
+async function checkDiagrams(doc: VideoDoc, errors: string[], warnings: string[]) {
+  const ids = Object.keys(doc.assets).filter((id) => doc.assets[id]?.type === 'diagram');
+  if (!ids.length) return;
+  fontsReady(setFaceSources, markFaceSourcesSet);
+  for (const id of ids) {
+    const asset = doc.assets[id] as DiagramAsset;
+    const c = compileDiagram(asset);
+    if (c.errors.length) {
+      errors.push(...c.errors.slice(0, 8).map((m) => `图示 ${id}：${m}`));
+      continue;
+    }
+    await prepareDiagram(c);
+    const figure = buildFigure(c);
+    figure.errors.forEach((m) => errors.push(`图示 ${id} 在静态时刻画不出来：${m}`));
+    for (const r of figure.checks) if (!r.ok) errors.push(`图示 ${id} 的检查未通过（checks[${r.index}]）：${r.message}`);
+    const range = run(scanRange(c, { times: [asset.at ?? 0] }));
+    for (const p of range.unbounded) errors.push(`图示 ${id}：参数 ${p} 出现在检查里，但没有取值范围（min–max）`);
+    for (const f of range.failures) {
+      if (figure.checks.find((r) => r.index === f.check.index && !r.ok)) continue;
+      errors.push(`图示 ${id}：在取值范围内检查未通过（checks[${f.check.index}]）：${f.where} 时，${f.check.message}。请缩小这些参数的取值范围（min–max），或修改图。`);
+    }
+    for (const [sceneId, scene] of Object.entries(doc.scenes)) {
+      for (const [layerId, layer] of Object.entries(scene.layers)) {
+        if (layer.asset !== id) continue;
+        const where = `场景 ${sceneId} 的图层 ${layerId}`;
+        const driven = layerProblems(c, layer, `${where} `);
+        errors.push(...driven.errors);
+        warnings.push(...driven.warnings);
+        if (driven.errors.length) continue;
+        const timing = timingOf(asset, layer);
+        const frames = layerRange(scene, layer).duration;
+        const to = timing.from + (timing.speed * Math.max(0, frames - 1)) / doc.fps;
+        const animated = animatedParams(layer);
+        const keyed = (t: number) => overridesAt(layer, timing, t, doc.fps);
+        const samples = Math.max(120, frames);
+        const time = run(scanTime(c, { from: timing.from, to, samples, overridesAt: keyed, animated }));
+        for (const f of time.failures) errors.push(`${where}：图示 ${id} 在 t = ${f.t.toFixed(3)} s 起检查未通过（checks[${f.check.index}]）：${f.check.message}`);
+      }
+    }
+  }
+}
+
+export async function checkProject(project: VideoProject | undefined, patch: Patch = {}): Promise<CheckResult> {
   const errors: string[] = [];
   const warnings: string[] = [];
   if (!project || typeof project !== 'object' || !project.doc) {
@@ -74,6 +127,13 @@ export function checkProject(project: VideoProject | undefined, patch: Patch = {
         errors.push(`场景 ${entry.id} 在第 ${frame} 帧画不出来：${firstLines(err)}`);
         break;
       }
+    }
+  }
+  if (!errors.length) {
+    try {
+      await checkDiagrams(final, errors, warnings);
+    } catch (err) {
+      errors.push(`检查图示时出错：${firstLines(err)}`);
     }
   }
   const total = totalFrames(final);

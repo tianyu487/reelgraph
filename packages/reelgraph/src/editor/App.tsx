@@ -6,6 +6,7 @@ import { FlowCanvas } from './FlowCanvas';
 import { Inspector } from './Inspector';
 import { BAKE_NOTE, LayersView } from './LayersView';
 import { Preview } from './Preview';
+import { ConflictBanner } from './ConflictBanner';
 import { DiagramEditor } from './DiagramEditor';
 import { StageEditor } from './StageEditor';
 import {
@@ -235,6 +236,8 @@ export function App() {
           </button>
         </div>
       </header>
+
+      <ConflictBanner />
 
       {orphanCount > 0 && view !== 'layers' && (
         <div className="banner">

@@ -5,9 +5,9 @@
  */
 import { param, type DerivedSpec, type FrameSpec, type ParamSpec } from '../expr';
 import { compileDiagram, type CompiledDiagram } from './build';
-import { loadMath } from './math';
+import { loadMath, mathReady } from './math';
 import { browserFaceSources } from './fonts-browser';
-import { loadText, setFaceSources } from './text';
+import { loadText, setFaceSources, textReady } from './text';
 import type { AxisSpec, Check, DataTable, DiagramAsset, DiagramObject, Expr, Point, PointOn, Shape, Style, TextStyle } from './types';
 
 export { param };
@@ -80,12 +80,28 @@ export function diagram(spec: Omit<DiagramAsset, 'type' | 'schema'> & { params?:
 const ALWAYS = '0123456789.,+-−−×·°%()[]/=:;²³⁻¹ abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZμΩÅ';
 
 /** Loads the fonts and the formula engine a diagram needs. Resolves when buildScene can run. */
-export async function prepareDiagram(c: CompiledDiagram): Promise<void> {
-  ensureFaceSources();
+function needs(c: CompiledDiagram) {
   const chars = ALWAYS + c.texts.join('');
   const families = new Set<'sans' | 'mono'>(['sans']);
   for (const o of Object.values(c.asset.objects ?? {})) if ((o as TextStyle).family === 'mono') families.add('mono');
-  await Promise.all([...[...families].map((f) => loadText(f, chars)), c.hasMath ? loadMath() : Promise.resolve()]);
+  return { chars, families: [...families] };
+}
+
+export async function prepareDiagram(c: CompiledDiagram): Promise<void> {
+  ensureFaceSources();
+  const { chars, families } = needs(c);
+  await Promise.all([...families.map((f) => loadText(f, chars)), c.hasMath ? loadMath() : Promise.resolve()]);
+}
+
+/** Whether a diagram can be drawn right away: its fonts (and the formula engine) are already loaded. */
+export function isPrepared(c: CompiledDiagram): boolean {
+  if (c.errors.length || (c.hasMath && !mathReady())) return false;
+  const { chars, families } = needs(c);
+  try {
+    return families.every((f) => textReady(f, chars));
+  } catch {
+    return false;
+  }
 }
 
 let sourcesSet = false;

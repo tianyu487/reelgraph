@@ -25,7 +25,7 @@ import { corePatch } from './vite-config.mjs';
 export async function bake({ projectDir, load, invalidate, dryRun = false }) {
   const sourceFile = path.join(projectDir, 'video.tsx');
   const canvasFile = path.join(projectDir, 'canvas.json');
-  const { resolveDoc, diff, listChanges, combinePatches, deepEqual } = await load(corePatch);
+  const { resolveDoc, diff, listChanges, combinePatches, deepEqual, splitCanvas, joinCanvas, updateRecord } = await load(corePatch);
 
   const read = async () => {
     invalidate();
@@ -34,8 +34,9 @@ export async function bake({ projectDir, load, invalidate, dryRun = false }) {
   };
 
   let patch = {};
+  let record = {};
   try {
-    patch = JSON.parse(fs.readFileSync(canvasFile, 'utf8'));
+    ({ patch, record } = splitCanvas(JSON.parse(fs.readFileSync(canvasFile, 'utf8'))));
   } catch {
     // no file yet: nothing was edited by hand
   }
@@ -64,7 +65,9 @@ export async function bake({ projectDir, load, invalidate, dryRun = false }) {
     const remaining = diff(rebuilt, before.doc) ?? {};
     const left = listChanges(remaining, rebuilt);
     if (left.length > changes.length) throw new Error('改写后需要保留的调整反而变多了，已放弃这次固化');
-    fs.writeFileSync(canvasFile, JSON.stringify(combinePatches(before.orphanPatch, remaining), null, 2) + '\n');
+    // edits that stay keep the code value they were made against; baked ones need none
+    const kept = combinePatches(before.orphanPatch, remaining);
+    fs.writeFileSync(canvasFile, JSON.stringify(joinCanvas(kept, updateRecord(record, kept, rebuilt)), null, 2) + '\n');
     const reasons = new Map(result.kept.map((k) => [k.path.join('/'), k.reason]));
     return {
       baked: changes.filter((c) => !left.some((l) => l.path.join('/').startsWith(c.path.join('/')))).map((c) => c.path),

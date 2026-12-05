@@ -142,6 +142,14 @@ figures with your own SVG or components: the diagram engine checks units and geo
 - `param(value, unit, …)` values and ranges are literals (the editor writes dragged values back);
   anything computed goes in `derived`. `drag: 'A'` on an object says which parameter dragging it changes.
 - `snapshots: { at: ['0 s', 'T/4', 'T/2'] }` makes the static export a strobe figure of those moments.
+- In a video, a diagram layer shows diagram time `t = from + speed × frame / fps`:
+  `layer('osc', { ...box, time: { from: 0, speed: 0.5 } })` (speed 0.5 = half speed; default
+  from the diagram's `at`, speed 1). Parameters can be animated with the layer's keyframes, in
+  each parameter's own unit: `keyframes: { 0: { params: { A: 0 } }, 60: { params: { A: 0.03 }, ease: 'outCubic' } }`.
+  Keyframed values must stay inside the parameter's min–max.
+- After you change code, the project check runs every diagram's checks at its static time,
+  over every parameter range and over the time each layer shows it (with its speed and keyframes).
+  It reports failures with the parameter values or the time; fix the ranges or the figure.
 - `preset: 'nature-single'` (also `nature-1.5`, `nature-double`, `science-1/2/3`, `elsevier-single/1.5/double`,
   `ieee-single/double`) checks width, height, text size and line widths on export.
 - Give every figure an `alt` text describing what it shows.

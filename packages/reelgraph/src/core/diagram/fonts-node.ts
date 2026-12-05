@@ -35,3 +35,12 @@ export function nodeFaceSources(from = import.meta.url): FaceSource[] {
   }
   return out;
 }
+
+let installed = false;
+/** Installs the bundled fonts as the face sources once per process (server side). */
+export function fontsReady(set: (sources: ReturnType<typeof nodeFaceSources>) => void, mark: () => void) {
+  if (installed) return;
+  set(nodeFaceSources(import.meta.url));
+  mark();
+  installed = true;
+}

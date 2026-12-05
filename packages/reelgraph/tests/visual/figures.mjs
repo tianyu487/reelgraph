@@ -8,6 +8,9 @@
  *   With poppler installed (pdftoppm, pdftotext), the PDF is also rasterised and
  *   compared with the PNG: text kept as text must land where the outlines are.
  * - SVG: no <text>, exact size in mm.
+ * - Video: a frame of the encoded MP4 (the oscillator at half speed, frame 75, so diagram
+ *   time 1.25 s) against the static figure at 1.25 s rasterised in the same box. A decoy
+ *   0.02 s off must fail the same thresholds, so the check is known to see the difference.
  *
  * Run by `npm run test:visual` after the video frames.
  */
@@ -19,6 +22,8 @@ import { fileURLToPath } from 'node:url';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 import { loadFigures, writeFigures } from '../../scripts/figure.mjs';
+import { launchBrowser } from '../../scripts/render-core.mjs';
+import { runRender } from '../../scripts/render.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../../..');
@@ -199,6 +204,69 @@ export async function checkFigures({ update = false } = {}) {
   return failures;
 }
 
+/** Measured: same moment 48.3 dB and no large differences; 0.02 s off 22.9 dB and ~20 000. */
+const VIDEO_MIN_PSNR = 40;
+const VIDEO_MAX_BIG = 100;
+
+/** The MP4 frame against the static figure of the same diagram time. */
+export async function checkVideoFrame() {
+  const projectDir = path.join(repo, 'examples/figures');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reelgraph-video-'));
+  const failures = [];
+  try {
+    const mp4 = path.join(dir, 'video.mp4');
+    await runRender({ projectDir, out: mp4 });
+    process.stdout.write('\n');
+    // layer box of the oscillator in examples/figures/video.tsx; speed 0.5: frame 75 shows t = 1.25 s
+    const box = { x: 40, y: 20, w: 1200, h: 680 };
+    const frame = 75;
+    const t = (0.5 * frame) / 30;
+    const still = path.join(dir, 'frame.png');
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', mp4, '-vf', `select=eq(n\\,${frame})`, '-vframes', '1', still]);
+    const video = PNG.sync.read(fs.readFileSync(still));
+    const browser = await launchBrowser();
+    try {
+      const page = await browser.newPage();
+      await page.setViewport({ width: video.width, height: video.height });
+      const raster = async (at) => {
+        const [figure] = await loadFigures({ projectDir, ids: ['oscillator'], at });
+        const svg = figure.svgOutline.replace(/width="[^"]*mm" height="[^"]*mm"/, `width="${box.w}" height="${box.h}" preserveAspectRatio="xMidYMid meet"`);
+        await page.setContent(
+          `<!doctype html><html><body style="margin:0;background:#fff;overflow:hidden"><div style="position:absolute;left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px">${svg}</div></body></html>`,
+        );
+        return PNG.sync.read(await page.screenshot({ type: 'png' }));
+      };
+      const compareBox = (a, b) => {
+        let se = 0;
+        let big = 0;
+        let n = 0;
+        for (let y = box.y; y < box.y + box.h; y++)
+          for (let x = box.x; x < box.x + box.w; x++) {
+            const i = (y * a.width + x) * 4;
+            for (let k = 0; k < 3; k++) {
+              const d = a.data[i + k] - b.data[i + k];
+              se += d * d;
+              if (Math.abs(d) > 64) big++;
+              n++;
+            }
+          }
+        return { psnr: 10 * Math.log10((255 * 255) / (se / n)), big };
+      };
+      const same = compareBox(video, await raster(t));
+      const decoy = compareBox(video, await raster(t + 0.02));
+      const passes = (r) => r.psnr >= VIDEO_MIN_PSNR && r.big <= VIDEO_MAX_BIG;
+      console.log(`    MP4 第 ${frame} 帧 vs 静态图 t = ${t} s：${same.psnr.toFixed(1)} dB，明显不同的值 ${same.big}；对照 t + 0.02 s：${decoy.psnr.toFixed(1)} dB，${decoy.big}`);
+      if (!passes(same)) failures.push(`视频第 ${frame} 帧和同一时刻的静态图不一致（${same.psnr.toFixed(1)} dB，${same.big} 处明显不同）`);
+      if (passes(decoy)) failures.push('对照（相差 0.02 s 的静态图）也通过了：这个比较分辨不出时刻，阈值需要重新测量');
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  return failures;
+}
+
 /** Plain-text runs of a figure (outside formulas), from its text-mode SVG. */
 function figureText(f) {
   return [...f.svgText.matchAll(/<text[^>]*>([^<]+)<\/text>/g)].map((m) =>
@@ -208,6 +276,8 @@ function figureText(f) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const failures = await checkFigures({ update: process.argv.includes('--update') });
+  console.log('\n视频帧与静态图：');
+  failures.push(...(await checkVideoFrame()));
   if (failures.length) {
     console.error(`\n图示导出检查失败：\n  ${failures.join('\n  ')}`);
     process.exit(1);

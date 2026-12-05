@@ -19,7 +19,19 @@ export default defineVideo({
   fps: FPS,
   assets: { oscillator, damped, incline, track },
   scenes: {
-    spring: scene({ label: '弹簧振子', duration: sec(4), background: '#ffffff', layers: { figure: layer('oscillator', full) } }),
+    // half speed; the amplitude grows from 0 to 3 cm over the first 2 seconds (60 frames)
+    spring: scene({
+      label: '弹簧振子',
+      duration: sec(4),
+      background: '#ffffff',
+      layers: {
+        figure: layer('oscillator', {
+          ...full,
+          time: { speed: 0.5 },
+          keyframes: { 0: { params: { A: 0 } }, 60: { params: { A: 0.03 }, ease: 'outCubic' } },
+        }),
+      },
+    }),
     damping: scene({ label: '阻尼振动', duration: sec(3), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('damped', full) } }),
     slope: scene({ label: '斜面受力', duration: sec(3), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('incline', full) } }),
     apparatus: scene({ label: '斜轨与光电门', duration: sec(3), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('track', full) } }),

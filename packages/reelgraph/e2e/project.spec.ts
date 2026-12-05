@@ -65,7 +65,9 @@ test('baking writes the edits into video.tsx and empties the canvas layer', asyn
 
   // the page reloads with the new code and says what happened
   await expect(page.locator('.banner-ok')).toContainText('已把 1 处手动调整写进 video.tsx', { timeout: 15_000 });
-  expect(canvas()).toEqual({});
+  // the page reloads as soon as video.tsx is written; bake writes canvas.json once it has
+  // re-evaluated the new code, a moment later
+  await expect.poll(canvas).toEqual({});
   expect(source()).toContain('x: 99, y: 206, w: 1088, h: 230,');
   await tab(page, '画面');
   await sceneTab(page, '开场');

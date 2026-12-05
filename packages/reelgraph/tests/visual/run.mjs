@@ -21,7 +21,7 @@ import { PNG } from 'pngjs';
 import { openRenderPage } from '../../scripts/render-core.mjs';
 import { createProjectServer } from '../../scripts/vite-config.mjs';
 import { copyDemo, repoDir as repo } from '../demo-copy.mjs';
-import { checkFigures } from './figures.mjs';
+import { checkFigures, checkVideoFrame } from './figures.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const goldenDir = path.join(here, 'golden');
@@ -125,6 +125,8 @@ async function main() {
   }
   console.log('\n图示（examples/figures）：');
   failures.push(...(await checkFigures({ update })));
+  console.log('\n视频帧与静态图：');
+  failures.push(...(await checkVideoFrame()));
   if (failures.length) {
     console.error(`\n画面比对失败：\n  ${failures.join('\n  ')}\n差异图在 ${resultDir}。如果改动是有意的，运行 npm run test:visual -- --update 更新基准。`);
     process.exit(1);

@@ -13,13 +13,16 @@ export const canvas = (): any => JSON.parse(fs.readFileSync(canvasFile, 'utf8'))
 export const source = (): string => fs.readFileSync(sourceFile, 'utf8');
 export const writeSource = (text: string) => fs.writeFileSync(sourceFile, text);
 
-/** Put the project back as it is in the repository and open the editor on it. */
-export async function openEditor(page: Page) {
-  if (source() !== pristineSource) {
+/**
+ * Put the project back as it is in the repository and open the editor on it.
+ * `keepCanvas`: open the project as it is now (code and canvas.json untouched).
+ */
+export async function openEditor(page: Page, { keepCanvas = false }: { keepCanvas?: boolean } = {}) {
+  if (!keepCanvas && source() !== pristineSource) {
     writeSource(pristineSource);
     await page.waitForTimeout(1500); // let the dev server notice before the page loads
   }
-  fs.writeFileSync(canvasFile, '{}\n');
+  if (!keepCanvas) fs.writeFileSync(canvasFile, '{}\n');
   await page.goto('/');
   await expect(page.locator('.react-flow__node').first()).toBeVisible();
   await expect(page.locator('.save-status')).toContainText('canvas.json');

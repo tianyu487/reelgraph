@@ -65,6 +65,17 @@ function faceFor(family: string, cp: number): FaceSource | undefined {
   return sources.find((s) => s.family === family && s.ranges.some(([a, b]) => cp >= a && cp <= b));
 }
 
+/** Whether everything needed to shape these characters is already loaded (no waiting). */
+export function textReady(family: 'sans' | 'mono', text: string): boolean {
+  const fam = familyName(family);
+  for (const ch of text) {
+    if (ch in WHITESPACE) continue;
+    const face = faceFor(fam, ch.codePointAt(0)!) ?? (family === 'mono' ? faceFor(familyName('sans'), ch.codePointAt(0)!) : undefined);
+    if (face && !loaded.has(face)) return false;
+  }
+  return true;
+}
+
 /** Loads whatever is needed to shape these characters. */
 export async function loadText(family: 'sans' | 'mono', text: string): Promise<void> {
   const fam = familyName(family);

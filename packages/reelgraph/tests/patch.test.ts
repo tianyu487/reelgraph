@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { combinePatches, diff, mergePatch, resolveDoc } from '../src/core/patch';
+import { CODE_AT_EDIT, combinePatches, diff, findConflicts, joinCanvas, mergePatch, resolveDoc, splitCanvas, updateRecord } from '../src/core/patch';
 import type { VideoDoc } from '../src/core/types';
 
 const base = (): VideoDoc => ({
@@ -112,5 +112,41 @@ describe('regenerating the code under a canvas patch', () => {
     const { doc } = resolveDoc(base(), { assets: { logo: null } });
     expect(doc.scenes.intro.layers.logo).toBeUndefined();
     expect(doc.scenes.intro.layers.title).toBeDefined();
+  });
+});
+
+describe('what the code said when a manual edit was made', () => {
+  const moved = { scenes: { intro: { layers: { title: { x: 240 } } } } };
+
+  it('is kept beside the patch in canvas.json and is not part of the patch', () => {
+    const file = joinCanvas(moved, { 'scenes/intro/layers/title/x': 100 });
+    expect(file[CODE_AT_EDIT]).toEqual({ 'scenes/intro/layers/title/x': 100 });
+    expect(splitCanvas(file)).toEqual({ patch: moved, record: { 'scenes/intro/layers/title/x': 100 } });
+    expect(resolveDoc(base(), file).doc).toEqual(resolveDoc(base(), moved).doc); // ignored when drawing
+    expect(joinCanvas(moved, {})).toBe(moved);
+  });
+
+  it('records the code value at the first edit and keeps it until the user decides', () => {
+    const r1 = updateRecord({}, moved, base());
+    expect(r1).toEqual({ 'scenes/intro/layers/title/x': 100 });
+    // the code moves the title to 120; the record still says 100
+    const code2 = base();
+    code2.scenes.intro.layers.title.x = 120;
+    expect(updateRecord(r1, moved, code2)).toEqual(r1);
+    // an edit the code had nothing for is recorded as null; edits that are gone are dropped
+    const added = { assets: { note: { type: 'text', text: 'by hand' } } };
+    expect(updateRecord(r1, added, base())).toEqual({ 'assets/note': null });
+  });
+
+  it('reports edits whose code value has changed since', () => {
+    const record = updateRecord({}, moved, base());
+    expect(findConflicts(base(), moved, record)).toEqual([]);
+    const code2 = base();
+    code2.scenes.intro.layers.title.x = 120;
+    expect(findConflicts(code2, moved, record)).toEqual([{ path: ['scenes', 'intro', 'layers', 'title', 'x'], was: 100, now: 120, manual: 240 }]);
+    // the code now says the same as the manual edit: the edit disappears from the patch, no conflict
+    const code3 = base();
+    code3.scenes.intro.layers.title.x = 240;
+    expect(findConflicts(code3, diff(code3, resolveDoc(code3, moved).doc) ?? {}, record)).toEqual([]);
   });
 });

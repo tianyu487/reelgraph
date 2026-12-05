@@ -28,6 +28,12 @@ export interface TimeScan {
   samples: number;
 }
 
+/** Checks whose result can change with time: they read t, or a parameter that keyframes animate. */
+function timedChecks(c: CompiledDiagram, animated: string[] = []): Set<number> {
+  const moving = new Set(animated);
+  return new Set(c.checkInfo.filter((i) => i.usesTime || i.params.some((p) => moving.has(p))).map((i) => i.index));
+}
+
 /** Golden-section search for the time where `f` is smallest on [a, b]. */
 function lowest(f: (t: number) => number, a: number, b: number, tol: number): number {
   const r = (Math.sqrt(5) - 1) / 2;
@@ -61,13 +67,23 @@ function lowest(f: (t: number) => number, a: number, b: number, tol: number): nu
  */
 export function* scanTime(
   c: CompiledDiagram,
-  options: { from: number; to: number; overrides?: Record<string, number>; samples?: number },
+  options: {
+    from: number;
+    to: number;
+    overrides?: Record<string, number>;
+    /** Values that change with time (a layer's keyframed parameters), on top of `overrides`. */
+    overridesAt?: (t: number) => Record<string, number>;
+    /** Parameters those values animate: checks depending on them change with time too. */
+    animated?: string[];
+    samples?: number;
+  },
 ): Generator<number, TimeScan> {
-  const timed = new Set(c.checkInfo.filter((i) => i.usesTime).map((i) => i.index));
+  const timed = timedChecks(c, options.animated);
   if (!timed.size || !(options.to > options.from)) return { failures: [], samples: 0 };
   const N = Math.max(2, options.samples ?? 120);
   const overrides = options.overrides ?? {};
-  const at = (t: number) => buildScene(c, t, overrides, { forChecks: true }).checks.filter((r) => timed.has(r.index));
+  const at = (t: number) =>
+    buildScene(c, t, { ...overrides, ...options.overridesAt?.(t) }, { forChecks: true }).checks.filter((r) => timed.has(r.index));
   const times = Array.from({ length: N + 1 }, (_, i) => options.from + ((options.to - options.from) * i) / N);
   const results: CheckResult[][] = [];
   for (let i = 0; i <= N; i++) {
@@ -149,10 +165,19 @@ function random(seed: number) {
 /** Checks over the parameter ranges, at the given times (time-dependent checks) or at times[0]. */
 export function* scanRange(
   c: CompiledDiagram,
-  options: { overrides?: Record<string, number>; times: number[]; random?: number; seed?: number },
+  options: {
+    overrides?: Record<string, number>;
+    times: number[];
+    random?: number;
+    seed?: number;
+    /** Values that change with time (a layer's keyframed parameters): not varied, taken from here. */
+    overridesAt?: (t: number) => Record<string, number>;
+    animated?: string[];
+  },
 ): Generator<number, RangeScan> {
   const overrides = options.overrides ?? {};
-  const involved = [...new Set(c.checkInfo.flatMap((i) => i.params))].filter((p) => !c.model.quantities.get(p)?.fixed);
+  const animated = new Set(options.animated ?? []);
+  const involved = [...new Set(c.checkInfo.flatMap((i) => i.params))].filter((p) => !c.model.quantities.get(p)?.fixed && !animated.has(p));
   const views = Object.fromEntries(involved.map((p) => [p, paramView(c, p, overrides)]));
   const unbounded = involved.filter((p) => views[p].min === undefined || views[p].max === undefined);
   const free = involved.filter((p) => !unbounded.includes(p));
@@ -173,7 +198,7 @@ export function* scanRange(
     points.push(Object.fromEntries(free.map((p) => [p, views[p].min! + (views[p].max! - views[p].min!) * rnd()])));
   }
 
-  const timed = new Set(c.checkInfo.filter((i) => i.usesTime).map((i) => i.index));
+  const timed = timedChecks(c, options.animated);
   const times = options.times.length ? options.times : [c.asset.at ?? 0];
   const paramsOf = new Map(c.checkInfo.map((i) => [i.index, i.params]));
   const found = new Map<number, RangeFailure>();
@@ -183,7 +208,7 @@ export function* scanRange(
     const failedHere = new Set<number>();
     for (let ti = 0; ti < times.length; ti++) {
       const t = times[ti];
-      for (const r of buildScene(c, t, values, { forChecks: true }).checks) {
+      for (const r of buildScene(c, t, { ...values, ...options.overridesAt?.(t) }, { forChecks: true }).checks) {
         // checks that do not depend on time are evaluated once per point
         if ((ti > 0 && !timed.has(r.index)) || r.ok || failedHere.has(r.index)) continue;
         failedHere.add(r.index);

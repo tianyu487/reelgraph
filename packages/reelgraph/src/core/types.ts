@@ -105,6 +105,11 @@ export interface Keyframe {
   rotation?: number;
   opacity?: number;
   scale?: number;
+  /**
+   * Diagram layers: parameter values at this moment, in each parameter's own unit
+   * (as in `param(...)`), e.g. `{ A: 0.03 }`. Animated like the other properties.
+   */
+  params?: Record<string, number>;
   /** How the layer moves from the previous keyframe to this one. Default: inOutCubic. */
   ease?: EaseName;
 }
@@ -154,6 +159,12 @@ export interface Layer {
   style?: LayerStyle;
   /** Only for video and audio assets. */
   media?: MediaOptions;
+  /**
+   * Diagram layers: the diagram's time t (seconds) while the layer is shown is
+   * `from + speed × (frame since the layer appeared) / fps`. Default: from the
+   * diagram's `at` (or 0), speed 1. Speed 0.25 shows the physics four times slower.
+   */
+  time?: { from?: number; speed?: number };
   /**
    * Animation over time, keyed by frame number counted from the moment the
    * layer appears: `{ 0: { x: 96 }, 30: { x: 400, ease: 'outCubic' } }`.

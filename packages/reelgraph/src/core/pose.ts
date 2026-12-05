@@ -81,7 +81,7 @@ export function poseAt(layer: Layer, frame: number): Pose {
 }
 
 /** A complete keyframe for the pose, rounded to values that read well in a file. */
-export function poseToKeyframe(pose: Pose): Required<Omit<Keyframe, 'ease'>> {
+export function poseToKeyframe(pose: Pose): Required<Omit<Keyframe, 'ease' | 'params'>> {
   return {
     x: Math.round(pose.x),
     y: Math.round(pose.y),
@@ -91,4 +91,39 @@ export function poseToKeyframe(pose: Pose): Required<Omit<Keyframe, 'ease'>> {
     opacity: Math.round(pose.opacity * 100) / 100,
     scale: Math.round(pose.scale * 1000) / 1000,
   };
+}
+
+/**
+ * Diagram parameter values at a frame (counted from the moment the layer appears),
+ * from the keyframes that mention them, eased like the pose. Parameters no
+ * keyframe mentions are not in the result.
+ */
+export function paramsAt(layer: Layer, frame: number): Record<string, number> {
+  const list = keyframeList(layer).filter((k) => k.value.params && typeof k.value.params === 'object');
+  const out: Record<string, number> = {};
+  const names = new Set(list.flatMap((k) => Object.keys(k.value.params!)));
+  for (const name of names) {
+    let before: KeyframeEntry | undefined;
+    let after: KeyframeEntry | undefined;
+    for (const k of list) {
+      if (typeof k.value.params![name] !== 'number') continue;
+      if (k.frame <= frame) before = k;
+      else {
+        after = k;
+        break;
+      }
+    }
+    if (before && after) {
+      const from = before.value.params![name];
+      const to = after.value.params![name];
+      const t = (frame - before.frame) / (after.frame - before.frame);
+      out[name] = from + (to - from) * ease(after.value.ease, t);
+    } else if (before ?? after) out[name] = (before ?? after)!.value.params![name];
+  }
+  return out;
+}
+
+/** Names of the diagram parameters a layer's keyframes animate. */
+export function animatedParams(layer: Layer): string[] {
+  return [...new Set(keyframeList(layer).flatMap((k) => Object.keys(k.value.params ?? {})))];
 }

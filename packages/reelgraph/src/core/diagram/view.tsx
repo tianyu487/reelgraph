@@ -1,11 +1,15 @@
 /**
- * A diagram as a layer: drawn at the layer's time t = frame / fps, scaled to
- * the layer box. The same scene the static export writes, as React elements.
+ * A diagram as a layer: drawn at the diagram time t = from + speed × frame / fps
+ * (the layer's `time`), with parameter values from the layer's keyframes, scaled
+ * to the layer box. The same scene the static export writes, as React elements.
  */
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useFrame } from '../runtime';
 import { buildScene, compileDiagram, type CompiledDiagram, type Item } from './build';
-import { prepareDiagram } from './index';
+import { isPrepared, prepareDiagram } from './index';
+import { layerProblems, timeAt, timingOf } from './layer';
+import { paramsAt } from '../pose';
+import type { Layer } from '../types';
 import type { DiagramAsset } from './types';
 
 /** Work the export page must wait for before taking a screenshot. */
@@ -55,12 +59,23 @@ const errorStyle: CSSProperties = {
   whiteSpace: 'pre-wrap',
 };
 
-export function DiagramView({ asset, id, background = '#ffffff' }: { asset: DiagramAsset; id?: string; background?: string }) {
+export function DiagramView({
+  asset,
+  id,
+  layer,
+  background = '#ffffff',
+}: {
+  asset: DiagramAsset;
+  id?: string;
+  layer?: Layer;
+  background?: string;
+}) {
   const { frame, fps } = useFrame();
   const fresh = useMemo(() => compileDiagram(asset), [asset]);
   const stale = fresh.errors.length && keepLastValid && id ? lastValid.get(id) : undefined;
   const compiled = stale ?? fresh;
-  const [ready, setReady] = useState(() => prepared.has(compiled));
+  // fonts already loaded (another diagram, or on the server): draw at once, no empty first frame
+  const [ready, setReady] = useState(() => prepared.has(compiled) || isPrepared(compiled));
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -82,10 +97,12 @@ export function DiagramView({ asset, id, background = '#ffffff' }: { asset: Diag
   if (ready && id && !compiled.errors.length && compiled === fresh) lastValid.set(id, compiled);
   if (compiled.errors.length) return <div style={errorStyle}>{`图示有 ${compiled.errors.length} 处错误：\n${compiled.errors.slice(0, 6).join('\n')}`}</div>;
   if (loadError) return <div style={errorStyle}>{loadError}</div>;
-  if (!ready && !prepared.has(compiled)) return null;
+  if (!ready && !prepared.has(compiled) && !isPrepared(compiled)) return null;
 
-  const t = (asset.at ?? 0) + frame / fps;
-  const scene = buildScene(compiled, t);
+  const driven = layer ? layerProblems(compiled, layer) : { errors: [], warnings: [] };
+  if (driven.errors.length) return <div style={errorStyle}>{`图示图层有 ${driven.errors.length} 处错误：\n${driven.errors.join('\n')}`}</div>;
+  const t = timeAt(timingOf(asset, layer), frame, fps);
+  const scene = buildScene(compiled, t, layer ? paramsAt(layer, frame) : {});
   return (
     <svg
       viewBox={`0 0 ${scene.width} ${scene.height}`}

@@ -28,7 +28,10 @@ import {
   type ParamView,
 } from '../core/diagram/solve';
 import type { DiagramAsset, DiagramObject } from '../core/diagram/types';
+import { layerProblems, overridesAt, timingOf } from '../core/diagram/layer';
+import { animatedParams } from '../core/pose';
 import { layerRange } from '../core/timeline';
+import type { Layer } from '../core/types';
 import { cx } from './fields';
 import { checkpoint, edit, openDiagram, openScene, resetToCode, select, setView, useEditor } from './store';
 
@@ -92,30 +95,46 @@ function useCompiled(id: string, asset: DiagramAsset | undefined, t: number, ove
   return { fresh, shown, stale: !!fresh && shown !== fresh, problems, loadError };
 }
 
-/** Seconds the diagram is shown for: the layer's span, or just its static time. */
+/** Layers that show a diagram, as [sceneId, layerId, label]. */
+function layersOf(doc: ReturnType<typeof useEditor.getState>['doc'], id: string): { sceneId: string; layerId: string; label: string }[] {
+  const out: { sceneId: string; layerId: string; label: string }[] = [];
+  for (const [sceneId, scene] of Object.entries(doc.scenes)) {
+    for (const [layerId, layer] of Object.entries(scene.layers)) {
+      if (layer.asset === id) out.push({ sceneId, layerId, label: `${scene.label ?? sceneId} › ${layerId}` });
+    }
+  }
+  return out;
+}
+
+/**
+ * What is being edited and over which diagram times:
+ * - the diagram itself (opened from its tab, the flow canvas or the inspector): its own values,
+ *   at its own speed, over as long as it is first shown in the video;
+ * - the diagram in one video layer (opened from that layer): the layer's start, speed and
+ *   keyframed parameters.
+ */
 function useSpan(id: string, asset: DiagramAsset | undefined) {
   const doc = useEditor((s) => s.doc);
   const open = useEditor((s) => s.diagram);
   const at = asset?.at ?? 0;
-  let use = open?.sceneId && open.layerId ? { sceneId: open.sceneId, layerId: open.layerId } : null;
-  if (!use || doc.scenes[use.sceneId]?.layers[use.layerId]?.asset !== id) {
-    use = null;
-    for (const [sceneId, scene] of Object.entries(doc.scenes)) {
-      const layerId = Object.keys(scene.layers).find((l) => scene.layers[l].asset === id);
-      if (layerId) {
-        use = { sceneId, layerId };
-        break;
-      }
-    }
-  }
-  const scene = use && doc.scenes[use.sceneId];
-  const layer = scene && use && scene.layers[use.layerId];
-  const frames = scene && layer ? layerRange(scene, layer).duration : 1;
-  return { from: at, to: at + Math.max(0, frames - 1) / doc.fps, fps: doc.fps, where: use };
+  const uses = layersOf(doc, id);
+  const chosen = open?.id === id && open.sceneId && open.layerId && doc.scenes[open.sceneId]?.layers[open.layerId]?.asset === id ? { sceneId: open.sceneId, layerId: open.layerId } : null;
+  const shown = chosen ?? uses[0] ?? null;
+  const scene = shown && doc.scenes[shown.sceneId];
+  const layer: Layer | undefined = (chosen && doc.scenes[chosen.sceneId]?.layers[chosen.layerId]) || undefined;
+  const frames = scene && shown ? layerRange(scene, scene.layers[shown.layerId]).duration : 1;
+  const timing = asset && layer ? timingOf(asset, layer) : { from: at, speed: 1 };
+  const speed = timing.speed > 0 ? timing.speed : 1;
+  return { from: timing.from, to: timing.from + (speed * Math.max(0, frames - 1)) / doc.fps, fps: doc.fps, speed, where: chosen, layer, uses };
 }
 
+type Span = ReturnType<typeof useSpan>;
+
+/** Parameter values the layer's keyframes give at diagram time t. */
+const keyedAt = (span: Span) => (t: number) => (span.layer ? overridesAt(span.layer, { from: span.from, speed: span.speed }, t, span.fps) : {});
+
 /** Background scans, restarted when the diagram changes; sliced so the editor stays responsive. */
-function useScans(c: CompiledDiagram | null, span: { from: number; to: number; fps: number }) {
+function useScans(c: CompiledDiagram | null, span: Span) {
   const [time, setTime] = useState<TimeScan | null>(null);
   const [range, setRange] = useState<RangeScan | null>(null);
   const [progress, setProgress] = useState(0);
@@ -126,10 +145,13 @@ function useScans(c: CompiledDiagram | null, span: { from: number; to: number; f
     if (!c) return;
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
-    const timed = c.checkInfo.some((i) => i.usesTime) && span.to > span.from;
+    const animated = span.layer ? animatedParams(span.layer) : [];
+    const keyed = keyedAt(span);
+    const timed = (c.checkInfo.some((i) => i.usesTime) || animated.length > 0) && span.to > span.from;
     const times = timed ? Array.from({ length: 25 }, (_, i) => span.from + ((span.to - span.from) * i) / 24) : [c.asset.at ?? 0];
-    const timeGen = scanTime(c, { from: span.from, to: span.to, samples: Math.max(120, Math.round((span.to - span.from) * span.fps)) });
-    const rangeGen = scanRange(c, { times });
+    const samples = Math.max(120, Math.round(((span.to - span.from) / span.speed) * span.fps));
+    const timeGen = scanTime(c, { from: span.from, to: span.to, samples, overridesAt: keyed, animated });
+    const rangeGen = scanRange(c, { times, overridesAt: keyed, animated });
     let phase: 'time' | 'range' = 'time';
     const slice = () => {
       if (stop) return;
@@ -156,7 +178,7 @@ function useScans(c: CompiledDiagram | null, span: { from: number; to: number; f
       stop = true;
       clearTimeout(timer);
     };
-  }, [c, span.from, span.to, span.fps]);
+  }, [c, span.from, span.to, span.fps, span.speed, span.layer]);
   return { time, range, progress };
 }
 
@@ -248,7 +270,7 @@ export function DiagramEditor() {
     if (open?.sceneId && open.layerId && open.sceneId === s.sceneId) {
       const scene = s.doc.scenes[open.sceneId];
       const layer = scene?.layers[open.layerId];
-      if (scene && layer) return span.from + Math.max(0, s.frame - layerRange(scene, layer).start) / s.doc.fps;
+      if (scene && layer) return span.from + (span.speed * Math.max(0, s.frame - layerRange(scene, layer).start)) / s.doc.fps;
     }
     return span.from;
   });
@@ -257,7 +279,10 @@ export function DiagramEditor() {
   const [highlight, setHighlight] = useState<{ objects: string[]; check: number } | null>(null);
   const [preview, setPreview] = useState<{ values: Record<string, number>; where: string } | null>(null);
   const tClamped = Math.min(Math.max(t, span.from), span.to);
-  const { fresh, shown, stale, problems, loadError } = useCompiled(id ?? '', asset, tClamped, preview?.values ?? {});
+  const keyed = keyedAt(span)(tClamped);
+  const values = { ...keyed, ...preview?.values };
+  const animated = span.layer ? animatedParams(span.layer) : [];
+  const { fresh, shown, stale, problems, loadError } = useCompiled(id ?? '', asset, tClamped, values);
   const [chooser, setChooser] = useState<{ object: string; x: number; y: number; candidates: string[] } | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
   const [strobe, setStrobe] = useState(false);
@@ -294,8 +319,12 @@ export function DiagramEditor() {
   }
 
   const showStrobe = strobe && !!shown?.snapshotTimes;
-  const scene = shown ? (showStrobe ? buildFigure(shown, preview?.values ?? {}) : buildScene(shown, tClamped, preview?.values ?? {})) : null;
-  const usesTime = !!shown && [...shown.model.quantities.values()].some((q) => q.kind === 'derived' && q.usesTime) || !!shown?.checkInfo.some((i) => i.usesTime);
+  const scene = shown ? (showStrobe ? buildFigure(shown, preview?.values ?? {}) : buildScene(shown, tClamped, values)) : null;
+  const usesTime =
+    animated.length > 0 ||
+    (!!shown && [...shown.model.quantities.values()].some((q) => q.kind === 'derived' && q.usesTime)) ||
+    !!shown?.checkInfo.some((i) => i.usesTime);
+  const driven = shown && span.layer ? layerProblems(shown, span.layer, `图层 ${span.where?.layerId ?? ''} `) : { errors: [], warnings: [] };
 
   const toPage = (e: { clientX: number; clientY: number }): [number, number] => {
     const svg = svgRef.current!;
@@ -324,7 +353,7 @@ export function DiagramEditor() {
     const anchor = nearestAnchor(scene.anchors, object, p);
     const start = anchor ? scene.anchors[`${object}.${anchor}`] : p;
     let session: DragSession | undefined;
-    if (param && anchor) session = startDrag(shown, { object, anchor, param, t: tClamped });
+    if (param && anchor) session = startDrag(shown, { object, anchor, param, t: tClamped, overrides: keyed });
     drag.current = { object, down: p, start: [start[0], start[1]], mode: param ? 'param' : 'literal', session, compiled: shown, changed: false };
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     if (session) setTip({ x: e.clientX, y: e.clientY, text: `拖动改变 ${session.param.label ?? ''} ${param} = ${describeValue(session.param)}`, kind: 'info' });
@@ -338,7 +367,12 @@ export function DiagramEditor() {
     const object = pickObject(scene, e, p);
     setSelected(object);
     if (!object) return;
-    const candidates = dragCandidates(shown, object);
+    const all = dragCandidates(shown, object);
+    const candidates = all.filter((p) => !animated.includes(p));
+    if (all.length > 0 && candidates.length === 0) {
+      setTip({ x: e.clientX, y: e.clientY, text: `${object} 只取决于由图层关键帧控制的参数（${all.join('、')}），在关键帧里修改它们`, kind: 'info' });
+      return;
+    }
     if (candidates.length === 0) return beginDrag(e, object, null);
     const remembered = choices.get(`${id}/${object}`);
     const hint = shown.info[object]?.drag;
@@ -386,8 +420,9 @@ export function DiagramEditor() {
   };
 
   const onPointerUp = () => {
+    // a message about why nothing can be dragged stays until the next press
+    if (drag.current) setTip(null);
     drag.current = null;
-    setTip(null);
   };
 
   const choose = (object: string, param: string) => {
@@ -413,6 +448,25 @@ export function DiagramEditor() {
             </select>
           )}
           <strong className="diagram-title">{asset.label ?? id}</strong>
+          {span.uses.length > 0 && (
+            <select
+              className="diagram-context"
+              aria-label="编辑的对象"
+              title="图示本身：静态图和它自己的参数值。视频图层：按这个图层的速度和关键帧显示。"
+              value={span.where ? `${span.where.sceneId}/${span.where.layerId}` : ''}
+              onChange={(e) => {
+                const [sceneId, layerId] = e.target.value.split('/');
+                openDiagram(id, e.target.value ? { sceneId, layerId } : undefined);
+              }}
+            >
+              <option value="">图示本身</option>
+              {span.uses.map((u) => (
+                <option key={`${u.sceneId}/${u.layerId}`} value={`${u.sceneId}/${u.layerId}`}>
+                  视频图层：{u.label}
+                </option>
+              ))}
+            </select>
+          )}
           {usesTime && span.to > span.from && (
             <label className="diagram-time">
               <span>t</span>
@@ -557,13 +611,14 @@ export function DiagramEditor() {
       <aside className="inspector diagram-panel">
         {shown && scene && (
           <>
-            <ParamsPanel c={shown} id={id} base={base.assets[id] as DiagramAsset | undefined} />
+            <ParamsPanel c={shown} id={id} base={base.assets[id] as DiagramAsset | undefined} keyed={keyed} layerId={span.where?.layerId} />
             {selected && shown.info[selected] && (
               <ObjectPanel key={selected} c={shown} problems={problems} id={id} object={selected} onChoose={(p) => choose(selected, p)} />
             )}
             <ChecksPanel
               c={shown}
               scene={scene}
+              driven={driven}
               time={scans.time}
               range={scans.range}
               progress={scans.progress}
@@ -582,7 +637,19 @@ export function DiagramEditor() {
   );
 }
 
-function ParamsPanel({ c, id, base }: { c: CompiledDiagram; id: string; base: DiagramAsset | undefined }) {
+function ParamsPanel({
+  c,
+  id,
+  base,
+  keyed,
+  layerId,
+}: {
+  c: CompiledDiagram;
+  id: string;
+  base: DiagramAsset | undefined;
+  keyed: Record<string, number>;
+  layerId?: string;
+}) {
   const names = [...c.model.quantities.values()].filter((q) => q.kind === 'param').map((q) => q.name);
   if (!names.length) return null;
   return (
@@ -591,13 +658,19 @@ function ParamsPanel({ c, id, base }: { c: CompiledDiagram; id: string; base: Di
         <h3>参数</h3>
       </div>
       {names.map((name) => (
-        <ParamRow key={name} p={paramView(c, name)} id={id} code={base?.params?.[name]?.value} />
+        <ParamRow
+          key={name}
+          p={paramView(c, name, keyed)}
+          id={id}
+          code={base?.params?.[name]?.value}
+          animatedBy={name in keyed ? (layerId ?? '图层') : undefined}
+        />
       ))}
     </section>
   );
 }
 
-function ParamRow({ p, id, code }: { p: ParamView; id: string; code: number | undefined }) {
+function ParamRow({ p, id, code, animatedBy }: { p: ParamView; id: string; code: number | undefined; animatedBy?: string }) {
   const shownValue = showUnit(p, p.value);
   const [text, setText] = useState(shortNumber(shownValue));
   const [problem, setProblem] = useState('');
@@ -605,7 +678,8 @@ function ParamRow({ p, id, code }: { p: ParamView; id: string; code: number | un
   useEffect(() => {
     if (!focused.current) setText(shortNumber(showUnit(p, p.value)));
   }, [p.value, p.show, p.unit]);
-  const overridden = code !== undefined && code !== p.value;
+  const overridden = !animatedBy && code !== undefined && code !== p.value;
+  const locked = p.fixed || !!animatedBy;
   const apply = (raw: string, history = true) => {
     const v = Number(raw);
     if (raw.trim() === '' || !Number.isFinite(v)) return setProblem('不是数字');
@@ -633,6 +707,11 @@ function ParamRow({ p, id, code }: { p: ParamView; id: string; code: number | un
           <code>{p.name}</code>
         </span>
         {p.fixed && <span className="badge badge-code" title="固定参数：不参与拖动，也不在取值范围内检查">固定</span>}
+        {animatedBy && (
+          <span className="badge badge-canvas" title={`由图层 ${animatedBy} 的关键帧控制：这里显示当前时刻的值。在关键帧里修改。`}>
+            关键帧
+          </span>
+        )}
         {overridden && (
           <button
             className="reset"
@@ -649,7 +728,7 @@ function ParamRow({ p, id, code }: { p: ParamView; id: string; code: number | un
           <input
             type="number"
             value={text}
-            disabled={p.fixed}
+            disabled={locked}
             aria-label={`${p.name}（${p.show || '无单位'}）`}
             step={showUnit(p, precisionOf(p))}
             onFocus={() => (focused.current = true)}
@@ -665,7 +744,7 @@ function ParamRow({ p, id, code }: { p: ParamView; id: string; code: number | un
           />
           {p.show && <span className="num-suffix">{p.show}</span>}
         </label>
-        {lo !== undefined && hi !== undefined && !p.fixed && (
+        {lo !== undefined && hi !== undefined && !locked && (
           <input
             type="range"
             min={lo}
@@ -828,6 +907,7 @@ function ExprField({ id, object, label, path }: { id: string; object: string; la
 function ChecksPanel({
   c,
   scene,
+  driven,
   time,
   range,
   progress,
@@ -837,6 +917,7 @@ function ChecksPanel({
 }: {
   c: CompiledDiagram;
   scene: Scene;
+  driven: { errors: string[]; warnings: string[] };
   time: TimeScan | null;
   range: RangeScan | null;
   progress: number;
@@ -861,7 +942,7 @@ function ChecksPanel({
         <span className={cx('check-sum', failed ? 'is-bad' : 'is-good')}>{count === 0 ? '没有检查' : failed ? `${failed} 项未通过` : '全部通过'}</span>
       </div>
       {count === 0 && <p className="note">用 holds、attached、inside、noOverlap 为这张图写检查（见 AGENTS.md）。</p>}
-      {scene.errors.map((m) => (
+      {[...driven.errors, ...driven.warnings, ...scene.errors].map((m) => (
         <p key={m} className="note note-error">
           {m}
         </p>

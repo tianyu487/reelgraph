@@ -95,6 +95,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Install FFmpeg (the export test)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Check Chrome
         run: google-chrome --version
       - run: npm run test:e2e

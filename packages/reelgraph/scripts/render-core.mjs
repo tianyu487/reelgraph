@@ -251,6 +251,8 @@ export async function renderStills({ url, frames, outDir, scale = 1 }) {
 export async function renderVideo({ url, out, scale = 1, crf = 18, onProgress }) {
   out = path.resolve(out);
   fs.mkdirSync(path.dirname(out), { recursive: true });
+  // Before starting Chrome: a missing FFmpeg is said plainly, not found after the first frames.
+  await ffmpeg(['-version']);
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'reelgraph-'));
   const silent = path.join(tmpDir, 'picture.mp4');
 
@@ -278,7 +280,8 @@ export async function renderVideo({ url, out, scale = 1, crf = 18, onProgress })
     );
     let encoderError = '';
     encoder.stderr.on('data', (chunk) => (encoderError += chunk));
-    const closed = once(encoder, 'close');
+    // not once(encoder, 'close'): that rejects with the raw spawn error, which nothing awaits yet
+    const closed = new Promise((resolve) => encoder.on('close', (code) => resolve([code])));
     const failed = new Promise((_, reject) =>
       encoder.on('error', (err) =>
         reject(new Error(err.code === 'ENOENT' ? '找不到 FFmpeg。请安装 FFmpeg，或用 FFMPEG_PATH 指定路径。' : err.message)),

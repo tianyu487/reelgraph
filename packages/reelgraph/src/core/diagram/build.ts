@@ -21,7 +21,9 @@ import {
   toSI,
   type CompiledModel,
   type Dims,
+  type AxisRange,
   type Frame,
+  type FramePiece,
   type ModelExpression,
   type FitInfo,
 } from '../expr';
@@ -30,6 +32,9 @@ import { sampleCurve } from './sample';
 import { decimalsFor, linearTicks, logTicks, niceStep } from './ticks';
 import { COLORMAPS, colourAt } from './colormaps';
 import { contourLines } from './contour';
+import { boxStats } from './boxstats';
+import { normalQuantile, studentQuantile } from '../numeric/stats';
+import type { FitResult } from '../numeric/fit';
 import { n, polyline } from './svgpath';
 import { familyName, shapeText } from './text';
 import type { AxisSpec, Check, DataTable, DiagramAsset, DiagramObject, Expr, Point, Shape, Style, TextStyle } from './types';
@@ -212,8 +217,10 @@ export interface Scene {
   errors: string[];
   /** Outlines of objects as polylines (page mm), for pointOn. */
   paths: Record<string, [number, number][][]>;
-  /** Every text size used, in pt (formulas included). For journal presets. */
+  /** Every text size used, in pt (formulas included), panel letters apart. For journal presets. */
   textSizes: number[];
+  /** Panel letters (a, b, …) with their size in pt and weight, checked by their own preset rule. */
+  panelLabels?: { text: string; size: number; weight: number }[];
 }
 
 type Values = Record<string, number>;
@@ -226,6 +233,8 @@ interface Out {
   /** The object's outline as a polyline, for points placed on it (pointOn). */
   path(points: (readonly [number, number])[]): void;
   textSize(pt: number): void;
+  /** A panel letter (journals have their own rule for them), instead of textSize. */
+  panelLabel?(label: { text: string; size: number; weight: number }): void;
   anchor(name: string, p: [number, number]): void;
   extend(points: (readonly [number, number])[], pad?: number): void;
   box(b: Box): void;
@@ -321,8 +330,21 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
 
   const frames = new Map<string, Frame>();
   frames.set('page', makeFrame({ origin: [0, 0], scale: '1 mm = 1 mm' }));
-  for (const [name, spec] of Object.entries(asset.frames ?? {})) {
+  // `x: { same: 'other' }` takes that plot frame's axis (range, log, breaks): panels that share an axis
+  const sameAxis = (name: string, which: 'x' | 'y', seen: string[] = []): AxisRange => {
+    const spec = asset.frames?.[name];
+    if (!spec || !('box' in spec)) throw new Error(`${seen.length ? `${seen[seen.length - 1]} 的 ${which}.same：` : ''}${name} 不是数据坐标系（frame({ box, x, y })）`);
+    const a = spec[which];
+    if (a && 'same' in a) {
+      if (seen.includes(a.same) || a.same === name) throw new Error(`${which}.same 绕成了一个圈：${[...seen, name, a.same].join(' → ')}`);
+      return sameAxis(a.same, which, [...seen, name]);
+    }
+    return a as AxisRange;
+  };
+  for (const [name, raw] of Object.entries(asset.frames ?? {})) {
     try {
+      let spec = raw;
+      if ('box' in raw) spec = { ...raw, x: sameAxis(name, 'x'), y: sameAxis(name, 'y') };
       frames.set(name, makeFrame(spec));
     } catch (e) {
       err(`frames.${name}`, e instanceof Error ? e.message : String(e));
@@ -559,6 +581,13 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
   // ---- helpers for data plots ------------------------------------------------------------
   /** The fill of a band, bars or histogram: `fill`, else the stroke colour, else blue. */
   const bandFill = (o: Style) => colour(o.fill) ?? colour(o.stroke) ?? PALETTE.blue;
+  /**
+   * How many standard errors a fit's band spans: `sigma` as given, or for a confidence `level` the
+   * two-sided quantile — normal when σ of the data was given (covariance not estimated from the
+   * scatter), Student's t with the fit's degrees of freedom when it was not.
+   */
+  const bandFactor = (r: FitResult, level: number | undefined, sigma: number | undefined) =>
+    sigma !== undefined ? sigma : r.absoluteSigma ? normalQuantile((1 + level!) / 2) : studentQuantile((1 + level!) / 2, r.dof);
   /** An expression of local variables, checked to give `dims` (null: any number). */
   const exprOf = (path: string, src: string | undefined, locals: Record<string, Dims>, dims: Dims | null, ...vars: string[]): ModelExpression | null => {
     if (typeof src !== 'string') {
@@ -615,7 +644,33 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
    * sampling runs over log10(u); a value ≤ 0 on a log y axis is an error, not a gap; on a
    * plot frame the curve is clipped to the box.
    */
+  /** The pieces of a plot frame: one per pair of kept intervals of a broken frame, else the frame itself. */
+  const piecesOf = (f: Frame): FramePiece[] =>
+    f.pieces ?? (f.box ? [{ box: f.box, xRange: f.xRange!, yRange: f.yRange!, toPage: f.toPage }] : []);
+  /** The break of a broken axis a value falls in (strictly inside), or null. */
+  const inBreak = (breaks: [number, number][] | undefined, v: number) => breaks?.find(([p, q]) => v > p && v < q) ?? null;
+  const fmtSI = (v: number) => String(Number(v.toPrecision(6)));
+  /**
+   * A polyline of data points (SI) on a plot frame, as page pieces: on a broken frame each piece maps
+   * it with its own (continued) scale and cuts it to its rectangle, so a line crossing a break stops at
+   * both edges of the gap.
+   */
+  const dataPieces = (f: Frame, pts: readonly (readonly [number, number])[]): [number, number][][] => {
+    if (!f.pieces) return [pts.map((p) => f.toPage(p))];
+    return f.pieces.flatMap((P) => clipPieces([pts.map((p) => P.toPage(p))], P.box));
+  };
+
   const curveOnFrame = (f: Frame, path: string, yAt: (u: number) => number, a: number, b: number): [number, number][][] => {
+    if (f.pieces) {
+      // each piece on its own: sampled over its x interval, cut to its rectangle
+      return f.pieces.flatMap((P) => {
+        const lo = Math.max(a, P.xRange[0]);
+        const hi = Math.min(b, P.xRange[1]);
+        if (!(hi > lo)) return [];
+        const sub = { ...f, pieces: undefined, box: P.box, toPage: P.toPage, xLog: false, yLog: false } as Frame;
+        return curveOnFrame(sub, path, yAt, lo, hi);
+      });
+    }
     let bad: number | null = null;
     const map = (u: number): [number, number] => {
       const y = yAt(u);
@@ -637,7 +692,14 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
   const MINOR = 0.7;
   const boxAxes = (path: string, o: Extract<DiagramObject, { type: 'axes' }>, f: Frame): Draw | null => {
     const B = f.box!;
-    const sides: { which: 'x' | 'y'; spec: AxisSpec; side: 'bottom' | 'top' | 'left' | 'right'; title: string | null; step: ((v: Values) => number) | null }[] = [];
+    const sides: {
+      which: 'x' | 'y';
+      spec: AxisSpec;
+      side: 'bottom' | 'top' | 'left' | 'right';
+      title: string | null;
+      step: ((v: Values) => number) | null;
+      categories: (string | null)[] | null;
+    }[] = [];
     for (const which of ['x', 'y'] as const) {
       const spec = o[which];
       if (!spec) continue;
@@ -658,7 +720,20 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
       if (log && spec.ticks !== undefined) err(`${p}.ticks`, '对数轴的刻度固定在 10 的整数次幂（不足一个数量级时在 1、2、5 倍处），不用写 ticks');
       if (log && typeof spec.minor === 'number') err(`${p}.minor`, '对数轴的次刻度在 2…9 倍处；写 minor: false 可以去掉');
       const step = spec.ticks === undefined ? null : scalar(`${p}.ticks`, spec.ticks, dims);
-      sides.push({ which, spec, side, title: textOf(`${p}.title`, spec.title), step });
+      let categories: (string | null)[] | null = null;
+      if (spec.categories !== undefined) {
+        if (!Array.isArray(spec.categories) || !spec.categories.length) err(`${p}.categories`, "categories 应是名称列表，例如 ['对照', '处理']，依次画在 1、2、… 处");
+        else if (log) err(`${p}.categories`, '对数轴不能用 categories');
+        else if (spec.ticks !== undefined || spec.minor !== undefined) err(`${p}.categories`, '用 categories 时不要再写 ticks 或 minor：刻度就在 1、2、… 处');
+        else if (!dimsEqual(dims, NONE)) err(`${p}.categories`, `categories 画在 1、2、… 处，这根轴应是无量纲的，这里是 ${describeDims(dims)}`);
+        else {
+          const [lo, hi] = (which === 'x' ? f.xRange : f.yRange)!;
+          if (!(lo < 1 && hi > spec.categories.length)) err(`${p}.categories`, `${spec.categories.length} 个类别画在 1…${spec.categories.length} 处，坐标范围要包住它们，例如 range: [0.5, ${spec.categories.length + 0.5}]`);
+          categories = spec.categories.map((c, i) => textOf(`${p}.categories[${i}]`, c));
+        }
+      }
+      if (spec.labels !== undefined && typeof spec.labels !== 'boolean') err(`${p}.labels`, 'labels 写 false 可以去掉刻度数字和标题（共用坐标轴的内侧面板）');
+      sides.push({ which, spec, side, title: spec.labels === false ? null : textOf(`${p}.title`, spec.title), step, categories });
     }
     if (!sides.length) {
       err(path, '坐标轴至少要有 x 或 y');
@@ -666,34 +741,85 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
     }
     const tickSize = o.size ?? (style.textSize ?? 9) - 1;
     const withBox = o.box ?? sides.length === 2;
-    return (v, _an, out) => {
+    return (v, _an, outer) => {
+      // how far up and left everything drawn reaches (tick numbers, titles): for panel letters
+      let reachX = B.x0;
+      let reachY = B.y0;
+      const out: Out = {
+        ...outer,
+        extend: (pts, pad = 0) => {
+          for (const [x, y] of pts) {
+            reachX = Math.min(reachX, x - pad);
+            reachY = Math.min(reachY, y - pad);
+          }
+          outer.extend(pts, pad);
+        },
+        box: (b) => {
+          reachX = Math.min(reachX, b.x0);
+          reachY = Math.min(reachY, b.y0);
+          outer.box(b);
+        },
+      };
       const st = { ...strokeStyle(o), dash: undefined, fill: 'none' };
+      const pieces = piecesOf(f);
       if (withBox) {
-        const r: [number, number][] = [[B.x0, B.y0], [B.x1, B.y0], [B.x1, B.y1], [B.x0, B.y1]];
-        out.item({ ...st, d: polyline(r, true) });
-        out.extend(r, st.width! / 2);
+        // a broken frame: every piece has its own box
+        for (const P of pieces) {
+          const r: [number, number][] = [[P.box.x0, P.box.y0], [P.box.x1, P.box.y0], [P.box.x1, P.box.y1], [P.box.x0, P.box.y1]];
+          out.item({ ...st, d: polyline(r, true) });
+          out.extend(r, st.width! / 2);
+        }
       }
       const lbl: TextStyle = { size: tickSize, color: o.color };
-      for (const { which, spec, side, title, step } of sides) {
+      for (const { which, spec, side, title, step, categories } of sides) {
         const u = spec.unit ? parseUnit(spec.unit) : { mul: 1, div: 1 };
         const toDisp = (si: number) => (si * u.div) / u.mul;
         const toSIv = (d: number) => (d * u.mul) / u.div;
         const [lo, hi] = (which === 'x' ? f.xRange : f.yRange)!;
         const log = which === 'x' ? f.xLog : f.yLog;
         const stepDisp = step ? toDisp(step(v)) : undefined;
-        const ticks = log
-          ? logTicks(toDisp(lo), toDisp(hi), spec.minor !== false)
-          : linearTicks(toDisp(lo), toDisp(hi), stepDisp, typeof spec.minor === 'number' ? spec.minor : 0);
+        const breaks = which === 'x' ? f.xBreaks : f.yBreaks;
+        const ticks = (
+          categories
+            ? categories.map((label, i) => ({ value: i + 1, major: true, label: label ?? '' }))
+            : log
+              ? logTicks(toDisp(lo), toDisp(hi), spec.minor !== false)
+              : linearTicks(toDisp(lo), toDisp(hi), stepDisp, typeof spec.minor === 'number' ? spec.minor : 0)
+        ).filter((t) => !inBreak(breaks, toSIv(t.value))); // no ticks inside a gap
         const decimals = log || !ticks.length ? 0 : decimalsFor(stepDisp ?? niceStep(toDisp(lo), toDisp(hi)));
         const horizontal = which === 'x';
         // the edge, and the direction ticks point (outwards by default)
         const edge = side === 'bottom' ? B.y1 : side === 'top' ? B.y0 : side === 'left' ? B.x0 : B.x1;
         const outward = side === 'bottom' || side === 'right' ? 1 : -1;
         const dir = (spec.tickDir ?? 'out') === 'out' ? outward : -outward;
-        const line: [number, number][] = horizontal ? [[B.x0, edge], [B.x1, edge]] : [[edge, B.y1], [edge, B.y0]];
+        // the axis line: one stretch per kept interval of a broken axis
+        const stretches = horizontal
+          ? [...new Map(pieces.map((P) => [`${P.box.x0},${P.box.x1}`, [P.box.x0, P.box.x1]])).values()]
+          : [...new Map(pieces.map((P) => [`${P.box.y0},${P.box.y1}`, [P.box.y0, P.box.y1]])).values()];
         if (!withBox) {
-          out.item({ ...st, d: polyline(line) });
-          out.extend(line, st.width! / 2);
+          for (const [a, b] of stretches) {
+            const line: [number, number][] = horizontal ? [[a, edge], [b, edge]] : [[edge, b], [edge, a]];
+            out.item({ ...st, d: polyline(line) });
+            out.extend(line, st.width! / 2);
+          }
+        }
+        // break marks: a short slanted stroke on each side of every gap
+        if (breaks?.length) {
+          const marks: string[] = [];
+          for (let i = 0; i + 1 < stretches.length; i++) {
+            const sorted = [...stretches].sort((p, q) => p[0] - q[0]);
+            // on the axis' edge, and on the opposite edge too when the box is drawn
+            const opposite = side === 'bottom' ? B.y0 : side === 'top' ? B.y1 : side === 'left' ? B.x1 : B.x0;
+            for (const e of withBox ? [edge, opposite] : [edge])
+              for (const at of [sorted[i][1], sorted[i + 1][0]]) {
+                const m: [number, number][] = horizontal
+                  ? [[at - 0.5, e + 0.9], [at + 0.5, e - 0.9]]
+                  : [[e - 0.9, at + 0.5], [e + 0.9, at - 0.5]];
+                marks.push(polyline(m));
+                out.extend(m, st.width! / 2);
+              }
+          }
+          out.item({ ...st, d: marks.join('') });
         }
         const labelGap = (dir === outward ? MAJOR : 0) + 0.8;
         const boxes: Box[] = [];
@@ -707,9 +833,13 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
           out.extend([a, b], st.width! / 2);
           if (!t.major) continue;
           if (o.grid) {
-            const g: [number, number][] = horizontal ? [[at, B.y0], [at, B.y1]] : [[B.x0, at], [B.x1, at]];
-            out.item({ ...st, d: polyline(g), stroke: '#BBBBBB', width: 0.25 * PT });
+            // across every piece the value is in (each kept interval of the other axis)
+            const g = pieces
+              .filter((P) => (horizontal ? at >= P.box.x0 - 1e-9 && at <= P.box.x1 + 1e-9 : at >= P.box.y0 - 1e-9 && at <= P.box.y1 + 1e-9))
+              .map((P) => polyline(horizontal ? [[at, P.box.y0], [at, P.box.y1]] : [[P.box.x0, at], [P.box.x1, at]]));
+            out.item({ ...st, d: g.join(''), stroke: '#BBBBBB', width: 0.25 * PT });
           }
+          if (spec.labels === false) continue;
           const text = (t.label ?? formatValue(t.value, '', `.${decimals}f`)).replace(/[{}]/g, (c) => (t.label ? c : c + c));
           const pos: [number, number] = horizontal ? [at, edge + outward * labelGap] : [edge + outward * labelGap, at];
           boxes.push(
@@ -737,6 +867,8 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
       }
       out.anchor('bottomLeft', [B.x0, B.y1]);
       out.anchor('topRight', [B.x1, B.y0]);
+      out.anchor('topLeft', [B.x0, B.y0]);
+      out.anchor('reach', [reachX, reachY]);
     };
   };
 
@@ -752,6 +884,10 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
     const c = table.columns[col];
     if (!c) {
       err(path, `数据里没有 "${col}" 列（有：${Object.keys(table.columns).join('、')}）`);
+      return null;
+    }
+    if (c.unit === 'text') {
+      err(path, `"${col}" 是文字列（unit 'text'），只能用来分组（by），不能当数值画`);
       return null;
     }
     let u;
@@ -1069,12 +1205,18 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
       }
       case 'band': {
         const fill = bandFill(o);
-        const poly = (pts: [number, number][], out: Out) => {
-          const shape = f.box ? clipPolygon(pts, f.box) : pts;
-          if (shape.length < 3) return;
-          out.item({ d: polyline(shape, true), fill, opacity: o.opacity ?? 0.25, stroke: 'none' });
-          out.extend(shape, 0);
+        // a polygon in data (SI) or page coordinates, cut to the box (each piece of a broken frame)
+        const poly = (shapes: [number, number][][], out: Out) => {
+          const ds: string[] = [];
+          for (const shape of shapes) {
+            if (shape.length < 3) continue;
+            ds.push(polyline(shape, true));
+            out.extend(shape, 0);
+          }
+          if (ds.length) out.item({ d: ds.join(''), fill, opacity: o.opacity ?? 0.25, stroke: 'none' });
         };
+        const dataPolygon = (pts: [number, number][]) =>
+          f.box ? piecesOf(f).map((P) => clipPolygon(pts.map((p) => P.toPage(p)), P.box)) : [pts.map((p) => f.toPage(p))];
         if (o.data !== undefined) {
           const table = tables[o.data];
           if (!table) err(`${path}.data`, `没有名为 ${o.data} 的数据`);
@@ -1091,16 +1233,79 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
               const tol = (a: number, b: number) => 1e-12 * Math.max(Math.abs(a), Math.abs(b));
               xs.forEach((x, i) => {
                 if (x < xlo - tol(xlo, xhi) || x > xhi + tol(xlo, xhi) || lo[i] < ylo - tol(ylo, yhi) || hi[i] > yhi + tol(ylo, yhi)) bad.push(`第 ${i + 1} 行在坐标范围外`);
+                else if (inBreak(f.xBreaks, x) || inBreak(f.yBreaks, lo[i]) || inBreak(f.yBreaks, hi[i])) bad.push(`第 ${i + 1} 行落在断轴的断口里`);
               });
             }
             if (bad.length) err(path, `${bad.slice(0, 5).join('；')}${bad.length > 5 ? `；另有 ${bad.length - 5} 行` : ''}。请调整坐标系的 range，或检查数据`);
             else
               draw = (_v, _an, out) => {
-                const upper = xs.map((x, i) => f.toPage([x, hi[i]]));
-                const lower = xs.map((x, i) => f.toPage([x, lo[i]])).reverse();
-                poly([...upper, ...lower], out);
+                const upper = xs.map((x, i) => [x, hi[i]] as [number, number]);
+                const lower = xs.map((x, i) => [x, lo[i]] as [number, number]).reverse();
+                poly(dataPolygon([...upper, ...lower]), out);
               };
           }
+        } else if (o.fit !== undefined) {
+          // the confidence band of a fitted curve: y(x) ± k·√(gᵀ C g), g = ∂y/∂p at x, C the covariance
+          const fit = model.fits.get(o.fit);
+          if (!fit) {
+            err(`${path}.fit`, asset.fits?.[o.fit] ? `拟合 ${o.fit} 有错误，见上` : `没有名为 ${o.fit} 的拟合`);
+            break;
+          }
+          if (!dimsEqual(fit.xDims, f.x.dims) || !dimsEqual(fit.yDims, f.y.dims)) {
+            err(`${path}.fit`, `拟合 ${o.fit} 是 ${describeDims(fit.yDims)} 对 ${describeDims(fit.xDims)}，和坐标系的 ${describeDims(f.y.dims)} 对 ${describeDims(f.x.dims)} 不一致`);
+            break;
+          }
+          if ((o.level === undefined) === (o.sigma === undefined)) {
+            err(path, '拟合置信带写 level（置信水平，例如 0.95）或 sigma（几倍标准差，例如 1），二者选一');
+            break;
+          }
+          if (o.level !== undefined && !(typeof o.level === 'number' && o.level > 0 && o.level < 1)) err(`${path}.level`, 'level 是 0 和 1 之间的数，例如 0.95');
+          if (o.sigma !== undefined && !(typeof o.sigma === 'number' && o.sigma > 0)) err(`${path}.sigma`, 'sigma 是正数，例如 1 表示 ±1σ');
+          fit.params.forEach((q) => collect?.add(q));
+          const lo = Math.min(...fit.x);
+          const hi = Math.max(...fit.x);
+          const r0 = o.range ? scalar(`${path}.range[0]`, o.range[0], f.x.dims) : () => lo;
+          const r1 = o.range ? scalar(`${path}.range[1]`, o.range[1], f.x.dims) : () => hi;
+          if (r0 && r1)
+            draw = (v, _an, out) => {
+              const r = fit.result(v);
+              const k = bandFactor(r, o.level, o.sigma);
+              const np = r.p.length;
+              const q = Float64Array.from(r.p);
+              const halfWidth = (u: number) => {
+                // central differences, step ~ε^(1/3) of each parameter's scale
+                const g = new Float64Array(np);
+                for (let j = 0; j < np; j++) {
+                  const h = 6e-6 * Math.max(Math.abs(r.p[j]), r.stderr[j], 1e-300);
+                  q[j] = r.p[j] + h;
+                  const up = fit.curveWith(v, u, q);
+                  q[j] = r.p[j] - h;
+                  const dn = fit.curveWith(v, u, q);
+                  q[j] = r.p[j];
+                  g[j] = (up - dn) / (2 * h);
+                }
+                let s2 = 0;
+                for (let i = 0; i < np; i++) for (let j = 0; j < np; j++) s2 += g[i] * r.cov[i * np + j] * g[j];
+                return k * Math.sqrt(Math.max(0, s2));
+              };
+              const [a, b] = [r0(v), r1(v)];
+              const upper = (u: number) => fit.curve(v, u) + halfWidth(u);
+              const lower = (u: number) => fit.curve(v, u) - halfWidth(u);
+              const shapes = (f.box ? piecesOf(f) : [{ toPage: f.toPage, box: null, xRange: [a, b] as [number, number] }]).flatMap((P) => {
+                const lo2 = Math.max(a, P.xRange[0]);
+                const hi2 = Math.min(b, P.xRange[1]);
+                if (!(hi2 > lo2)) return [];
+                const g = { ...f, pieces: undefined, box: undefined, toPage: P.toPage, ...(f.pieces ? { xLog: false, yLog: false } : {}) } as Frame;
+                const edge = (fn: (u: number) => number, which: string) => {
+                  const pieces = curveOnFrame(g, path, fn, lo2, hi2);
+                  if (pieces.length !== 1) throw new Error(`${path}：置信带${which}边界在区间内不连续`);
+                  return pieces[0];
+                };
+                const shape = [...edge(upper, '上'), ...edge(lower, '下').reverse()];
+                return [P.box ? clipPolygon(shape, P.box) : shape];
+              });
+              poly(shapes, out);
+            };
         } else if (Array.isArray(o.fn) && o.fn.length === 2) {
           if (o.range === undefined && !f.box) {
             err(`${path}.range`, "要写自变量的范围，例如 range: ['0 s', '2 s']");
@@ -1118,14 +1323,27 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
                 local[varName] = u;
                 return e.run(local) as number;
               };
-              const edge = (e: ModelExpression, which: string) => {
-                const pieces = curveOnFrame({ ...f, box: undefined } as Frame, path, at(e), r0(v), r1(v));
+              const edge = (g: Frame, e: ModelExpression, which: string, a: number, b: number) => {
+                const pieces = curveOnFrame(g, path, at(e), a, b);
                 if (pieces.length !== 1) throw new Error(`${path}：${which}边界在区间内不连续，画不成一个带`);
                 return pieces[0];
               };
-              poly([...edge(upper, '上'), ...edge(lower, '下').reverse()], out);
+              const [a, b] = [r0(v), r1(v)];
+              if (!f.box) {
+                poly([[...edge(f, upper, '上', a, b), ...edge(f, lower, '下', a, b).reverse()]], out);
+                return;
+              }
+              // per piece: both edges over its x interval (not cut), the polygon cut to its rectangle
+              const shapes = piecesOf(f).flatMap((P) => {
+                const lo = Math.max(a, P.xRange[0]);
+                const hi = Math.min(b, P.xRange[1]);
+                if (!(hi > lo)) return [];
+                const g = { ...f, pieces: undefined, box: undefined, toPage: P.toPage, ...(f.pieces ? { xLog: false, yLog: false } : {}) } as Frame;
+                return [clipPolygon([...edge(g, upper, '上', lo, hi), ...edge(g, lower, '下', lo, hi).reverse()], P.box)];
+              });
+              poly(shapes, out);
             };
-        } else err(path, "误差带要么写 data、x、lo、hi（数据列），要么写 fn: ['下边界', '上边界']");
+        } else err(path, "误差带写 data、x、lo、hi（数据列），或 fn: ['下边界', '上边界']，或 fit（拟合的置信带）");
         break;
       }
       case 'bars':
@@ -1187,26 +1405,34 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
             if (f.yLog && !(b0 > 0)) throw new Error(`${path}：对数 y 轴上柱子的底（base）必须是正数`);
             const rects: string[] = [];
             const errs: string[] = [];
+            const outside = (v: number, [lo, hi]: [number, number]) => v < lo - 1e-12 * Math.max(Math.abs(lo), Math.abs(hi)) || v > hi + 1e-12 * Math.max(Math.abs(lo), Math.abs(hi));
             for (const [k, r] of list.entries()) {
-              if (f.yLog && !(r.y > 0)) throw new Error(`${path}：第 ${k + 1} 根柱子的高度 ≤ 0，不能画在对数轴上`);
-              const p = f.toPage([r.x0, b0]);
-              const q = f.toPage([r.x1, r.y]);
+              const which = `${path}：第 ${k + 1} 根柱子`;
+              if (f.yLog && !(r.y > 0)) throw new Error(`${which}的高度 ≤ 0，不能画在对数轴上`);
               if (f.box) {
-                const B = f.box;
-                const e = 1e-9;
-                if (Math.min(p[0], q[0]) < B.x0 - e || Math.max(p[0], q[0]) > B.x1 + e || Math.min(p[1], q[1]) < B.y0 - e || Math.max(p[1], q[1]) > B.y1 + e) {
-                  throw new Error(`${path}：第 ${k + 1} 根柱子超出了坐标范围，请调整坐标系的 range`);
+                // nothing is cut off quietly: every bar (and its error bar) lies in the range, not in a gap
+                if (outside(r.x0, f.xRange!) || outside(r.x1, f.xRange!) || outside(b0, f.yRange!) || outside(r.y, f.yRange!)) {
+                  throw new Error(`${which}超出了坐标范围，请调整坐标系的 range`);
                 }
+                if (f.xBreaks?.some(([p, q]) => r.x0 < q && r.x1 > p)) throw new Error(`${which}跨过了 x 轴的断口`);
+                if (inBreak(f.yBreaks, r.y) || inBreak(f.yBreaks, b0)) throw new Error(`${which}的顶端或底端落在 y 轴的断口里`);
+                if (r.err !== undefined && (outside(r.y - r.err, f.yRange!) || outside(r.y + r.err, f.yRange!))) throw new Error(`${which}的误差棒超出了坐标范围`);
+                if (r.err !== undefined && (inBreak(f.yBreaks, r.y - r.err) || inBreak(f.yBreaks, r.y + r.err))) throw new Error(`${which}的误差棒端点落在 y 轴的断口里`);
               }
-              const pts: [number, number][] = [[p[0], p[1]], [q[0], p[1]], [q[0], q[1]], [p[0], q[1]]];
-              rects.push(polyline(pts, true));
-              out.extend(pts, stroke ? stroke.width! / 2 : 0);
+              const corners: [number, number][] = [[r.x0, b0], [r.x1, b0], [r.x1, r.y], [r.x0, r.y]];
+              const shapes = f.box ? piecesOf(f).map((P) => clipPolygon(corners.map((c) => P.toPage(c)), P.box)) : [corners.map((c) => f.toPage(c))];
+              for (const pts of shapes) {
+                if (pts.length < 3) continue;
+                rects.push(polyline(pts, true));
+                out.extend(pts, stroke ? stroke.width! / 2 : 0);
+              }
               if (r.err !== undefined) {
                 const xm = (r.x0 + r.x1) / 2;
                 const lo = f.toPage([xm, r.y - r.err]);
                 const hi = f.toPage([xm, r.y + r.err]);
-                const cap = Math.abs(q[0] - p[0]) / 4;
-                errs.push(`M${n(lo[0])} ${n(lo[1])}L${n(hi[0])} ${n(hi[1])}M${n(lo[0] - cap)} ${n(lo[1])}H${n(lo[0] + cap)}M${n(hi[0] - cap)} ${n(hi[1])}H${n(hi[0] + cap)}`);
+                const cap = Math.abs(f.toPage([r.x1, r.y])[0] - f.toPage([r.x0, r.y])[0]) / 4;
+                const stem = dataPieces(f, [[xm, r.y - r.err], [xm, r.y + r.err]]);
+                errs.push(stem.map((q) => polyline(q)).join('') + `M${n(lo[0] - cap)} ${n(lo[1])}H${n(lo[0] + cap)}M${n(hi[0] - cap)} ${n(hi[1])}H${n(hi[0] + cap)}`);
                 out.extend([lo, hi], cap);
               }
             }
@@ -1215,9 +1441,103 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
           };
         break;
       }
+      case 'boxplot': {
+        if (f.xLog) err(path, '对数 x 轴上箱子没有固定的宽度；请用线性 x 轴');
+        const table = tables[o.data];
+        if (!table) err(`${path}.data`, `没有名为 ${o.data} 的数据`);
+        const vals = column(`${path}.column`, table, o.column, f.y.dims);
+        const w = scalar(`${path}.width`, o.width, f.x.dims);
+        const whisker = o.whisker ?? 1.5;
+        if (whisker !== 'range' && !(typeof whisker === 'number' && whisker > 0)) err(`${path}.whisker`, "whisker 是正数（几倍四分位距，默认 1.5）或 'range'（最小值到最大值）");
+        // the groups: rows of each name in `by`, in the order of `groups`
+        let groups: { name: string; rows: number[] }[] = [];
+        if (o.by !== undefined) {
+          const byCol = table?.columns[o.by];
+          if (table && !byCol) err(`${path}.by`, `数据里没有 "${o.by}" 列`);
+          else if (byCol && byCol.unit !== 'text') err(`${path}.by`, `"${o.by}" 不是文字列：在 csv 的 columns 里把它写成 '${o.by}': 'text'`);
+          else if (byCol) {
+            const names = byCol.text!;
+            const present = [...new Set(names)];
+            const order = o.groups ?? [];
+            if (!Array.isArray(o.groups) || !order.length) err(`${path}.groups`, `要按顺序列出各组的名称（数据里有：${present.join('、')}）`);
+            else {
+              const missing = present.filter((g) => !order.includes(g));
+              const absent = order.filter((g) => !present.includes(g));
+              if (missing.length) err(`${path}.groups`, `数据里还有组 ${missing.join('、')}（${missing.map((g) => names.filter((x) => x === g).length).join('、')} 行），没有列在 groups 里：每一行都要画出来`);
+              if (absent.length) err(`${path}.groups`, `数据里没有组 ${absent.join('、')}`);
+              groups = order.map((g) => ({ name: g, rows: names.flatMap((x, i) => (x === g ? [i] : [])) }));
+            }
+          }
+        } else if (o.groups !== undefined) err(`${path}.groups`, 'groups 要和 by（分组的文字列）一起写');
+        else if (vals) groups = [{ name: o.column, rows: vals.map((_, i) => i) }];
+        const atList = o.at === undefined ? groups.map((_, i) => () => i + 1) : (Array.isArray(o.at) ? o.at : [o.at]).map((e, i) => scalar(`${path}.at[${i}]`, e, f.x.dims));
+        if (o.at !== undefined && atList.length !== groups.length) err(`${path}.at`, `有 ${groups.length} 组，at 要写 ${groups.length} 个位置`);
+        if (vals && groups.length && w && atList.every(Boolean) && atList.length === groups.length) {
+          const stats = groups.map((g) => {
+            try {
+              return boxStats(g.rows.map((i) => vals[i]), whisker === 'range' ? 'range' : (whisker as number));
+            } catch (e) {
+              err(path, `组 ${g.name}：${e instanceof Error ? e.message : e}`);
+              return null;
+            }
+          });
+          // every value is drawn (box, whisker or outlier): it must be inside the range, not in a gap
+          if (f.box) {
+            const [ylo, yhi] = f.yRange!;
+            const tol = 1e-12 * Math.max(Math.abs(ylo), Math.abs(yhi));
+            const bad = vals.flatMap((y, i) =>
+              y < ylo - tol || y > yhi + tol ? [`第 ${i + 1} 行（${o.column} = ${table!.columns[o.column].values[i]}）在坐标范围外`] : f.yLog && !(y > 0) ? [`第 ${i + 1} 行 ≤ 0，不能画在对数轴上`] : [],
+            );
+            if (bad.length) err(path, `${bad.slice(0, 5).join('；')}${bad.length > 5 ? `；另有 ${bad.length - 5} 行` : ''}。请调整坐标系的 range，或检查数据`);
+          }
+          const R = ((o.size ?? 2.6) * PT) / 2;
+          if (stats.every(Boolean))
+            draw = (v, _an, out) => {
+              const half = w(v) / 2;
+              const rects: string[] = [];
+              const lines: string[] = [];
+              const meds: string[] = [];
+              const dots: string[] = [];
+              stats.forEach((b, gi) => {
+                const x = atList[gi]!(v);
+                if (f.box) {
+                  const [xlo, xhi] = f.xRange!;
+                  if (x - half < xlo || x + half > xhi) throw new Error(`${path}：组 ${groups[gi].name} 的箱子超出了 x 范围`);
+                  if (f.xBreaks?.some(([p, q]) => x - half < q && x + half > p)) throw new Error(`${path}：组 ${groups[gi].name} 的箱子跨过了 x 轴的断口`);
+                  for (const y of [b!.q1, b!.median, b!.q3, b!.low, b!.high]) {
+                    if (inBreak(f.yBreaks, y)) throw new Error(`${path}：组 ${groups[gi].name} 的四分位数或须端落在 y 轴的断口里`);
+                  }
+                }
+                const corners: [number, number][] = [[x - half, b!.q1], [x + half, b!.q1], [x + half, b!.q3], [x - half, b!.q3]];
+                const shapes = f.box ? piecesOf(f).map((P) => clipPolygon(corners.map((c) => P.toPage(c)), P.box)) : [corners.map((c) => f.toPage(c))];
+                for (const sh of shapes) if (sh.length >= 3) rects.push(polyline(sh, true));
+                const seg = (a: [number, number], c: [number, number]) => (f.box ? dataPieces(f, [a, c]) : [[f.toPage(a), f.toPage(c)]]);
+                for (const q of seg([x - half, b!.median], [x + half, b!.median])) meds.push(polyline(q));
+                for (const q of [...seg([x, b!.q3], [x, b!.high]), ...seg([x, b!.q1], [x, b!.low])]) lines.push(polyline(q));
+                for (const y of [b!.low, b!.high]) for (const q of seg([x - half / 2, y], [x + half / 2, y])) lines.push(polyline(q));
+                for (const i of b!.outliers) {
+                  const y = vals[groups[gi].rows[i]];
+                  const [px, py] = f.toPage([x, y]);
+                  dots.push(`M${n(px - R)} ${n(py)}A${n(R)} ${n(R)} 0 1 0 ${n(px + R)} ${n(py)}A${n(R)} ${n(R)} 0 1 0 ${n(px - R)} ${n(py)}Z`);
+                  out.extend([[px - R, py - R], [px + R, py + R]]);
+                }
+                out.extend([f.toPage([x - half, b!.low]), f.toPage([x + half, b!.high])], st.width!);
+              });
+              out.item({ ...st, d: rects.join(''), fill: colour(o.fill) ?? 'none' });
+              out.item({ ...st, d: lines.join(''), fill: 'none' });
+              out.item({ ...st, d: meds.join(''), fill: 'none', width: st.width! * 2 });
+              if (dots.length) out.item({ ...st, d: dots.join(''), fill: 'none' });
+            };
+        }
+        break;
+      }
       case 'heatmap': {
         if (!f.box) {
           err(path, '热图要画在数据坐标系（frame({ box, x, y })）里');
+          break;
+        }
+        if (f.pieces) {
+          err(path, '热图不能画在断轴的坐标系里');
           break;
         }
         const cmap = o.colormap ?? 'viridis';
@@ -1401,6 +1721,10 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
           err(path, '等高线要画在数据坐标系（frame({ box, x, y })）里');
           break;
         }
+        if (f.pieces) {
+          err(path, '等高线不能画在断轴的坐标系里');
+          break;
+        }
         const [vx, vy] = o.vars ?? ['x', 'y'];
         const e = exprOf(`${path}.fn`, o.fn, { [vx]: f.x.dims, [vy]: f.y.dims }, null, vx, vy);
         const levels = Array.isArray(o.levels) && e?.type?.kind === 'num' ? o.levels.map((l, i) => scalar(`${path}.levels[${i}]`, l, (e.type as { dims: Dims }).dims)) : [];
@@ -1427,6 +1751,44 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
             out.item({ ...st, d: all.map((p) => polyline(p)).join(''), fill: 'none' });
             all.forEach((p) => out.extend(p, st.width! / 2));
             all.forEach((p) => out.path(p));
+          };
+        break;
+      }
+      case 'panelLabels': {
+        // letters for the panels of a figure: left-aligned in each column with the furthest-reaching
+        // axes of that column, on one line per row just above the highest thing drawn in that row
+        const ids = Array.isArray(o.of) ? o.of : [];
+        if (!ids.length) err(`${path}.of`, "要列出各面板的坐标轴对象，例如 of: ['axA', 'axB']");
+        for (const [i, id] of ids.entries()) {
+          const t = asset.objects[id] as DiagramObject | undefined;
+          const tf = t && 'frame' in t && t.frame !== undefined ? asset.frames?.[t.frame as string] : undefined;
+          if (!t || t.type !== 'axes' || !tf || !('box' in tf)) err(`${path}.of[${i}]`, `${id} 不是数据坐标系上的坐标轴（axes）`);
+          else deps.push(id);
+        }
+        const fmt = o.format ?? 'a';
+        const m = /^([^aA]*)([aA])([^aA]*)$/.exec(fmt);
+        if (!m) err(`${path}.format`, "format 写字母 a 或 A 的样子，例如 '(a)'、'a'、'A'、'a)'");
+        // 8 pt by default (Nature's rule), larger with large text
+        const size = o.size ?? Math.max(8, (style.textSize ?? 9) + 1);
+        if (m && ids.length)
+          draw = (v, an, out) => {
+            const at = ids.map((id) => ({ top: an[`${id}.topLeft`], reach: an[`${id}.reach`] }));
+            if (at.some((a) => !a.top || !a.reach)) throw new Error(`${path}：坐标轴还没画出来`);
+            const same = (p: number, q: number) => Math.abs(p - q) < 1e-6;
+            ids.forEach((_, i) => {
+              const col = at.filter((a) => same(a.top[0], at[i].top[0]));
+              const row = at.filter((a) => same(a.top[1], at[i].top[1]));
+              const x = Math.min(...col.map((a) => a.reach[0]));
+              const y = Math.min(...row.map((a) => Math.min(a.reach[1] - 0.6, a.top[1] - 1.5)));
+              const code = m[2].charCodeAt(0) + (o.start ?? 0) + i;
+              const letter = `${m[1]}${String.fromCharCode(code)}${m[3]}`.replace(/[{}]/g, (c) => c + c);
+              const weight = o.weight ?? 700;
+              // the size is recorded as a panel letter, not as text (journals set them apart)
+              const quiet: Out = { ...out, textSize: () => {} };
+              drawText(letter, v, [x, y], { ...o, size, weight }, quiet, { anchor: 'start', baseline: 'bottom' });
+              out.panelLabel?.({ text: `${m[1]}${String.fromCharCode(code)}${m[3]}`, size, weight });
+              out.anchor(`p${i + 1}`, [x, y]);
+            });
           };
         break;
       }
@@ -1681,6 +2043,9 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
             else if (f.yLog && !(y > 0)) problems.push(`${row}：y ≤ 0，不能画在对数轴上`);
             else if (x < xlo - tol(xlo, xhi) || x > xhi + tol(xlo, xhi) || y < ylo - tol(ylo, yhi) || y > yhi + tol(ylo, yhi)) problems.push(`${row} 在坐标范围外`);
             else if (yerr && f.yLog && !(y - yerr[i] > 0)) problems.push(`${row}：误差棒下端 ≤ 0，不能画在对数轴上`);
+            else if (inBreak(f.xBreaks, x) || inBreak(f.yBreaks, y)) problems.push(`${row} 落在断轴的断口里`);
+            else if (yerr && (y - yerr[i] < ylo - tol(ylo, yhi) || y + yerr[i] > yhi + tol(ylo, yhi))) problems.push(`${row}：误差棒超出了坐标范围`);
+            else if (yerr && (inBreak(f.yBreaks, y - yerr[i]) || inBreak(f.yBreaks, y + yerr[i]))) problems.push(`${row}：误差棒端点落在断轴的断口里`);
           });
           if (problems.length) err(path, `${problems.slice(0, 5).join('；')}${problems.length > 5 ? `；另有 ${problems.length - 5} 行` : ''}。请调整坐标系的 range，或检查数据`);
         }
@@ -1703,15 +2068,24 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
               const cap = markerSize / 2;
               const bars = xs.map((x, i) => [f.toPage([x, yv[i] - yerr[i]]), f.toPage([x, yv[i] + yerr[i]])] as const);
               const d = bars
-                .map(([a, b]) => `M${n(a[0])} ${n(a[1])}L${n(b[0])} ${n(b[1])}M${n(a[0] - cap)} ${n(a[1])}H${n(a[0] + cap)}M${n(b[0] - cap)} ${n(b[1])}H${n(b[0] + cap)}`)
+                .map(([a, b], i) =>
+                  f.pieces
+                    ? dataPieces(f, [[xs[i], yv[i] - yerr[i]], [xs[i], yv[i] + yerr[i]]]).map((q) => polyline(q)).join('') +
+                      `M${n(a[0] - cap)} ${n(a[1])}H${n(a[0] + cap)}M${n(b[0] - cap)} ${n(b[1])}H${n(b[0] + cap)}`
+                    : `M${n(a[0])} ${n(a[1])}L${n(b[0])} ${n(b[1])}M${n(a[0] - cap)} ${n(a[1])}H${n(a[0] + cap)}M${n(b[0] - cap)} ${n(b[1])}H${n(b[0] + cap)}`,
+                )
                 .join('');
               out.item({ ...st, d, fill: 'none' });
               bars.forEach(([a, b]) => out.extend([a, b], cap));
             }
             if (o.type === 'dataLine') {
-              out.item({ ...st, d: polyline(pts), fill: 'none' });
-              out.extend(pts, st.width! / 2);
-              out.path(pts);
+              // on a broken frame the line stops at both edges of each gap
+              const lines = f.pieces ? dataPieces(f, xs.map((x, i) => [x, yv[i]] as [number, number])) : [pts];
+              out.item({ ...st, d: lines.map((q) => polyline(q)).join(''), fill: 'none' });
+              lines.forEach((q) => {
+                out.extend(q, st.width! / 2);
+                out.path(q);
+              });
               return;
             }
             const R = markerSize / 2;
@@ -2097,6 +2471,7 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
     checks: [],
     errors: [],
     textSizes: [],
+    panelLabels: [],
   };
   if (c.errors.length) return scene;
   let values: Values;
@@ -2138,6 +2513,9 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
       item: (i) => scene.items.push({ ...i, id: o.id, ...(o.aux ? { aux: true } : {}) }),
       textSize: (pt) => {
         if (!o.aux) scene.textSizes.push(Math.round(pt * 1000) / 1000);
+      },
+      panelLabel: (l) => {
+        if (!o.aux) scene.panelLabels!.push({ ...l, size: Math.round(l.size * 1000) / 1000 });
       },
       anchor: (name, p) => {
         scene.anchors[`${o.id}.${name}`] = p;

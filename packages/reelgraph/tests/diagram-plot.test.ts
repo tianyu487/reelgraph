@@ -8,6 +8,10 @@ import {
   axes,
   band,
   bars,
+  boxplot,
+  fit,
+  panelLabels,
+  panels,
   buildScene,
   colorbar,
   compileDiagram,
@@ -30,12 +34,15 @@ import {
 import { COLORMAPS } from '../src/core/diagram/colormaps';
 import { nodeFaceSources } from '../src/core/diagram/fonts-node';
 import { checkPreset } from '../src/core/diagram/presets';
+import { boxStats, quantile7 } from '../src/core/diagram/boxstats';
+import ref from './numeric/reference.json';
 import { linearTicks, logTicks } from '../src/core/diagram/ticks';
 import { buildFigure } from '../src/core/diagram';
 import { bode } from '../../../examples/figures/bode';
 import { decay } from '../../../examples/figures/decay';
 import { field } from '../../../examples/figures/field';
 import { histogram as histFigure } from '../../../examples/figures/histogram';
+import { multipanel } from '../../../examples/figures/panels';
 import { makeFrame } from '../src/core/expr';
 
 beforeAll(() => {
@@ -578,18 +585,39 @@ describe('bands and legends', () => {
 
 describe('example data plots', () => {
   it.each([
-    ['bode', bode],
-    ['histogram', histFigure],
-    ['decay', decay],
-    ['field', field],
-  ])('%s: no errors, checks pass, fits Nature single column (exported as PDF with text)', async (_name, asset) => {
+    ['bode', bode, 'nature-single'],
+    ['histogram', histFigure, 'nature-single'],
+    ['decay', decay, 'nature-single'],
+    ['field', field, 'nature-single'],
+    ['multipanel', multipanel, 'nature-double'],
+  ])('%s: no errors, checks pass, fits the journal preset (exported as PDF with text)', async (_name, asset, preset) => {
     const c = compileDiagram(asset);
     expect(c.errors).toEqual([]);
     await prepareDiagram(c);
     const s = buildFigure(c);
     expect(s.errors).toEqual([]);
     expect(s.checks.filter((k) => !k.ok).map((k) => k.message)).toEqual([]);
-    expect(checkPreset('nature-single', s, 'font')).toEqual([]);
+    expect(checkPreset(preset as string, s, 'font')).toEqual([]);
+  });
+
+  it('Nature’s rule for panel letters: 8 pt bold lowercase; other presets count them as text', async () => {
+    const mk = async (extra: object) => {
+      const c = compileDiagram(
+        diagram({
+          label: 't',
+          size: { width: 89, height: 50, unit: 'mm' },
+          style: { textSize: 7 },
+          frames: { a: frame({ box: [15, 8, 65, 32], x: { range: [0, 1] }, y: { range: [0, 1] } }) },
+          objects: { A: axes({ frame: 'a', x: {}, y: {} }), L: panelLabels({ of: ['A'], ...extra }) },
+        }),
+      );
+      await prepareDiagram(c);
+      return buildFigure(c);
+    };
+    expect(checkPreset('nature-single', await mk({}), 'font')).toEqual([]);
+    expect(checkPreset('nature-single', await mk({ format: '(a)' }), 'font')[0]).toMatch(/面板字母.*\(a\)/);
+    expect(checkPreset('nature-single', await mk({ size: 7 }), 'font')[0]).toMatch(/8 pt粗体/);
+    expect(checkPreset('ieee-single', await mk({ size: 12 }), 'font').join('')).toMatch(/最大的是 12 pt/);
   });
 
   it('the histogram example: bar heights are the exact counts of its CSV', async () => {
@@ -610,5 +638,314 @@ describe('example data plots', () => {
     });
     got.forEach((g, i) => expect(Math.abs(g - counts[i])).toBeLessThan(1e-3));
     expect(counts.reduce((a, b) => a + b, 0)).toBe(400);
+  });
+});
+
+/** Text items of an object (tick numbers, titles, letters): drawn as outlines with a transform. */
+const texts = (s: Scene, id: string) => s.items.filter((i) => i.id === id && (i.transform || i.body || i.text));
+
+describe('multi-panel figures', () => {
+  it('panels: a grid of boxes whose columns and rows share their edges exactly', () => {
+    const P = panels({ box: [10, 5, 100, 60], rows: 2, cols: 3, gap: [5, 4] });
+    expect(P).toHaveLength(6);
+    const w = (100 - 2 * 5) / 3;
+    const h = (60 - 4) / 2;
+    P.forEach(([x, y, pw, ph], i) => {
+      expect(x).toBe(10 + (i % 3) * (w + 5));
+      expect(y).toBe(5 + Math.floor(i / 3) * (h + 4));
+      expect(pw).toBe(w);
+      expect(ph).toBe(h);
+    });
+    expect(() => panels({ box: [0, 0, 10, 10], rows: 1, cols: 3, gap: [6, 0] })).toThrow(/间距太大/);
+  });
+
+  it('same: a frame takes another frame’s axis (range, log, breaks); loops and bad targets are refused', async () => {
+    const asset = fig(
+      {
+        a: points({ frame: 'A', data: 'd', x: 'x', y: 'y' }),
+        b: points({ frame: 'B', data: 'd', x: 'x', y: 'y' }),
+      },
+      {
+        data: { d: csv('x,y\n1,5\n100,50\n', { columns: { x: 'Hz', y: '1' } }) },
+        frames: {
+          A: frame({ box: [10, 5, 40, 20], x: { range: ['1 Hz', '1e3 Hz'], log: true }, y: { range: [0, 100] } }),
+          B: frame({ box: [10, 35, 40, 20], x: { same: 'A' }, y: { same: 'A' } }),
+        },
+      },
+    );
+    const s = await scene(asset);
+    const centre = (id: string) => {
+      const d = s.items.find((i) => i.id === id)!.d!;
+      return [...d.matchAll(/M(-?[\d.]+) (-?[\d.]+)A/g)].map((m) => Number(m[1]));
+    };
+    expect(centre('b')).toEqual(centre('a')); // same x positions: the same log axis
+    const loop = fig({}, { frames: { A: frame({ box: [0, 0, 10, 10], x: { same: 'B' }, y: { range: [0, 1] } }), B: frame({ box: [0, 0, 10, 10], x: { same: 'A' }, y: { range: [0, 1] } }) } });
+    expect(compileErrors(loop)).toMatch(/绕成了一个圈/);
+    expect(compileErrors(fig({}, { frames: { A: frame({ box: [0, 0, 10, 10], x: { same: 'page' }, y: { range: [0, 1] } }) } }))).toMatch(/不是数据坐标系/);
+  });
+
+  it('labels: false leaves out the tick numbers and the title but keeps the ticks', async () => {
+    const mk = (labels: boolean) =>
+      scene(fig({ ax: axes({ frame: 'p', x: { labels, title: 'x' }, box: false }) }, { frames: { p: plotFrame({ range: [0, 10] }, { range: [0, 1] }) } }));
+    const on = await mk(true);
+    const off = await mk(false);
+    expect(texts(on, 'ax').length).toBeGreaterThan(0);
+    expect(texts(off, 'ax')).toHaveLength(0);
+    const ticks = (s: Scene) => s.items.filter((i) => i.id === 'ax' && i.d && !i.transform).length;
+    expect(ticks(off)).toBe(ticks(on)); // the same tick marks
+  });
+
+  it('panel letters: in order, left-aligned per column with the furthest tick numbers, one line per row', async () => {
+    const P = panels({ box: [18, 10, 160, 90], rows: 2, cols: 2, gap: [12, 10] });
+    const s = await scene(
+      diagram({
+        label: 't',
+        size: { width: 183, height: 110, unit: 'mm' },
+        frames: {
+          a: frame({ box: P[0], x: { range: [0, 1] }, y: { range: [0, 1] } }),
+          b: frame({ box: P[1], x: { range: [0, 1] }, y: { range: [0, 1000] } }),
+          c: frame({ box: P[2], x: { range: [0, 1] }, y: { range: [0, 100000] } }),
+          d: frame({ box: P[3], x: { range: [0, 1] }, y: { range: [0, 1] } }),
+        },
+        objects: {
+          A: axes({ frame: 'a', x: {}, y: {} }),
+          B: axes({ frame: 'b', x: {}, y: {} }),
+          C: axes({ frame: 'c', x: {}, y: {} }),
+          D: axes({ frame: 'd', x: {}, y: {} }),
+          tags: panelLabels({ of: ['A', 'B', 'C', 'D'] }),
+        },
+      }),
+    );
+    const letters = s.items.filter((i) => i.id === 'tags' && i.text).map((i) => i.text!.content);
+    expect(letters.join('')).toBe('abcd');
+    const at = (k: number) => s.anchors[`tags.p${k}`];
+    const reach = (id: string) => s.anchors[`${id}.reach`];
+    // C's tick numbers (up to 100000) reach further left than A's (up to 1.0): the column follows C
+    expect(reach('C')[0]).toBeLessThan(reach('A')[0] - 1);
+    expect(at(1)[0]).toBe(reach('C')[0]);
+    expect(at(3)[0]).toBe(reach('C')[0]);
+    expect(at(2)[0]).toBe(Math.min(reach('B')[0], reach('D')[0]));
+    expect(at(4)[0]).toBe(at(2)[0]);
+    // one baseline per row, above the box and above everything the row's axes draw
+    expect(at(1)[1]).toBe(at(2)[1]);
+    expect(at(3)[1]).toBe(at(4)[1]);
+    expect(at(1)[1]).toBeLessThanOrEqual(Math.min(reach('A')[1], reach('B')[1]) - 0.6 + 1e-12);
+    expect(at(3)[1]).toBeLessThanOrEqual(P[2][1] - 1.5 + 1e-12);
+    expect(compileErrors(fig({ t: panelLabels({ of: ['nope'] }) }))).toMatch(/不是数据坐标系上的坐标轴/);
+  });
+
+  it('categories: names at 1, 2, …; the range must hold them', async () => {
+    const s = await scene(fig({ ax: axes({ frame: 'p', x: { categories: ['A', 'B', 'C'] }, box: false }) }, { frames: { p: plotFrame({ range: [0.5, 3.5] }, { range: [0, 1] }) } }));
+    const marks = pieces(s.items.filter((i) => i.id === 'ax' && i.d && !i.transform).map((i) => i.d).join('')).filter((p) => p.length === 2 && Math.abs(p[0][0] - p[1][0]) < 1e-9);
+    for (const k of [1, 2, 3]) expect(marks.some((p) => Math.abs(p[0][0] - linX(k, 0.5, 3.5)) < ROUND)).toBe(true);
+    expect(compileErrors(fig({ ax: axes({ frame: 'p', x: { categories: ['A', 'B', 'C'] } }) }, { frames: { p: plotFrame({ range: [0, 2] }, { range: [0, 1] }) } }))).toMatch(/坐标范围要包住/);
+    expect(compileErrors(fig({ ax: axes({ frame: 'p', x: { categories: ['A'], ticks: 1 } }) }, { frames: { p: plotFrame({ range: [0, 2] }, { range: [0, 1] }) } }))).toMatch(/不要再写 ticks/);
+  });
+});
+
+describe('broken axes', () => {
+  // y from 0 to 100 with [12, 80] left out: 2.5 mm gap, the other 37.5 mm shared by 12 + 20 units
+  const K = (BOX.h - 2.5) / 32;
+  const yPage = (y: number) => (y <= 12 ? BOX.y + BOX.h - y * K : BOX.y + BOX.h - 12 * K - 2.5 - (y - 80) * K);
+  const broken = () => plotFrame({ range: [0, 10] }, { range: [0, 100], breaks: [[12, 80]] });
+
+  it('maps both kept intervals at one scale, within 1e-9 mm of the formula', () => {
+    const f = makeFrame({ box: [BOX.x, BOX.y, BOX.w, BOX.h], x: { range: [0, 10] }, y: { range: [0, 100], breaks: [[12, 80]] } });
+    let worst = 0;
+    for (const y of [0, 3.3, 11.99, 12, 80, 80.01, 93.7, 100]) worst = Math.max(worst, Math.abs(f.toPage([5, y])[1] - yPage(y)));
+    expect(worst).toBeLessThan(1e-9);
+    expect(Number.isNaN(f.toPage([5, 50])[1])).toBe(true);
+    expect(f.lengthY(1)).toBeCloseTo(K, 12);
+    expect(f.fromPage(f.toPage([5, 93.7]))[1]).toBeCloseTo(93.7, 12);
+    expect(f.pieces).toHaveLength(2);
+  });
+
+  it('refuses breaks on log axes, outside the range, overlapping, or wider than the box', () => {
+    expect(() => makeFrame({ box: [0, 0, 40, 40], x: { range: [1, 100], log: true, breaks: [[2, 3]] }, y: { range: [0, 1] } })).toThrow(/对数轴，不能断轴/);
+    expect(() => makeFrame({ box: [0, 0, 40, 40], x: { range: [0, 10], breaks: [[0, 3]] }, y: { range: [0, 1] } })).toThrow(/range 之内/);
+    expect(() => makeFrame({ box: [0, 0, 40, 40], x: { range: [0, 10], breaks: [[2, 5], [4, 6]] }, y: { range: [0, 1] } })).toThrow(/互不重叠/);
+    expect(() => makeFrame({ box: [0, 0, 4, 40], x: { range: [0, 10], breaks: [[2, 5]], gap: 5 }, y: { range: [0, 1] } })).toThrow(/比坐标框还宽/);
+  });
+
+  it('a data point in the gap is an error naming the row; ticks in the gap are left out', async () => {
+    const e = compileErrors(
+      fig({ pts: points({ frame: 'p', data: 'd', x: 'x', y: 'y' }) }, { data: { d: csv('x,y\n1,5\n2,50\n', { columns: { x: '1', y: '1' } }) }, frames: { p: broken() } }),
+    );
+    expect(e).toMatch(/第 2 行.*断口/);
+    const s = await scene(fig({ ax: axes({ frame: 'p', y: { ticks: 20 }, box: false }) }, { frames: { p: broken() } }));
+    const marks = pieces(s.items.filter((i) => i.id === 'ax' && i.d && !i.transform).map((i) => i.d).join(''));
+    const tickYs = marks.filter((p) => p.length === 2 && Math.abs(p[0][1] - p[1][1]) < 1e-9).map((p) => p[0][1]);
+    for (const v of [0, 80, 100]) expect(tickYs.some((y) => Math.abs(y - yPage(v)) < ROUND)).toBe(true);
+    for (const v of [20, 40, 60]) expect(tickYs.some((y) => Math.abs(y - (BOX.y + BOX.h - v * K)) < ROUND)).toBe(false);
+  });
+
+  it('bars across a y break are drawn in both parts, cut exactly at the gap', async () => {
+    const s = await scene(
+      fig({ b: bars({ frame: 'p', data: 'd', x: 'x', y: 'y', width: 1 }) }, { data: { d: csv('x,y\n3,95\n', { columns: { x: '1', y: '1' } }) }, frames: { p: broken() } }),
+    );
+    const parts = pieces(s.items.find((i) => i.id === 'b')!.d!);
+    expect(parts).toHaveLength(2);
+    const ys = parts.map((r) => [Math.min(...r.map((p) => p[1])), Math.max(...r.map((p) => p[1]))]);
+    // lower part: 0 … 12; upper part: 80 … 95
+    expect(ys.some(([a, b]) => Math.abs(a - yPage(12)) < ROUND && Math.abs(b - yPage(0)) < ROUND)).toBe(true);
+    expect(ys.some(([a, b]) => Math.abs(a - yPage(95)) < ROUND && Math.abs(b - yPage(80)) < ROUND)).toBe(true);
+    expect(await drawErrors(fig({ b: bars({ frame: 'p', data: 'd', x: 'x', y: 'y', width: 1 }) }, { data: { d: csv('x,y\n3,50\n', { columns: { x: '1', y: '1' } }) }, frames: { p: broken() } }))).toMatch(/落在 y 轴的断口里/);
+  });
+
+  it('a line through the gap stops at both of its edges; curves are sampled per part', async () => {
+    const s = await scene(
+      fig(
+        { l: dataLine({ frame: 'p', data: 'd', x: 'x', y: 'y' }), c: plot({ frame: 'p', var: 'x', fn: '10 * x' }) },
+        { data: { d: csv('x,y\n0,0\n10,100\n', { columns: { x: '1', y: '1' } }) }, frames: { p: broken() } },
+      ),
+    );
+    for (const id of ['l', 'c']) {
+      const parts = pieces(s.items.find((i) => i.id === id)!.d!);
+      expect(parts).toHaveLength(2);
+      const ends = parts.flatMap((p) => [p[0][1], p[p.length - 1][1]]);
+      expect(ends.some((y) => Math.abs(y - yPage(12)) < ROUND)).toBe(true);
+      expect(ends.some((y) => Math.abs(y - yPage(80)) < ROUND)).toBe(true);
+      // nothing is drawn in the gap
+      for (const p of parts.flat()) expect(p[1] > yPage(80) + ROUND && p[1] < yPage(12) - ROUND).toBe(false);
+    }
+  });
+
+  it('heat maps and contours refuse broken frames', () => {
+    expect(compileErrors(fig({ h: heatmap({ frame: 'p', fn: 'x + y', range: [0, 200] }) }, { frames: { p: broken() } }))).toMatch(/断轴/);
+    expect(compileErrors(fig({ c: contour({ frame: 'p', fn: 'x + y', levels: [5] }) }, { frames: { p: broken() } }))).toMatch(/断轴/);
+  });
+});
+
+describe('confidence bands of fits', () => {
+  // a straight line fitted to 12 points: everything has a closed form
+  const xs = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  const ys = [1.2, 2.9, 5.3, 6.8, 9.4, 10.7, 13.4, 14.6, 17.3, 18.6, 21.2, 23.1];
+  const sig = [0.3, 0.3, 0.4, 0.3, 0.5, 0.3, 0.4, 0.3, 0.6, 0.3, 0.4, 0.5];
+  const rows = 'x,y,s\n' + xs.map((x, i) => `${x},${ys[i]},${sig[i]}`).join('\n') + '\n';
+  /** Weighted least squares for y = a + b x, with the covariance (scaled by χ²/ν when unweighted). */
+  const ols = (w: number[], scale: boolean) => {
+    const S = w.reduce((s, v) => s + v, 0);
+    const Sx = w.reduce((s, v, i) => s + v * xs[i], 0);
+    const Sxx = w.reduce((s, v, i) => s + v * xs[i] ** 2, 0);
+    const Sy = w.reduce((s, v, i) => s + v * ys[i], 0);
+    const Sxy = w.reduce((s, v, i) => s + v * xs[i] * ys[i], 0);
+    const D = S * Sxx - Sx * Sx;
+    const a = (Sxx * Sy - Sx * Sxy) / D;
+    const b = (S * Sxy - Sx * Sy) / D;
+    const chi2 = w.reduce((s, v, i) => s + v * (ys[i] - a - b * xs[i]) ** 2, 0);
+    const f = scale ? chi2 / (xs.length - 2) : 1;
+    return { a, b, caa: (f * Sxx) / D, cab: (-f * Sx) / D, cbb: (f * S) / D };
+  };
+  const frameY = { range: [-5, 30] };
+  const drawn = async (sigmaCol: boolean, opts: { level?: number; sigma?: number }) => {
+    const s = await scene(
+      fig(
+        { cb: band({ frame: 'p', fit: 'line', ...opts }) },
+        {
+          data: { d: csv(rows, { columns: { x: '1', y: '1', s: '1' } }) },
+          fits: { line: fit({ data: 'd', x: 'x', y: 'y', ...(sigmaCol ? { sigma: 's' } : {}), model: 'a + b * x', params: { a: 0, b: 1 } }) },
+          frames: { p: plotFrame({ range: [0, 11] }, frameY) },
+        },
+      ),
+    );
+    return pieces(s.items.find((i) => i.id === 'cb')!.d!)[0];
+  };
+  const check = (poly: [number, number][], c: ReturnType<typeof ols>, k: number) => {
+    let worst = 0;
+    for (const [px, py] of poly) {
+      const x = ((px - BOX.x) / BOX.w) * 11;
+      const se = Math.sqrt(c.caa + 2 * x * c.cab + x * x * c.cbb);
+      const yUp = linY(c.a + c.b * x + k * se, -5, 30);
+      const yDn = linY(c.a + c.b * x - k * se, -5, 30);
+      worst = Math.max(worst, Math.min(Math.abs(py - yUp), Math.abs(py - yDn)));
+    }
+    return worst;
+  };
+
+  it('95 % without σ: Student t with ν = n − 2 times the standard error, at every vertex', async () => {
+    const t975 = ref.studentQuantile.find(([p, nu]) => p === 0.975 && nu === 10)![2];
+    const poly = await drawn(false, { level: 0.95 });
+    // vertices lie on the band's edges (to the derivative's accuracy and the 0.1 µm rounding)
+    expect(check(poly, ols(xs.map(() => 1), true), t975)).toBeLessThan(2e-4);
+  });
+
+  it('±1σ with σ given: the unscaled covariance', async () => {
+    const poly = await drawn(true, { sigma: 1 });
+    expect(check(poly, ols(sig.map((s) => 1 / (s * s)), false), 1)).toBeLessThan(2e-4);
+  });
+
+  it('a level with σ given uses the normal quantile', async () => {
+    const z975 = ref.normalQuantile.find(([p]) => p === 0.975)![1];
+    const poly = await drawn(true, { level: 0.95 });
+    expect(check(poly, ols(sig.map((s) => 1 / (s * s)), false), z975)).toBeLessThan(2e-4);
+  });
+
+  it('asks for exactly one of level and sigma', () => {
+    const e = compileErrors(
+      fig(
+        { cb: band({ frame: 'p', fit: 'line' }) },
+        {
+          data: { d: csv(rows, { columns: { x: '1', y: '1', s: '1' } }) },
+          fits: { line: fit({ data: 'd', x: 'x', y: 'y', model: 'a + b * x', params: { a: 0, b: 1 } }) },
+          frames: { p: plotFrame({ range: [0, 11] }, frameY) },
+        },
+      ),
+    );
+    expect(e).toMatch(/level.*sigma/);
+  });
+});
+
+describe('box plots', () => {
+  it('quartiles match numpy.percentile (linear, type 7); Tukey whiskers and outliers', () => {
+    expect([0.25, 0.5, 0.75].map((p) => quantile7([1, 2, 3, 4], p))).toEqual([1.75, 2.5, 3.25]);
+    const v = [0.37, 1.91, 2.2, 2.95, 3.3, 4.71, 5.02, 6.6, 7.75, 8.18, 9.4];
+    const st = boxStats(v);
+    // numpy 2.5.3: np.percentile(v, [25, 50, 75])
+    expect(st.q1).toBeCloseTo(2.575, 14);
+    expect(st.median).toBe(4.71);
+    expect(st.q3).toBeCloseTo(7.175, 14);
+    const w = [7.1, 3.2, 9.9, 4.4, 5.0, 6.6, 2.1, 8.8, 5.5, 30.0, 4.9, 6.1, -12.0];
+    const t = boxStats(w);
+    expect([t.q1, t.median, t.q3, t.low, t.high]).toEqual([4.4, 5.5, 7.1, 2.1, 9.9]);
+    expect(t.outliers.map((i) => w[i]).sort((a, b) => a - b)).toEqual([-12, 30]);
+    const r = boxStats(w, 'range');
+    expect([r.low, r.high, r.outliers.length]).toEqual([-12, 30, 0]);
+  });
+
+  const rows = 'g,v\n' + [['a', 4.4], ['a', 5.5], ['a', 7.1], ['a', 2.1], ['a', 9.9], ['a', 30], ['b', 1], ['b', 2], ['b', 3], ['b', 4]].map(([g, v]) => `${g},${v}`).join('\n') + '\n';
+  const asset = (extra: object = {}) =>
+    fig(
+      { bp: boxplot({ frame: 'p', data: 'd', column: 'v', by: 'g', groups: ['a', 'b'], width: 0.5, ...extra }) },
+      { data: { d: csv(rows, { columns: { g: 'text', v: 'mm' } }) }, frames: { p: plotFrame({ range: [0.5, 2.5] }, { range: ['0 mm', '32 mm'] }) } },
+    );
+
+  it('draws the box from Q1 to Q3 at 1, 2, …; whiskers and outliers where the statistics say', async () => {
+    const s = await scene(asset());
+    const items = s.items.filter((i) => i.id === 'bp');
+    const rects = pieces(items[0].d!);
+    const st = [boxStats([4.4, 5.5, 7.1, 2.1, 9.9, 30]), boxStats([1, 2, 3, 4])].map((b) => [b.q1 / 1000, b.q3 / 1000]);
+    rects.forEach((r, k) => {
+      const xsr = r.map((p) => p[0]);
+      const ysr = r.map((p) => p[1]);
+      expect(Math.abs(Math.min(...xsr) - linX(k + 1 - 0.25, 0.5, 2.5))).toBeLessThan(ROUND);
+      expect(Math.abs(Math.max(...ysr) - linY(st[k][0] * 1000, 0, 32))).toBeLessThan(ROUND);
+      expect(Math.abs(Math.min(...ysr) - linY(st[k][1] * 1000, 0, 32))).toBeLessThan(ROUND);
+    });
+    const outliers = items.find((i) => /A/.test(i.d ?? ''))!;
+    expect((outliers.d!.match(/A/g) ?? []).length).toBe(2); // one circle (two arcs): the 30 mm value
+  });
+
+  it('every group is named, groups come from a text column, and every value fits the range', async () => {
+    expect(compileErrors(asset({ groups: ['a'] }))).toMatch(/还有组 b（4 行）/);
+    expect(compileErrors(asset({ groups: ['a', 'b', 'c'] }))).toMatch(/没有组 c/);
+    expect(
+      compileErrors(
+        fig(
+          { bp: boxplot({ frame: 'p', data: 'd', column: 'v', width: 0.5 }) },
+          { data: { d: csv(rows, { columns: { g: 'text', v: 'mm' } }) }, frames: { p: plotFrame({ range: [0.5, 1.5] }, { range: ['0 mm', '20 mm'] }) } },
+        ),
+      ),
+    ).toMatch(/第 6 行.*坐标范围外/);
+    expect(compileErrors(fig({ pts: points({ frame: 'p', data: 'd', x: 'g', y: 'v' }) }, { data: { d: csv(rows, { columns: { g: 'text', v: 'mm' } }) }, frames: { p: plotFrame({ range: [0, 1] }, { range: ['0 mm', '40 mm'] }) } }))).toMatch(/文字列/);
   });
 });

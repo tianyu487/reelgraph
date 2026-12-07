@@ -81,6 +81,11 @@ export function csv(
   for (const [name, unit] of Object.entries(options.columns)) {
     const col = header.indexOf(name);
     if (col < 0) throw new DataError(`CSV 里没有 "${name}" 这一列（表头是：${header.join('、')}）`);
+    if (unit === 'text') {
+      // names (groups, conditions): kept as written, for grouping only
+      columns[name] = { unit, values: [], text: rows.slice(1).map((r) => r.cells[col].trim()) };
+      continue;
+    }
     try {
       parseUnit(unit);
     } catch (err) {

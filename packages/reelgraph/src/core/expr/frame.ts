@@ -70,6 +70,22 @@ export interface AxisRange {
   range: readonly [string | number, string | number];
   /** Logarithmic (base 10). The range must then be positive. */
   log?: boolean;
+  /**
+   * Broken axis (linear only): data intervals left out, e.g. [['10 s', '90 s']]. Each takes `gap` mm on
+   * the page; the rest of the box is shared by the remaining intervals at one common scale.
+   */
+  breaks?: readonly (readonly [string | number, string | number])[];
+  /** Page width of each break, mm. Default 2.5. */
+  gap?: number;
+}
+
+/** A part of a broken plot frame: one data interval on each axis, linear, with its own rectangle. */
+export interface FramePiece {
+  box: { x0: number; y0: number; x1: number; y1: number };
+  xRange: [number, number];
+  yRange: [number, number];
+  /** The frame's mapping on this piece, continued linearly beyond it (for clipping to `box`). */
+  toPage(p: readonly [number, number]): [number, number];
 }
 
 /**
@@ -78,8 +94,13 @@ export interface AxisRange {
  */
 export interface BoxFrameSpec {
   box: [number, number, number, number];
-  x: AxisRange;
-  y: AxisRange;
+  x: AxisRange | SameAxis;
+  y: AxisRange | SameAxis;
+}
+
+/** The same axis as another plot frame (range, log and breaks), for panels that share an axis. */
+export interface SameAxis {
+  same: string;
 }
 
 export type FrameSpec = ScaleFrameSpec | BoxFrameSpec;
@@ -94,7 +115,11 @@ export interface Frame {
   yRange?: [number, number];
   xLog?: boolean;
   yLog?: boolean;
-  /** Physical point (SI) → page point. */
+  /** Broken axes: the data intervals left out (SI), and the frame's pieces (every pair of kept intervals). */
+  xBreaks?: [number, number][];
+  yBreaks?: [number, number][];
+  pieces?: FramePiece[];
+  /** Physical point (SI) → page point. NaN for a value inside a break. */
   toPage(p: readonly [number, number]): [number, number];
   /** Page point → physical point (SI). For dragging. */
   fromPage(p: readonly [number, number]): [number, number];
@@ -134,28 +159,106 @@ const noLength = (axis: string): Scale['factor'] => {
 function makeBoxFrame(spec: BoxFrameSpec): Frame {
   const [bx, by, bw, bh] = spec.box;
   if (![bx, by, bw, bh].every(Number.isFinite) || !(bw > 0) || !(bh > 0)) throw new FrameError('box 应是 [左, 上, 宽, 高]（mm），宽和高为正数');
-  const axis = (name: 'x' | 'y', a: AxisRange | undefined) => {
+  const axis = (name: 'x' | 'y', a: AxisRange | undefined, len: number) => {
     if (!a || !Array.isArray(a.range) || a.range.length !== 2) throw new FrameError(`${name}.range 应写成 [下限, 上限]，例如 ['0 s', '2 s']`);
     const lo = constantQuantity(a.range[0]);
     const hi = constantQuantity(a.range[1]);
     if (!dimsEqual(lo.dims, hi.dims)) throw new FrameError(`${name}.range 两端的单位不一致：${describeDims(lo.dims)} 和 ${describeDims(hi.dims)}`);
     if (!(hi.value > lo.value)) throw new FrameError(`${name}.range 要从小到大`);
     if (a.log && !(lo.value > 0)) throw new FrameError(`${name} 是对数轴，range 必须是正数（这里下限是 ${lo.value}）`);
-    return { lo: lo.value, hi: hi.value, dims: lo.dims, log: !!a.log };
+    // kept intervals [lo, hi] (SI) and the breaks between them
+    const breaks: [number, number][] = [];
+    if (a.breaks !== undefined) {
+      if (a.log) throw new FrameError(`${name} 是对数轴，不能断轴`);
+      if (!Array.isArray(a.breaks)) throw new FrameError(`${name}.breaks 应写成 [[从, 到], …]`);
+      for (const [i, b] of a.breaks.entries()) {
+        if (!Array.isArray(b) || b.length !== 2) throw new FrameError(`${name}.breaks[${i}] 应写成 [从, 到]`);
+        const p = constantQuantity(b[0]);
+        const q = constantQuantity(b[1]);
+        if (!dimsEqual(p.dims, lo.dims) || !dimsEqual(q.dims, lo.dims)) throw new FrameError(`${name}.breaks[${i}] 的单位应和 range 一样是 ${describeDims(lo.dims)}`);
+        if (!(q.value > p.value)) throw new FrameError(`${name}.breaks[${i}] 要从小到大`);
+        if (!(p.value > lo.value && q.value < hi.value)) throw new FrameError(`${name}.breaks[${i}] 要在 range 之内，两边都留下一段`);
+        if (breaks.length && !(p.value > breaks[breaks.length - 1][1])) throw new FrameError(`${name}.breaks 要按从小到大排列，互不重叠`);
+        breaks.push([p.value, q.value]);
+      }
+    }
+    const gap = a.gap ?? 2.5;
+    if (breaks.length && !(Number.isFinite(gap) && gap > 0)) throw new FrameError(`${name}.gap 应是正数（mm）`);
+    const kept: [number, number][] = [];
+    let from = lo.value;
+    for (const [p, q] of breaks) {
+      kept.push([from, p]);
+      from = q;
+    }
+    kept.push([from, hi.value]);
+    const usable = len - breaks.length * gap;
+    if (!(usable > 0)) throw new FrameError(`${name}.breaks：断口一共 ${breaks.length * gap} mm，比坐标框还宽`);
+    const dataLen = kept.reduce((s, [p, q]) => s + (q - p), 0);
+    // page offset (mm from the low end) where each kept interval starts
+    const starts: number[] = [];
+    let acc = 0;
+    for (const [p, q] of kept) {
+      starts.push(acc);
+      acc += ((q - p) / dataLen) * usable + gap;
+    }
+    return { lo: lo.value, hi: hi.value, dims: lo.dims, log: !!a.log, len, breaks, kept, starts, k: usable / dataLen };
   };
-  const ax = axis('x', spec.x);
-  const ay = axis('y', spec.y);
-  // fraction of the way across the box (0 at the low end); NaN outside a log axis's domain
-  const frac = (a: typeof ax, v: number) => (a.log ? (v > 0 ? Math.log(v / a.lo) / Math.log(a.hi / a.lo) : NaN) : (v - a.lo) / (a.hi - a.lo));
-  const unfrac = (a: typeof ax, t: number) => (a.log ? a.lo * Math.pow(a.hi / a.lo, t) : a.lo + t * (a.hi - a.lo));
-  const scale = (a: typeof ax, len: number, name: string): Scale => {
+  if ('same' in spec.x || 'same' in spec.y) throw new FrameError('same 要先换成那个坐标系的轴（在图示里由 diagram 解析）');
+  const ax = axis('x', spec.x as AxisRange, bw);
+  const ay = axis('y', spec.y as AxisRange, bh);
+  type Ax = typeof ax;
+  // offset in mm from the low end of the box; NaN outside a log axis's domain or inside a break.
+  // Outside the range it continues the first or last interval linearly.
+  const offset = (a: Ax, v: number) => {
+    if (a.log) return v > 0 ? (Math.log(v / a.lo) / Math.log(a.hi / a.lo)) * a.len : NaN;
+    if (!a.breaks.length) return ((v - a.lo) / (a.hi - a.lo)) * a.len;
+    for (let i = 0; i < a.kept.length; i++) {
+      const [p, q] = a.kept[i];
+      if (v <= q || i === a.kept.length - 1) {
+        if (v < p && i > 0) return NaN; // inside the break before this interval
+        return a.starts[i] + (v - p) * a.k;
+      }
+    }
+    return NaN;
+  };
+  const unoffset = (a: Ax, t: number) => {
+    if (a.log) return a.lo * Math.pow(a.hi / a.lo, t / a.len);
+    if (!a.breaks.length) return a.lo + (t / a.len) * (a.hi - a.lo);
+    for (let i = 0; i < a.kept.length; i++) {
+      const [p, q] = a.kept[i];
+      const end = a.starts[i] + (q - p) * a.k;
+      if (t <= end || i === a.kept.length - 1) {
+        if (t < a.starts[i] && i > 0) return NaN; // in the gap
+        return p + (t - a.starts[i]) / a.k;
+      }
+    }
+    return NaN;
+  };
+  const scale = (a: Ax, name: string): Scale => {
     const s = { dims: a.dims, page: 'mm' as PageUnit } as Scale;
     if (a.log) Object.defineProperty(s, 'factor', { get: () => noLength(name), enumerable: true });
-    else s.factor = len / (a.hi - a.lo);
+    else s.factor = a.k; // one scale for all kept intervals of a broken axis too
     return s;
   };
-  const x = scale(ax, bw, 'x');
-  const y = scale(ay, bh, 'y');
+  const x = scale(ax, 'x');
+  const y = scale(ay, 'y');
+  const toPage = ([px, py]: readonly [number, number]): [number, number] => [bx + offset(ax, px), by + bh - offset(ay, py)];
+  let pieces: FramePiece[] | undefined;
+  if (ax.breaks.length || ay.breaks.length) {
+    pieces = [];
+    ax.kept.forEach(([xp, xq], i) =>
+      ay.kept.forEach(([yp, yq], j) => {
+        const x0 = bx + ax.starts[i];
+        const yb = by + bh - ay.starts[j];
+        pieces!.push({
+          box: { x0, y0: yb - (yq - yp) * ay.k, x1: x0 + (xq - xp) * ax.k, y1: yb },
+          xRange: [xp, xq],
+          yRange: [yp, yq],
+          toPage: ([px, py]) => [x0 + (px - xp) * ax.k, yb - (py - yp) * ay.k],
+        });
+      }),
+    );
+  }
   return {
     x,
     y,
@@ -165,8 +268,11 @@ function makeBoxFrame(spec: BoxFrameSpec): Frame {
     yRange: [ay.lo, ay.hi],
     xLog: ax.log,
     yLog: ay.log,
-    toPage: ([px, py]) => [bx + bw * frac(ax, px), by + bh * (1 - frac(ay, py))],
-    fromPage: ([qx, qy]) => [unfrac(ax, (qx - bx) / bw), unfrac(ay, 1 - (qy - by) / bh)],
+    ...(ax.breaks.length ? { xBreaks: ax.breaks } : {}),
+    ...(ay.breaks.length ? { yBreaks: ay.breaks } : {}),
+    ...(pieces ? { pieces } : {}),
+    toPage,
+    fromPage: ([qx, qy]) => [unoffset(ax, qx - bx), unoffset(ay, by + bh - qy)],
     lengthX: (v) => v * x.factor,
     lengthY: (v) => v * y.factor,
     angleToPage: (theta) => {

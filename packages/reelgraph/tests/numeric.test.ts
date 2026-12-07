@@ -10,6 +10,7 @@ import ref from './numeric/reference.json';
 import { datasets } from './numeric/nist';
 import { besselj0, besselj1, ellipe, ellipk, fresnel } from '../src/core/numeric/special';
 import { brent } from '../src/core/numeric/roots';
+import { normalCdf, normalQuantile, studentCdf, studentQuantile } from '../src/core/numeric/stats';
 import { OdeError, solveOde } from '../src/core/numeric/ode';
 import { FitError, formatUncertain, levmar } from '../src/core/numeric/fit';
 
@@ -39,6 +40,24 @@ describe('special functions (vs mpmath, 50 digits)', () => {
     }
     expect(() => ellipk(1)).toThrow(/m < 1/);
     expect(ellipe(1)).toBe(1);
+  });
+});
+
+describe('normal and Student t distributions (vs mpmath, 50 digits)', () => {
+  // relative error of the smaller tail, which is what a confidence level depends on
+  const rel = (got: number, want: number) => Math.abs(got - want) / Math.abs(want);
+  it('cumulative distributions', () => {
+    for (const [z, want] of ref.normalCdf) {
+      const tail = (p: number) => Math.min(p, 1 - p);
+      expect(rel(tail(normalCdf(z)), tail(want)), `Φ(${z})`).toBeLessThanOrEqual(z < 0 ? 1e-13 : 1e-12);
+    }
+    for (const [t, nu, want] of ref.studentCdf) expect(Math.abs(studentCdf(t, nu) - want), `F(${t}; ${nu})`).toBeLessThanOrEqual(2e-15);
+  });
+  it('quantiles to 1e-12 (relative)', () => {
+    for (const [p, want] of ref.normalQuantile) expect(rel(normalQuantile(p), want), `Φ⁻¹(${p})`).toBeLessThanOrEqual(1e-12);
+    for (const [p, nu, want] of ref.studentQuantile) expect(rel(studentQuantile(p, nu), want), `t(${p}; ${nu})`).toBeLessThanOrEqual(1e-12);
+    expect(studentQuantile(0.5, 3)).toBe(0);
+    expect(() => studentQuantile(1, 3)).toThrow(/0 和 1/);
   });
 });
 

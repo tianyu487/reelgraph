@@ -58,9 +58,11 @@ export const angleMark = make('angle');
 export const label = make('label');
 export const axes = make('axes');
 export const legend = make('legend');
+export const panelLabels = make('panelLabels');
 export const band = make('band');
 export const bars = make('bars');
 export const histogram = make('histogram');
+export const boxplot = make('boxplot');
 export const heatmap = make('heatmap');
 export const colorbar = make('colorbar');
 export const contour = make('contour');
@@ -74,6 +76,24 @@ export const repeat = make('repeat');
 export const pointOn = (on: string, s: Expr): PointOn => ({ on, s });
 
 export const frame = (spec: FrameSpec): FrameSpec => spec;
+
+/**
+ * Boxes for a grid of plot frames, row by row: `panels({ box: [left, top, width, height], rows: 2,
+ * cols: 2, gap: [8, 6] })` (mm). Panels in a column share their left and right edges exactly, panels in
+ * a row their top and bottom, so shared axes line up. Use as frame({ box: P[0], … }).
+ */
+export function panels(spec: { box: readonly [number, number, number, number]; rows: number; cols: number; gap?: readonly [number, number] }): [number, number, number, number][] {
+  const [l, t, w, h] = spec.box;
+  const [gx, gy] = spec.gap ?? [0, 0];
+  const { rows, cols } = spec;
+  if (!(Number.isInteger(rows) && Number.isInteger(cols) && rows > 0 && cols > 0)) throw new Error('panels：rows 和 cols 应是正整数');
+  const pw = (w - (cols - 1) * gx) / cols;
+  const ph = (h - (rows - 1) * gy) / rows;
+  if (!(pw > 0 && ph > 0)) throw new Error('panels：间距太大，面板没有宽度或高度了');
+  const out: [number, number, number, number][] = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) out.push([l + c * (pw + gx), t + r * (ph + gy), pw, ph]);
+  return out;
+}
 /** A differential equation: ode({ init: { x: '1 cm', v: '0 m/s' }, rates: { x: 'v', v: '-k/m*x' }, to: '5 s' }). */
 export const ode = (spec: OdeSpec): OdeSpec => spec;
 /** A least-squares fit: fit({ data: 'run', x: 't', y: 'x', model: 'A*exp(-gamma*t)', params: { A: '1 cm', gamma: '1 1/s' } }). */

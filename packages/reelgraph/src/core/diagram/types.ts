@@ -68,9 +68,23 @@ export type Shape =
   | (Base & { type: 'axes'; x?: AxisSpec; y?: AxisSpec; grid?: boolean; box?: boolean } & TextStyle)
   /**
    * A filled band between two boundaries: from data columns (`data`, `x`, `lo`, `hi`) or from
-   * two expressions of `var` (`fn: [lower, upper]`, over `range`, default the x axis). Clipped to a plot frame's box.
+   * two expressions of `var` (`fn: [lower, upper]`, over `range`, default the x axis); or the confidence
+   * band of a fit (`fit`, with `level`, e.g. 0.95, or `sigma`, e.g. 1 for ±1σ; over the fit's data by
+   * default). Clipped to a plot frame's box.
    */
-  | (Base & { type: 'band'; data?: string; x?: string; lo?: string; hi?: string; fn?: readonly [string, string]; var?: string; range?: readonly [Expr, Expr] })
+  | (Base & {
+      type: 'band';
+      data?: string;
+      x?: string;
+      lo?: string;
+      hi?: string;
+      fn?: readonly [string, string];
+      var?: string;
+      range?: readonly [Expr, Expr];
+      fit?: string;
+      level?: number;
+      sigma?: number;
+    })
   /** Bars from data: centred on x, `width` in x units, from `base` (default 0; the bottom of a log axis) to y. */
   | (Base & { type: 'bars'; data: string; x: string; y: string; width: Expr; base?: Expr; yerr?: string })
   /**
@@ -101,6 +115,28 @@ export type Shape =
   | (Base & { type: 'contour'; fn: string; vars?: readonly [string, string]; levels: readonly Expr[]; grid?: readonly [number, number] })
   /** A key: one row per entry, the sample drawn in the style of the object it names. `at` is the top left. */
   | (Base & { type: 'legend'; at: Point; entries: { of: string; text: string }[] } & TextStyle)
+  /**
+   * Panel letters (a), (b), … for the plot frames whose axes are listed, in that order: aligned in
+   * columns (left of the furthest tick numbers) and rows (above the highest). `format` e.g. '(a)', 'A'.
+   */
+  /**
+   * Box plots of one column, one box per group of `by` (a text column) in the order of `groups`, at
+   * x = 1, 2, … (or `at`). Quartiles by linear interpolation (Hyndman–Fan type 7, as numpy and R's
+   * default); whiskers to the furthest data within 1.5 IQR (Tukey; `whisker` sets the factor, 'range' the
+   * extremes) and the rest drawn as outliers.
+   */
+  | (Base & {
+      type: 'boxplot';
+      data: string;
+      column: string;
+      by?: string;
+      groups?: string[];
+      at?: Expr | readonly Expr[];
+      width: Expr;
+      whisker?: number | 'range';
+      size?: number;
+    })
+  | (Base & { type: 'panelLabels'; of: string[]; format?: string; start?: number } & TextStyle)
   /** A function of `var` (default x) over `range`; or, with `fit`, a fit's curve (default range: its data). */
   | (Base & { type: 'plot'; fn?: string; fit?: string; var?: string; range?: readonly [Expr, Expr] })
   | (Base & {
@@ -134,6 +170,10 @@ export interface AxisSpec {
   side?: 'bottom' | 'top' | 'left' | 'right';
   /** Plot frames: ticks outside the box (default) or inside. */
   tickDir?: 'out' | 'in';
+  /** Plot frames: false leaves out the tick numbers and the title (inner panels that share an axis). */
+  labels?: boolean;
+  /** Plot frames: named categories at 1, 2, … (box plots, bars by group) instead of numbers. */
+  categories?: string[];
   /** Unit tick numbers are written in, e.g. 's'. */
   unit?: string;
   /** '.1f' etc. */
@@ -144,7 +184,8 @@ export interface AxisSpec {
 /** Data from a CSV file. Values as written, with the unit of each column. */
 export interface DataTable {
   type: 'table';
-  columns: Record<string, { unit: string; values: number[] }>;
+  /** Numbers with their unit; or, for unit 'text', names in `text` (to group rows by). */
+  columns: Record<string, { unit: string; values: number[]; text?: string[] }>;
   /** Where it came from, e.g. the file name. */
   source?: string;
 }

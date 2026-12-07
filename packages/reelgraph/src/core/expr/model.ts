@@ -90,6 +90,8 @@ export interface FitInfo {
   result(values: Record<string, number>): FitResult;
   /** The fitted model at x (SI). */
   curve(values: Record<string, number>, x: number): number;
+  /** The model at x with the fit parameters set to `p` (SI, in the order of `params`). */
+  curveWith(values: Record<string, number>, x: number, p: ArrayLike<number>): number;
 }
 
 interface SimSolution {
@@ -437,6 +439,10 @@ export function compileModel(input: ModelInput): CompiledModel {
     const c = t.columns?.[col];
     if (!c) {
       errors.push(new ModelError(path, `数据 ${table} 里没有 "${col}" 列（有：${Object.keys(t.columns ?? {}).join('、')}）`));
+      return undefined;
+    }
+    if (c.unit === 'text') {
+      errors.push(new ModelError(path, `"${col}" 是文字列（unit 'text'），不能拿来拟合`));
       return undefined;
     }
     const u = unitOf(path, c.unit);
@@ -834,6 +840,11 @@ export function compileModel(input: ModelInput): CompiledModel {
         const r = solve(values);
         const vals: Record<string, number> = { ...values, [f.xVar]: xi };
         f.params.forEach((p, j) => (vals[p] = r.p[j]));
+        return runAt(`${path}.model`, f.model!.src, model.fn, vals);
+      },
+      curveWith(values, xi, p) {
+        const vals: Record<string, number> = { ...values, [f.xVar]: xi };
+        f.params.forEach((q, j) => (vals[q] = p[j]));
         return runAt(`${path}.model`, f.model!.src, model.fn, vals);
       },
     });

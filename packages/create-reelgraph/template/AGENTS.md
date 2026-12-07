@@ -172,6 +172,20 @@ figures with your own SVG or components: the diagram engine checks units and geo
   colormap })` or `heatmap({ data, x, y, z, range })` (a regular grid; values outside `range` are an error),
   `colorbar({ of: 'map', box, ticks, title })` and `contour({ fn, levels })`. Colour maps: `viridis`
   (default), `cividis`, `magma`, `coolwarm` (diverging, for values around 0), `gray`.
+- Multi-panel figures: `const P = panels({ box: [l, t, w, h], rows: 2, cols: 2, gap: [gx, gy] })` gives
+  boxes whose shared edges line up exactly; `frame({ box: P[2], x: { same: 'a' }, … })` reuses another
+  frame's axis; `axes({ …, x: { labels: false } })` hides the numbers and title of an inner panel;
+  `panelLabels({ of: ['axA', 'axB', …] })` writes a, b, c (8 pt bold, Nature's rule; `format: '(a)'`
+  or `'A'` for other journals), aligned by column and row. Do not place panel letters with `label`.
+- Fit confidence band: `band({ fit: 'damp', level: 0.95 })` (Student t with the fit's degrees of
+  freedom when no σ column was given, the normal quantile when it was) or `sigma: 1` (±1σ).
+  Say in the figure or caption which one it is.
+- Box plots: text columns hold group names (`columns: { group: 'text', v: 'mg' }`);
+  `boxplot({ data, column: 'v', by: 'group', groups: ['ctrl', 'drug'], width: 0.5 })` with
+  `axes({ x: { categories: ['对照', '处理'] } })` on x range [0.5, n + 0.5]. Quartiles are numpy's
+  default (linear), whiskers Tukey's 1.5 IQR (`whisker: 'range'` for min–max); every group must be listed.
+- Broken axes: `y: { range: [0, 100], breaks: [[15, 80]] }` (linear axes only). A data value inside
+  a break is an error; bars and lines crossing it are cut at both edges of the gap.
 - Special functions in expressions: `ellipk(m)`, `ellipe(m)` (parameter m = k²), `besselj0`, `besselj1`,
   `fresnelc`, `fresnels`.
 - In a video, a diagram layer shows diagram time `t = from + speed × frame / fps`:

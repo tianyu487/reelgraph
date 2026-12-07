@@ -351,9 +351,9 @@ test('data plots: log axes, legend, heat map and contours draw and pass their ch
   expect(await html(page, 'mag')).not.toBe(before.mag);
   await expect(page.locator('.check-good', { hasText: '在整个取值范围内都通过' })).toBeVisible({ timeout: 30_000 });
 
-  for (const which of ['直径分布直方图', '衰减与置信带']) {
+  for (const which of ['直径分布直方图', '衰减与置信带', '组图示例']) {
     await page.getByLabel('图示', { exact: true }).selectOption({ label: which });
-    await expect(group(page, 'key')).toBeVisible();
+    await expect(group(page, which === '组图示例' ? 'letters' : 'key')).toBeVisible();
     await expect(page.locator('.check-sum')).toHaveText('全部通过');
     await expect(page.locator('.note-error')).toHaveCount(0);
   }

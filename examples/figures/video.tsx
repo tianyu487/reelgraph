@@ -2,7 +2,8 @@
  * Parametric diagrams: the figures for papers are in spring.ts, damped.ts,
  * incline.ts, track.ts, pendulum.ts (a differential equation), fitting.ts (a
  * least-squares fit) and the data plots bode.ts (log axes, twin axis), histogram.ts,
- * decay.ts (error bands) and field.ts (heat map, contours, colour bar). This video shows them; `npm run figures` exports them as SVG, PDF and PNG.
+ * decay.ts (error bands), field.ts (heat map, contours, colour bar) and panels.ts (a four-panel
+ * figure: fit with confidence band, residuals, box plots, a broken axis). This video shows them; `npm run figures` exports them as SVG, PDF and PNG.
  */
 import { defineVideo, layer, scene } from 'reelgraph';
 import { bode } from './bode';
@@ -12,6 +13,7 @@ import { field } from './field';
 import { fitting } from './fitting';
 import { histogram } from './histogram';
 import { incline } from './incline';
+import { multipanel } from './panels';
 import { pendulum } from './pendulum';
 import { oscillator } from './spring';
 import { track } from './track';
@@ -25,7 +27,7 @@ export default defineVideo({
   width: 1280,
   height: 720,
   fps: FPS,
-  assets: { oscillator, damped, incline, track, pendulum, fitting, bode, histogram, decay, field },
+  assets: { oscillator, damped, incline, track, pendulum, fitting, bode, histogram, decay, field, multipanel },
   scenes: {
     // half speed; the amplitude grows from 0 to 3 cm over the first 2 seconds (60 frames)
     spring: scene({
@@ -50,6 +52,7 @@ export default defineVideo({
     hist: scene({ label: '直方图', duration: sec(2), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('histogram', full) } }),
     bands: scene({ label: '衰减与置信带', duration: sec(2), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('decay', full) } }),
     potential: scene({ label: '电偶极子的电势', duration: sec(2), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('field', full) } }),
+    grid: scene({ label: '组图', duration: sec(2), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('multipanel', full) } }),
   },
-  sequence: ['spring', 'damping', 'slope', 'apparatus', 'swing', 'fit', 'bodePlot', 'hist', 'bands', 'potential'],
+  sequence: ['spring', 'damping', 'slope', 'apparatus', 'swing', 'fit', 'bodePlot', 'hist', 'bands', 'potential', 'grid'],
 });

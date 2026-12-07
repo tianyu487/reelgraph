@@ -25,6 +25,11 @@ export interface Preset {
   line?: { min?: number; max?: number };
   /** The journal asks for text that stays text (not outlines) in final artwork. */
   textStaysText?: boolean;
+  /**
+   * The journal's rule for panel letters, when it has one: size (pt), bold, lowercase upright single
+   * letters. Without a rule, panel letters are checked as text.
+   */
+  panelLabels?: { size: number; bold: boolean; lowercase: boolean };
   sources: Source[];
 }
 
@@ -57,7 +62,15 @@ const IEEE: Source[] = [
   },
 ];
 
-const nature = { maxHeight: 247, text: { min: 5, max: 7 }, line: { min: 0.25, max: 1 }, textStaysText: true, sources: NATURE };
+// Nature: panel letters 8 pt bold, upright, lowercase a, b, c; all other text 5–7 pt
+const nature = {
+  maxHeight: 247,
+  text: { min: 5, max: 7 },
+  line: { min: 0.25, max: 1 },
+  textStaysText: true,
+  panelLabels: { size: 8, bold: true, lowercase: true },
+  sources: NATURE,
+};
 // Elsevier: 7 pt for normal text, no smaller than 6 pt for sub- and superscripts; lines at least 0.1 pt (0.25 pt recommended)
 const elsevier = { text: { min: 6 }, line: { min: 0.1 }, sources: ELSEVIER };
 // IEEE: type about 9–10 pt; graphics no larger than 182 × 220 mm
@@ -87,9 +100,22 @@ export function checkPreset(key: string, scene: Scene, textMode: 'outline' | 'fo
     out.push(`${p.name}：宽度应为 ${lo === hi ? `${lo}` : `${lo}–${hi}`} mm，现在是 ${scene.width} mm`);
   }
   if (p.maxHeight && scene.height > p.maxHeight + 0.01) out.push(`${p.name}：高度不超过 ${p.maxHeight} mm，现在是 ${scene.height} mm`);
-  if (p.text && scene.textSizes.length) {
-    const small = Math.min(...scene.textSizes);
-    const big = Math.max(...scene.textSizes);
+  const letters = scene.panelLabels ?? [];
+  const sizes = p.panelLabels ? scene.textSizes : [...scene.textSizes, ...letters.map((l) => l.size)];
+  if (p.panelLabels) {
+    const r = p.panelLabels;
+    const off = letters.filter((l) => Math.abs(l.size - r.size) > 1e-6 || (r.bold && l.weight < 700) || (r.lowercase && !/^[a-z]$/.test(l.text)));
+    if (off.length) {
+      out.push(
+        `${p.name}：面板字母应是 ${r.size} pt${r.bold ? '粗体' : ''}${r.lowercase ? '、小写、不加括号（a、b、c）' : ''}，现在是 ${off
+          .map((l) => `${l.text}（${l.size} pt${l.weight >= 700 ? '，粗体' : ''}）`)
+          .join('、')}`,
+      );
+    }
+  }
+  if (p.text && sizes.length) {
+    const small = Math.min(...sizes);
+    const big = Math.max(...sizes);
     if (p.text.min !== undefined && small < p.text.min - 1e-6) out.push(`${p.name}：文字不小于 ${p.text.min} pt，最小的是 ${small} pt`);
     if (p.text.max !== undefined && big > p.text.max + 1e-6) out.push(`${p.name}：文字不大于 ${p.text.max} pt，最大的是 ${big} pt`);
   }

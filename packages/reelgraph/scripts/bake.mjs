@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { bakeSource } from './bake-core.mjs';
+import { writeFileAtomic } from './fsutil.mjs';
 import { corePatch } from './vite-config.mjs';
 
 /**
@@ -67,7 +68,7 @@ export async function bake({ projectDir, load, invalidate, dryRun = false }) {
     if (left.length > changes.length) throw new Error('改写后需要保留的调整反而变多了，已放弃这次固化');
     // edits that stay keep the code value they were made against; baked ones need none
     const kept = combinePatches(before.orphanPatch, remaining);
-    fs.writeFileSync(canvasFile, JSON.stringify(joinCanvas(kept, updateRecord(record, kept, rebuilt)), null, 2) + '\n');
+    writeFileAtomic(canvasFile, JSON.stringify(joinCanvas(kept, updateRecord(record, kept, rebuilt)), null, 2) + '\n');
     const reasons = new Map(result.kept.map((k) => [k.path.join('/'), k.reason]));
     return {
       baked: changes.filter((c) => !left.some((l) => l.path.join('/').startsWith(c.path.join('/')))).map((c) => c.path),

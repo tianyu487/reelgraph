@@ -22,6 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createAiSession } from './ai-agent.mjs';
 import { bake } from './bake.mjs';
+import { writeFileAtomic } from './fsutil.mjs';
 import { renderVideo } from './render-core.mjs';
 import { figureModule, writeFigures } from './figure.mjs';
 
@@ -189,7 +190,7 @@ export function projectApi({ projectDir }) {
             if (req.method === 'PUT') {
               const patch = JSON.parse((await readBody(req)).toString('utf8'));
               const text = JSON.stringify(patch, null, 2) + '\n';
-              fs.writeFileSync(canvasFile, text);
+              writeFileAtomic(canvasFile, text);
               ai.canvasWritten(text);
               return json(res, 200, { ok: true });
             }

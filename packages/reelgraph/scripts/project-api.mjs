@@ -121,6 +121,19 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+/**
+ * The URL of a listening server, from its address: a wildcard address is reached on the loopback
+ * address of the same family, an IPv6 address goes in brackets.
+ * @param {import('node:net').AddressInfo | string | null | undefined} address
+ */
+export function serverUrl(address) {
+  if (!address || typeof address !== 'object') return 'http://127.0.0.1:5173';
+  const v6 = address.family === 'IPv6' || address.family === 6 || address.address.includes(':');
+  let host = address.address;
+  if (host === '::' || host === '0.0.0.0') host = v6 ? '::1' : '127.0.0.1';
+  return `http://${v6 ? `[${host}]` : host}:${address.port}`;
+}
+
 export function projectApi({ projectDir }) {
   const canvasFile = path.join(projectDir, 'canvas.json');
   const uploadsDir = path.join(projectDir, 'uploads');
@@ -140,10 +153,9 @@ export function projectApi({ projectDir }) {
     },
 
     configureServer(server) {
-      const baseUrl = () => {
-        const address = server.httpServer?.address();
-        return `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 5173}`;
-      };
+      // The headless browser that exports the video must reach this server where it really listens:
+      // `localhost` is ::1 only on macOS (Node keeps the system's order), so 127.0.0.1 would be refused.
+      const baseUrl = () => serverUrl(server.httpServer?.address());
 
       ai = createAiSession({
         projectDir,

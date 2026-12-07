@@ -11,6 +11,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { CLI_AGENTS, PROTECTED, detectCli, runCli } from './ai-cli.mjs';
 import { describeConfig, loadAiConfig } from './ai-config.mjs';
 import { callModel } from './ai-models.mjs';
 import { packageDir } from './vite-config.mjs';
@@ -95,6 +96,35 @@ export function lineDelta(before, after) {
   if (before == null) removed = 0;
   return { added, removed };
 }
+
+/** Text files of the project and their content: what a coding agent run is compared against. */
+export function snapshotProject(projectDir) {
+  const out = new Map();
+  for (const rel of listProjectFiles(projectDir)) {
+    if (!READ_EXT.has(path.posix.extname(rel).toLowerCase())) continue;
+    const file = path.join(projectDir, ...rel.split('/'));
+    try {
+      if (fs.statSync(file).size > 2_000_000) continue;
+      out.set(rel, fs.readFileSync(file, 'utf8'));
+    } catch {
+      // gone in between
+    }
+  }
+  return out;
+}
+
+/** Files that differ between two snapshots: { rel → { before, after } } (null = did not exist). */
+export function diffSnapshots(a, b) {
+  const out = new Map();
+  for (const rel of new Set([...a.keys(), ...b.keys()])) {
+    const before = a.has(rel) ? a.get(rel) : null;
+    const after = b.has(rel) ? b.get(rel) : null;
+    if (before !== after) out.set(rel, { before, after });
+  }
+  return out;
+}
+
+const BACKENDS = ['api', ...Object.keys(CLI_AGENTS)];
 
 export const TOOLS = [
   {
@@ -204,6 +234,27 @@ ${canvas}
  */
 export function createAiSession({ projectDir, load, invalidate, hold = () => {}, reload = () => {}, model = callModel, config }) {
   const getConfig = config ?? (() => loadAiConfig(projectDir));
+  /** Which assistant answers: the model API, or a coding agent installed on this machine. Kept in .reelgraph/ai.json. */
+  const settingsFile = path.join(projectDir, '.reelgraph', 'ai.json');
+  let backend = null;
+  try {
+    const saved = JSON.parse(fs.readFileSync(settingsFile, 'utf8')).backend;
+    if (BACKENDS.includes(saved)) backend = saved;
+  } catch {
+    // not chosen yet
+  }
+  /** Coding agents found on this machine: kind → { available, version?, error? } (filled by refresh). */
+  const clis = {};
+  /** The coding agent's conversation, so follow-up messages continue it. */
+  let cliSession = null;
+  /** canvas.json as the editor last wrote it during a run (the agent must not change it). */
+  let canvasByEditor = null;
+  const current = () => {
+    if (backend) return backend;
+    // not chosen: the API if it is set up, else an installed agent
+    if (getConfig().ok) return 'api';
+    return Object.keys(CLI_AGENTS).find((k) => clis[k]?.available) ?? 'api';
+  };
   /** Conversation in the neutral format of ai-models.mjs. */
   let history = [];
   /** What the panel shows. */
@@ -375,15 +426,150 @@ export function createAiSession({ projectDir, load, invalidate, hold = () => {},
     }
   }
 
+  /**
+   * One message through a coding agent on this machine. It edits the files itself; afterwards the
+   * project is compared with how it was, checked, and the agent is resumed with the problems
+   * until the check passes (at most MAX_FIX_ROUNDS times).
+   */
+  async function runAgent(kind, text, context, controller) {
+    const runRecord = { id: nextId, files: new Map() };
+    const before = snapshotProject(projectDir);
+    canvasByEditor = before.get('canvas.json') ?? null;
+    let prompt = context ? `[${context}]\n${text}` : text;
+    hold(true);
+    let fixRounds = 0;
+    let checked = before;
+    try {
+      for (;;) {
+        const result = await runCli({
+          kind,
+          projectDir,
+          prompt,
+          sessionId: cliSession,
+          signal: controller.signal,
+          onEvent: (e) => {
+            if (e.sessionId) cliSession = e.sessionId;
+            for (const step of e.steps ?? []) add({ kind: 'step', ...step });
+            if (e.text) add({ kind: 'assistant', text: e.text });
+          },
+        });
+        if (result.sessionId) cliSession = result.sessionId;
+        if (controller.signal.aborted) throw new DOMException('stopped', 'AbortError');
+        // the agent must not touch the user's manual layer or the project setup: put those back
+        const now = snapshotProject(projectDir);
+        const reverted = [];
+        for (const rel of PROTECTED) {
+          const want = rel === 'canvas.json' ? canvasByEditor : (before.get(rel) ?? null);
+          const have = now.get(rel) ?? null;
+          if (have === want) continue;
+          const file = path.join(projectDir, rel);
+          if (want === null) fs.rmSync(file, { force: true });
+          else fs.writeFileSync(file, want);
+          reverted.push(rel);
+        }
+        if (reverted.length) add({ kind: 'note', text: `${reverted.join('、')} 不应由 AI 修改，已恢复原样。` });
+        if (!result.ok) {
+          add({ kind: 'error', text: result.error ?? '运行失败' });
+          break;
+        }
+        const after = snapshotProject(projectDir);
+        if (!diffSnapshots(checked, after).size) {
+          if (fixRounds > 0) add({ kind: 'error', text: '自动检查发现的问题没有被修正，可以撤销这次修改。' });
+          break;
+        }
+        checked = after;
+        const r = await check();
+        if (r.errors.length && fixRounds < MAX_FIX_ROUNDS) {
+          fixRounds++;
+          add({ kind: 'check-failed', text: `自动检查发现问题，正在修正（第 ${fixRounds} 次）`, detail: r.errors.join('\n') });
+          prompt = `[自动检查] ${checkText(r)}\n请修正这些问题，然后运行 npx reelgraph check 确认。`;
+          continue;
+        }
+        if (r.errors.length) add({ kind: 'error', text: `修改后的代码仍有问题，可以撤销这次修改：\n${r.errors.join('\n')}` });
+        else add({ kind: 'check', text: `检查通过：${r.summary}`, detail: r.warnings.join('\n') || undefined });
+        break;
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) add({ kind: 'note', text: '已停止。' });
+      else add({ kind: 'error', text: err?.message ?? String(err) });
+    } finally {
+      const after = snapshotProject(projectDir);
+      for (const [rel, f] of diffSnapshots(before, after)) if (!PROTECTED.includes(rel)) runRecord.files.set(rel, f);
+      canvasByEditor = null;
+      const changed = [...runRecord.files];
+      if (changed.length) {
+        runs.push(runRecord);
+        add({
+          kind: 'changes',
+          run: runRecord.id,
+          files: changed.map(([rel, f]) => ({ path: rel, created: f.before === null, deleted: f.after === null, ...lineDelta(f.before, f.after ?? '') })),
+        });
+      }
+      hold(false);
+      if (changed.length) reload();
+    }
+  }
+
+  const describeBackend = (id) => {
+    if (id === 'api') {
+      const d = describeConfig(getConfig());
+      return d.ready ? { id, label: 'API', ready: true, detail: `${d.model} · ${d.host}` } : { id, label: 'API', ready: false, detail: '未配置 API key' };
+    }
+    const c = clis[id];
+    return {
+      id,
+      label: CLI_AGENTS[id].label,
+      ready: !!c?.available,
+      detail: c ? (c.available ? c.version : c.error) : '检测中…',
+    };
+  };
+
   return {
+    /** Looks for the coding agents on this machine (cached for 30 s). */
+    async refresh() {
+      await Promise.all(
+        Object.keys(CLI_AGENTS).map(async (k) => {
+          clis[k] = await detectCli(k);
+        }),
+      );
+    },
+
     state() {
-      const cfg = getConfig();
+      const id = current();
+      let cfg;
+      if (id === 'api') cfg = describeConfig(getConfig());
+      else {
+        const b = describeBackend(id);
+        cfg = b.ready
+          ? { ready: true, provider: id, model: `${CLI_AGENTS[id].label}${b.detail ? `（${b.detail}）` : ''}`, host: '本机' }
+          : { ready: false, error: `${CLI_AGENTS[id].label}：${b.detail}` };
+      }
       return {
         running: !!running,
-        config: describeConfig(cfg),
+        config: cfg,
+        backend: id,
+        backends: BACKENDS.map(describeBackend),
         undoable: runs.length ? runs[runs.length - 1].id : null,
         log,
       };
+    },
+
+    /** Switches between the API and a coding agent on this machine; starts a new conversation. */
+    setBackend(id) {
+      if (running) throw new Error('AI 还在修改，先停止再切换');
+      if (!BACKENDS.includes(id)) throw new Error(`没有 ${id} 这种方式`);
+      if (id === current()) return;
+      backend = id;
+      fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+      fs.writeFileSync(settingsFile, JSON.stringify({ backend: id }, null, 2) + '\n');
+      history = [];
+      cliSession = null;
+      add({ kind: 'note', text: `已切换到${describeBackend(id).label}，开始新的对话。` });
+    },
+
+    /** The editor wrote canvas.json (a manual adjustment) while an agent may be running. */
+    canvasWritten(text) {
+      if (canvasByEditor !== null || running) canvasByEditor = text;
     },
 
     /** Starts a run; returns false if one is already going. */
@@ -392,7 +578,9 @@ export function createAiSession({ projectDir, load, invalidate, hold = () => {},
       add({ kind: 'user', text: text.trim() });
       const controller = new AbortController();
       running = { controller };
-      run(text.trim(), typeof context === 'string' ? context : '', controller).finally(() => {
+      const id = current();
+      const ctx = typeof context === 'string' ? context : '';
+      (id === 'api' ? run(text.trim(), ctx, controller) : runAgent(id, text.trim(), ctx, controller)).finally(() => {
         running = null;
       });
       return true;
@@ -421,6 +609,8 @@ export function createAiSession({ projectDir, load, invalidate, hold = () => {},
       });
       history.push({ role: 'user', content: '[编辑器] 用户撤销了你上一次的修改，文件已恢复原样。' });
       history.push({ role: 'assistant', text: '好的，已知晓。', calls: [] });
+      // a coding agent would not know its edits were taken back: start its conversation afresh
+      cliSession = null;
       reload();
       return true;
     },
@@ -429,6 +619,7 @@ export function createAiSession({ projectDir, load, invalidate, hold = () => {},
     reset() {
       if (running) throw new Error('AI 还在修改，先停止');
       history = [];
+      cliSession = null;
       log = [];
     },
   };

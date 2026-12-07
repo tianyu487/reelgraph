@@ -6,3 +6,4 @@ out
 examples/*/uploads
 test-results
 playwright-report
+.reelgraph/

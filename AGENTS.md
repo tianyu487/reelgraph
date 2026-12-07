@@ -41,6 +41,9 @@ A visual failure writes actual / expected / diff images to `test-results/visual/
 The browser tests edit temporary copies of the demo and of `examples/figures` (each with its own dev
 server; `e2e/diagram.spec.ts` uses the latter), never the examples themselves.
 The AI panel's tests use `packages/reelgraph/e2e/mock-model.mjs`, a scripted OpenAI-compatible server; no key needed.
+The panel can also hand the work to Claude Code or Codex installed on the machine (`scripts/ai-cli.mjs`);
+their tests use `tests/fake-agent/agent.mjs`, which prints the same JSON lines. `reelgraph check`
+(`scripts/check.mjs`) runs the panel's project check from the command line.
 `e2e/ai-diagram.spec.ts` adds a diagram to the demo copy through the scripted model and puts the copy back afterwards.
 
 Keep `examples/demo/AGENTS.md` and `packages/create-reelgraph/template/AGENTS.md` identical.

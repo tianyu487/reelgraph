@@ -41,22 +41,22 @@ test('one sentence gives a spring oscillator and its animation that pass every c
   await page.getByRole('button', { name: 'AI 助手' }).click();
   await ask(page, '绘制弹簧振子并生成简谐振动动画');
 
-  // the first version is caught: in its ranges the spring can be crushed
+  // the first version is caught (in its ranges the spring can be crushed), fixed, checked again,
+  // and only then the editor reloads
   const failed = panel(page).locator('.ai-check-failed');
   await expect(failed).toContainText('自动检查发现问题', { timeout: 30_000 });
+  await expect(panel(page).locator('.ai-check')).toContainText('检查通过：7 个场景', { timeout: 60_000 });
+  await expect.poll(() => loads, { timeout: 20_000 }).toBeGreaterThan(0);
+  // what the check reported (read after the reload, which would close an open detail)
   await failed.locator('.ai-more').click();
   await expect(panel(page).locator('.ai-detail')).toContainText('图示 oscillator：在取值范围内检查未通过');
   await expect(panel(page).locator('.ai-detail')).toContainText(/L0 = [\d.]+ cm.*A = [\d.]+ cm|A = [\d.]+ cm.*L0 = [\d.]+ cm/);
   await expect(panel(page).locator('.ai-detail')).toContainText('最大压缩时弹簧不被压穿');
-
-  // fixed, checked again, and only then the editor reloads
-  await expect(panel(page).locator('.ai-check')).toContainText('检查通过：7 个场景', { timeout: 60_000 });
   const osc = fs.readFileSync(oscFile, 'utf8');
   expect(osc).toContain("A: param(0.03, 'm', { min: 0, max: 0.04");
   expect(osc).toContain("L0: param(0.06, 'm', { min: 0.06");
   expect(source()).toContain("'motion', 'outro', 'spring']");
   await expect(panel(page).locator('.ai-assistant').last()).toContainText('已把取值范围改为 A ≤ 4 cm、L0 ≥ 6 cm');
-  await expect.poll(() => loads, { timeout: 20_000 }).toBeGreaterThan(0);
 
   // the editor shows it, and its own checks agree: now, over the animation, over the ranges
   await expect(page.locator('.tab', { hasText: '图示' })).toBeVisible({ timeout: 20_000 });

@@ -89,6 +89,7 @@ my-video/
 npm run dev        # 打开编辑器
 npm run render     # 导出 out/video.mp4 和 out/video.srt（也可以在编辑器里点「导出 MP4」）
 npm run bake       # 把画布上的手动调整写回 video.tsx（见下文「固化」）
+npm run check      # 检查项目：每个场景都能画出来，图示的检查全部通过（AI 改完代码后运行）
 npm run build      # 打包成单个 HTML 的在线演示（无本地读写，调整存在浏览器里）
 npm run typecheck
 ```
@@ -501,9 +502,21 @@ REELGRAPH_AI_MODEL=deepseek-chat
 key 只在你的电脑上由 `reelgraph dev` 使用，不会发给浏览器；模型需要支持工具调用（function calling）。
 打包出来的单文件演示没有 AI 助手。
 
-**外部的 AI 编程助手**（Claude Code、Cursor 等）：
+**用本机的 Claude Code 或 Codex，不另配 API key。** 面板标题下可以选「由谁来改」：「API」、「本机 Claude Code」或「本机 Codex」。
+选后两者时，`reelgraph dev` 在项目文件夹里启动你电脑上已经安装并登录的 `claude`（`claude -p`）或 `codex`（`codex exec`），
+把你的话和编辑器状态交给它；用量算在它登录的账号或套餐上，ReelGraph 不接触账号和令牌。
+
+- 它直接改文件；结束后 ReelGraph 对比改了哪些文件、跑同一套检查，没通过就在同一个对话里把问题交回给它（最多三轮），然后刷新编辑器。
+  撤销、停止、继续对话都和 API 方式一样。
+- Claude Code 只被允许读写文件和运行 `npx reelgraph check`，并被禁止改 `canvas.json`、`package.json` 等；
+  Codex 在 `workspace-write` 沙盒里运行（只能写项目文件夹，不联网）。万一这些文件被改了，结束后会恢复原样，你在编辑器里的手动调整不受影响。
+- 没有配置 API key 时，面板默认用找到的那个程序；选择保存在项目的 `.reelgraph/ai.json`。
+- 套餐能否用于这类调用以各家当时的条款为准（Anthropic 和 OpenAI 都调整过非交互用法的计费），给别人分发前请再核对。
+
+**外部的 AI 编程助手**（在终端里直接用 Claude Code、Codex、Cursor 等）：
 
 1. 让 AI 按项目里 [`AGENTS.md`](examples/demo/AGENTS.md) 的约定生成或修改 `video.tsx` 和 `components/`。
+   AGENTS.md 要求它每次改完运行 `npx reelgraph check`（和面板里的自动检查是同一套），修到通过为止。
 2. 保存后编辑器自动刷新。在画布上把不满意的地方直接调好。
 3. 之后再让 AI 改内容、加场景、换组件，只要 id 不变，你的调整原样保留。
 

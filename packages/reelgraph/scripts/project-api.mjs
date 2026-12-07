@@ -14,6 +14,7 @@
  *   GET  /api/ai            AI panel: configuration, conversation, whether it is working
  *   POST /api/ai            AI panel: send a message { text, context }
  *   POST /api/ai/stop|undo|reset
+ *   POST /api/ai/backend    AI panel: { id: 'api' | 'claude-code' | 'codex' }, who answers
  *
  * It only exists while `reelgraph dev` is running and only touches files inside the project folder.
  */
@@ -175,7 +176,9 @@ export function projectApi({ projectDir }) {
             }
             if (req.method === 'PUT') {
               const patch = JSON.parse((await readBody(req)).toString('utf8'));
-              fs.writeFileSync(canvasFile, JSON.stringify(patch, null, 2) + '\n');
+              const text = JSON.stringify(patch, null, 2) + '\n';
+              fs.writeFileSync(canvasFile, text);
+              ai.canvasWritten(text);
               return json(res, 200, { ok: true });
             }
           }
@@ -249,7 +252,10 @@ export function projectApi({ projectDir }) {
           }
 
           if (url.pathname === '/api/ai') {
-            if (req.method === 'GET') return json(res, 200, ai.state());
+            if (req.method === 'GET') {
+              await ai.refresh();
+              return json(res, 200, ai.state());
+            }
             if (req.method === 'POST') {
               const { text, context } = JSON.parse((await readBody(req, 1024 * 1024)).toString('utf8') || '{}');
               if (!ai.send(text, context)) return json(res, 409, { error: 'AI 正在处理上一条消息' });
@@ -258,7 +264,8 @@ export function projectApi({ projectDir }) {
           }
           if (url.pathname.startsWith('/api/ai/') && req.method === 'POST') {
             const action = url.pathname.slice('/api/ai/'.length);
-            if (action === 'stop') ai.stop();
+            if (action === 'backend') ai.setBackend(JSON.parse((await readBody(req, 4096)).toString('utf8') || '{}').id);
+            else if (action === 'stop') ai.stop();
             else if (action === 'undo') ai.undo();
             else if (action === 'reset') ai.reset();
             else return json(res, 404, { error: 'not found' });

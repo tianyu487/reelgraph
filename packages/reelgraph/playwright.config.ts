@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 import { copyDemo, copyFigures, repoDir } from './tests/demo-copy.mjs';
 
@@ -13,6 +14,9 @@ const port = Number(process.env.REELGRAPH_E2E_PORT ?? 5191);
 const modelPort = port + 1;
 const figuresPort = port + 2;
 process.env.REELGRAPH_E2E_FIGURES_URL = `http://127.0.0.1:${figuresPort}`;
+// tests/fake-agent/agent.mjs stands in for `claude` and `codex`; the AI test writes its turns here
+process.env.REELGRAPH_E2E_AGENT_SCRIPT ??= `${project}-agent-turns.json`;
+const fakeAgent = fileURLToPath(new URL('./tests/fake-agent/agent.mjs', import.meta.url));
 
 export default defineConfig({
   testDir: './e2e',
@@ -51,6 +55,9 @@ export default defineConfig({
         OPENAI_API_KEY: 'test-key',
         OPENAI_BASE_URL: `http://127.0.0.1:${modelPort}/v1`,
         REELGRAPH_AI_MODEL: 'mock-model',
+        REELGRAPH_CLAUDE_BIN: fakeAgent,
+        REELGRAPH_CODEX_BIN: fakeAgent,
+        REELGRAPH_FAKE_AGENT: process.env.REELGRAPH_E2E_AGENT_SCRIPT,
       },
     },
     {

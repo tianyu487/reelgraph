@@ -166,9 +166,9 @@ figures with your own SVG or components: the diagram engine checks units and geo
   from the diagram's `at`, speed 1). Parameters can be animated with the layer's keyframes, in
   each parameter's own unit: `keyframes: { 0: { params: { A: 0 } }, 60: { params: { A: 0.03 }, ease: 'outCubic' } }`.
   Keyframed values must stay inside the parameter's min–max.
-- After you change code, the project check runs every diagram's checks at its static time,
-  over every parameter range and over the time each layer shows it (with its speed and keyframes).
-  It reports failures with the parameter values or the time; fix the ranges or the figure.
+- After you change code, the project check (`npx reelgraph check`) runs every diagram's checks at its
+  static time, over every parameter range and over the time each layer shows it (with its speed and
+  keyframes). It reports failures with the parameter values or the time; fix the ranges or the figure.
 - `preset: 'nature-single'` (also `nature-1.5`, `nature-double`, `science-1/2/3`, `elsevier-single/1.5/double`,
   `ieee-single/double`) checks width, height, text size and line widths on export.
 - Give every figure an `alt` text describing what it shows.
@@ -191,6 +191,15 @@ regenerate either, keep the times of existing entries where the content is the s
 user's corrections stay attached to them.
 
 ## Checking your work
+
+After every change, run the same check the editor's AI panel runs, and fix what it reports
+until it passes (exit code 0):
+
+```bash
+npx reelgraph check   # loads video.tsx like the editor, draws every scene, runs every diagram check
+```
+
+Then, as needed:
 
 ```bash
 npm run typecheck

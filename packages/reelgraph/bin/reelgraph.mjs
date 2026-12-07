@@ -16,6 +16,7 @@ const HELP = `用法：reelgraph <命令> [选项]
   still     把指定的几帧导出为 PNG（封面、预览图）
   figure    把图示导出为 SVG / PDF / PNG（论文插图）
   bake      把画布上的手动调整写回 video.tsx
+  check     检查项目：每个场景都能画出来，图示的检查在整个取值范围和时间上都通过
   build     打包成一个可以单独打开的 HTML（在线演示用）
 
 通用选项：
@@ -29,6 +30,7 @@ still：   --frames <帧号,帧号…>  --out <目录>（默认 stills） --scal
 figure：  [图示 id …] --format svg,pdf,png（默认 svg,pdf） --out <目录>（默认 figures） --dpi <PNG 分辨率，默认 600>
           --at <秒，导出哪一时刻> --strict（有检查未通过就不写文件）
 bake：    --dry-run   只列出会写入什么，不改文件
+check：   --json      以 JSON 输出（errors、warnings、summary）；有问题时退出码为 1
 build：   --out <目录>（默认 dist）`;
 
 /** Options by command: name -> kind. 'flag' takes no value. */
@@ -38,6 +40,7 @@ const OPTIONS = {
   still: { frames: 'string', out: 'string', scale: 'number', url: 'string' },
   figure: { format: 'string', out: 'string', dpi: 'number', at: 'number', strict: 'flag' },
   bake: { 'dry-run': 'flag' },
+  check: { json: 'flag' },
   build: { out: 'string' },
 };
 
@@ -110,6 +113,11 @@ async function main() {
   if (command === 'bake') {
     const { runBake } = await import('../scripts/bake.mjs');
     await runBake({ projectDir, dryRun: !!opts['dry-run'] });
+    return;
+  }
+  if (command === 'check') {
+    const { runCheck } = await import('../scripts/check.mjs');
+    await runCheck({ projectDir, json: !!opts.json });
     return;
   }
   if (command === 'build') {

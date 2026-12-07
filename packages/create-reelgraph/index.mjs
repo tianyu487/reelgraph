@@ -65,6 +65,7 @@ function main() {
       dev: 'reelgraph dev',
       render: 'reelgraph render',
       bake: 'reelgraph bake',
+      check: 'reelgraph check',
       build: 'reelgraph build',
       typecheck: 'tsc --noEmit',
     },

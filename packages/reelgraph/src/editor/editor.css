@@ -1829,6 +1829,13 @@ input[type='checkbox'] {
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
 }
+.ai-backend {
+  display: block;
+  margin-top: 4px;
+  max-width: 190px;
+  font-size: 12px;
+  padding: 2px 6px;
+}
 .ai-model {
   color: var(--faint);
   font-size: 11px;

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { currentFrame, openEditor, row, sceneTab, source, tab } from './helpers';
 
@@ -97,4 +98,37 @@ test('Enter sends, Shift+Enter starts a new line, and typing does not trigger ed
   await page.keyboard.press('Enter');
   await expect(panel(page).locator('.ai-user')).toHaveText('第一行 \n...,,');
   await expect(box).toHaveValue('');
+});
+
+test('the panel can hand the work to Claude Code installed on this machine', async ({ page, request }) => {
+  // tests/fake-agent/agent.mjs plays `claude`: it edits the title and answers as Claude Code would
+  const script = process.env.REELGRAPH_E2E_AGENT_SCRIPT!;
+  fs.writeFileSync(
+    script,
+    JSON.stringify([{ edits: [{ file: 'video.tsx', find: "title: text('用代码写视频\\n在画布上调整')", replace: "title: text('本机写的标题')" }], text: '标题改好了。' }]),
+  );
+  fs.rmSync(`${script}.log`, { force: true });
+  const before = source();
+  try {
+    await tab(page, '画面');
+    await sceneTab(page, '开场');
+    await page.getByRole('button', { name: 'AI 助手' }).click();
+    await panel(page).getByLabel('由谁来改').selectOption({ label: '本机 Claude Code' });
+    await expect(panel(page).locator('.ai-model')).toContainText('本机 Claude Code（0.0.0-fake (Claude Code)）');
+    await expect(panel(page).locator('.ai-note')).toContainText('已切换到本机 Claude Code');
+
+    await ask(page, '把标题改成「本机写的标题」');
+    await expect(panel(page).locator('.ai-check')).toContainText('检查通过：6 个场景', { timeout: 20_000 });
+    await expect(panel(page).locator('.ai-step', { hasText: '修改 video.tsx' })).toBeVisible();
+    await expect(panel(page).locator('.ai-assistant')).toHaveText('标题改好了。');
+    await expect(page.locator('[data-layer="title"]')).toHaveText('本机写的标题', { timeout: 15_000 });
+    const [call] = fs.readFileSync(`${script}.log`, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(call.prompt).toMatch(/^\[视图：画面；场景：intro（开场）.*\]\n把标题改成「本机写的标题」$/s);
+
+    await panel(page).getByRole('button', { name: '撤销这次修改' }).click();
+    await expect(page.locator('[data-layer="title"]')).toHaveText(/用代码写视频/, { timeout: 15_000 });
+    expect(source()).toBe(before);
+  } finally {
+    expect((await request.post('/api/ai/backend', { data: { id: 'api' } })).ok()).toBe(true);
+  }
 });

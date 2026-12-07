@@ -16,7 +16,14 @@ interface LogEntry {
   detail?: string;
   failed?: boolean;
   run?: number;
-  files?: { path: string; created: boolean; added: number; removed: number }[];
+  files?: { path: string; created: boolean; deleted?: boolean; added: number; removed: number }[];
+}
+
+interface Backend {
+  id: 'api' | 'claude-code' | 'codex';
+  label: string;
+  ready: boolean;
+  detail?: string;
 }
 
 interface AiState {
@@ -24,6 +31,8 @@ interface AiState {
   config: { ready: true; provider: string; model: string; host: string } | { ready: false; error: string };
   undoable: number | null;
   log: LogEntry[];
+  backend: Backend['id'];
+  backends: Backend[];
 }
 
 const VIEW_NAMES: Record<EditorState['view'], string> = { flow: '流程', stage: '画面', preview: '预览', layers: '调整记录', diagram: '图示' };
@@ -95,6 +104,7 @@ function Entry({ entry, undoable, onUndo, busy }: { entry: LogEntry; undoable: b
               <span className="mono">{f.path}</span>
               <span className="ai-delta">
                 {f.created && <em>新建 </em>}
+                {f.deleted && <em>删除 </em>}
                 <ins>+{f.added}</ins> <del>−{f.removed}</del>
               </span>
             </div>
@@ -185,6 +195,23 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
       <header className="ai-head">
         <div>
           <strong>AI 助手</strong>
+          {state && (
+            <select
+              className="ai-backend"
+              aria-label="由谁来改"
+              value={state.backend}
+              disabled={running}
+              onChange={(e) => void act('/api/ai/backend', { id: e.target.value })}
+              title="API：用你配置的 key 调用模型。本机 Claude Code / Codex：用你电脑上已登录的程序和它的套餐额度。"
+            >
+              {state.backends.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.label}
+                  {b.ready ? '' : '（不可用）'}
+                </option>
+              ))}
+            </select>
+          )}
           {config?.ready && (
             <div className="ai-model" title={`${config.provider} · ${config.host}`}>
               {config.model}
@@ -202,7 +229,17 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
       </header>
 
       <div className="ai-log" ref={listRef}>
-        {config && !config.ready && (
+        {config && !config.ready && state?.backend !== 'api' && (
+          <div className="ai-setup">
+            <p>{config.error}</p>
+            <p>
+              先在终端里安装 {state?.backend === 'codex' ? 'Codex CLI' : 'Claude Code'}，运行一次 <code>{state?.backend === 'codex' ? 'codex' : 'claude'}</code>{' '}
+              并登录你的账号，然后重新打开这个面板。
+            </p>
+            <p className="ai-hint">ReelGraph 不接触你的账号：它在项目文件夹里启动这个程序，用量算在你登录的套餐或账号上。</p>
+          </div>
+        )}
+        {config && !config.ready && state?.backend === 'api' && (
           <div className="ai-setup">
             <p>{config.error}</p>
             <pre>{`# 项目文件夹里的 .env.local
@@ -223,7 +260,10 @@ REELGRAPH_AI_MODEL=deepseek-chat`}</pre>
               <li>在数据图表场景后面加一个结尾场景，放公司名字</li>
               <li>让选中的图层从左边滑入</li>
             </ul>
-            <p className="ai-hint">手动调整不会丢；每次修改都可以撤销。</p>
+            <p className="ai-hint">
+              手动调整不会丢；每次修改都可以撤销。
+              {state?.backend !== 'api' && ' 由本机的程序直接改文件，用的是它登录的账号和额度；结束后 ReelGraph 记下改了什么并自动检查。'}
+            </p>
           </div>
         )}
         {state?.log.map((entry) => (

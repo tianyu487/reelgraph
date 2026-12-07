@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ViteDevServer } from 'vite';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadAiConfig, parseEnv } from '../scripts/ai-config.mjs';
 import { createAiSession, lineDelta, resolveToolPath } from '../scripts/ai-agent.mjs';
@@ -255,4 +257,184 @@ describe('the assistant on a real project', () => {
     state = await finished(ai);
     expect(state.log.at(-1)).toMatchObject({ kind: 'assistant', text: 'hello' });
   });
+});
+
+describe('coding agents on this machine (Claude Code, Codex)', () => {
+  // tests/fake-agent/agent.mjs plays `claude` and `codex`: same JSON lines, scripted edits
+  let project: string;
+  let server: ViteDevServer;
+  let reloads = 0;
+  const agent = fileURLToPath(new URL('./fake-agent/agent.mjs', import.meta.url));
+  const source = () => fs.readFileSync(path.join(project, 'video.tsx'), 'utf8');
+  let script: string;
+  const calls = () =>
+    fs.existsSync(`${script}.log`) ? fs.readFileSync(`${script}.log`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+  const plan = (turns: unknown[]) => {
+    script = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reelgraph-agent-')), 'turns.json');
+    fs.writeFileSync(script, JSON.stringify(turns));
+    process.env.REELGRAPH_FAKE_AGENT = script;
+  };
+  const env = { ...process.env };
+
+  beforeAll(async () => {
+    fs.chmodSync(agent, 0o755);
+    project = copyDemo('reelgraph-agent-');
+    server = await createProjectServer(project, { middlewareMode: true, hmr: false });
+  }, 60_000);
+  afterAll(async () => {
+    process.env = env;
+    await server?.close();
+    fs.rmSync(project, { recursive: true, force: true });
+  });
+  beforeEach(() => {
+    reloads = 0;
+    process.env.REELGRAPH_CLAUDE_BIN = agent;
+    process.env.REELGRAPH_CODEX_BIN = agent;
+    fs.rmSync(path.join(project, '.reelgraph'), { recursive: true, force: true });
+  });
+
+  async function session() {
+    const ai = createAiSession({
+      projectDir: project,
+      load: (id: string) => server.ssrLoadModule(id),
+      invalidate: () => server.moduleGraph.invalidateAll(),
+      reload: () => reloads++,
+      // no API key: an installed agent is chosen by default
+      config: () => ({ ok: false, error: 'no key' }),
+    });
+    await ai.refresh();
+    return ai;
+  }
+  async function finished(ai: Awaited<ReturnType<typeof session>>) {
+    for (let i = 0; i < 600 && ai.state().running; i++) await new Promise((r) => setTimeout(r, 25));
+    return ai.state();
+  }
+  const TITLE = "title: text('用代码写视频\\n在画布上调整')";
+
+  it('without an API key the installed agent is used; the choice is kept per project', async () => {
+    let ai = await session();
+    expect(ai.state()).toMatchObject({
+      backend: 'claude-code',
+      config: { ready: true, model: expect.stringContaining('本机 Claude Code') },
+      backends: [
+        { id: 'api', ready: false },
+        { id: 'claude-code', ready: true, detail: '0.0.0-fake (Claude Code)' },
+        { id: 'codex', ready: true },
+      ],
+    });
+    ai.setBackend('codex');
+    expect(JSON.parse(fs.readFileSync(path.join(project, '.reelgraph/ai.json'), 'utf8'))).toEqual({ backend: 'codex' });
+    ai = await session();
+    expect(ai.state().backend).toBe('codex');
+    // not installed
+    process.env.REELGRAPH_CODEX_BIN = path.join(project, 'no-such-program');
+    ai = await session();
+    expect(ai.state()).toMatchObject({ backend: 'codex', config: { ready: false, error: expect.stringContaining('没有找到 codex 命令') } });
+  });
+
+  it('Claude Code: edits, the check, one reload, a resumed conversation, and undo', async () => {
+    const original = source();
+    plan([
+      { edits: [{ file: 'video.tsx', find: TITLE, replace: "title: text('本机改的标题')" }], text: '标题改好了。' },
+      { text: '好的。' },
+    ]);
+    const ai = await session();
+    expect(ai.send('把标题改成「本机改的标题」', '视图：画面；场景：intro')).toBe(true);
+    let state = await finished(ai);
+    expect(source()).toContain("title: text('本机改的标题')");
+    expect(state.log.map((e: any) => e.kind)).toEqual(['user', 'step', 'assistant', 'check', 'changes']);
+    expect(state.log[1].text).toBe('修改 video.tsx');
+    expect(state.log.find((e: any) => e.kind === 'check').text).toMatch(/^检查通过：6 个场景/);
+    expect(reloads).toBe(1);
+
+    const [first] = calls();
+    // the message goes on stdin with the editor state; the account stays with the program
+    expect(first.prompt).toBe('[视图：画面；场景：intro]\n把标题改成「本机改的标题」');
+    expect(first.cwd).toBe(fs.realpathSync(project));
+    expect(first.args).toEqual(expect.arrayContaining(['-p', '--output-format', 'stream-json', '--permission-mode', 'acceptEdits']));
+    expect(first.args.join(' ')).toContain('Edit(./canvas.json)');
+    expect(first.args).not.toContain('--resume');
+    expect(fs.readFileSync(first.args[first.args.indexOf('--append-system-prompt-file') + 1], 'utf8')).toContain('npx reelgraph check');
+
+    // a follow-up continues the same conversation
+    ai.send('谢谢');
+    state = await finished(ai);
+    expect(calls()[1].args.slice(-2)).toEqual(['--resume', 'fake-session-1']);
+    expect(reloads).toBe(1); // nothing changed, no reload
+
+    expect(ai.undo()).toBe(true);
+    expect(source()).toBe(original);
+  });
+
+  it('a failed check goes back to the agent in the same conversation until it passes', async () => {
+    const original = source();
+    plan([
+      { edits: [{ file: 'video.tsx', find: "sequence: ['intro'", replace: "sequence: ['intro', 'missing'" }], text: '加好了。' },
+      { edits: [{ file: 'video.tsx', find: "sequence: ['intro', 'missing'", replace: "sequence: ['intro'" }], text: '修好了。' },
+    ]);
+    const ai = await session();
+    ai.send('加一个场景');
+    const state = await finished(ai);
+    const second = calls()[1];
+    expect(second.prompt).toMatch(/^\[自动检查\] 检查没通过：\n- sequence 里的场景 missing 不存在/);
+    expect(second.args).toContain('--resume');
+    expect(state.log.map((e: any) => e.kind)).toEqual(['user', 'step', 'assistant', 'check-failed', 'step', 'assistant', 'check']);
+    expect(source()).toBe(original);
+  });
+
+  it('canvas.json and the project setup are put back if the agent changes them; the editor’s own writes stay', async () => {
+    const canvasFile = path.join(project, 'canvas.json');
+    const pkg = fs.readFileSync(path.join(project, 'package.json'), 'utf8');
+    plan([{ writes: [{ file: 'package.json', content: '{}' }], sleep: 400, text: 'done' }]);
+    const ai = await session();
+    ai.send('anything');
+    // meanwhile the user drags something in the editor
+    await new Promise((r) => setTimeout(r, 150));
+    const edited = JSON.stringify({ scenes: { intro: { layers: { title: { x: 120 } } } } }, null, 2) + '\n';
+    fs.writeFileSync(canvasFile, edited);
+    ai.canvasWritten(edited);
+    const state = await finished(ai);
+    expect(fs.readFileSync(path.join(project, 'package.json'), 'utf8')).toBe(pkg);
+    expect(fs.readFileSync(canvasFile, 'utf8')).toBe(edited);
+    expect(state.log).toContainEqual(expect.objectContaining({ kind: 'note', text: 'package.json 不应由 AI 修改，已恢复原样。' }));
+    fs.writeFileSync(canvasFile, '{}\n');
+  });
+
+  it('Codex: exec with JSON lines in the workspace sandbox, resumed by thread id; failures are shown', async () => {
+    plan([
+      { edits: [{ file: 'video.tsx', find: TITLE, replace: "title: text('Codex 改的标题')" }], text: '改好了。' },
+      { fail: 'usage limit reached' },
+    ]);
+    const ai = await session();
+    ai.setBackend('codex');
+    ai.send('改标题');
+    let state = await finished(ai);
+    expect(source()).toContain('Codex 改的标题');
+    expect(state.log.filter((e: any) => e.kind !== 'note').map((e: any) => e.kind)).toEqual(['user', 'step', 'assistant', 'check', 'changes']);
+    expect(calls()[0].args).toEqual(['exec', '--json', '--sandbox', 'workspace-write', '--skip-git-repo-check', '-']);
+    ai.send('再改一次');
+    state = await finished(ai);
+    expect(calls()[1].args).toEqual(['exec', '--json', '--sandbox', 'workspace-write', '--skip-git-repo-check', 'resume', 'fake-session-1', '-']);
+    expect(state.log.at(-1)).toMatchObject({ kind: 'error', text: 'usage limit reached' });
+    expect(ai.undo()).toBe(true);
+  });
+});
+
+describe('reelgraph check (the same check from the command line)', () => {
+  it('passes on the demo and fails with the problem and exit code 1 when a scene is missing', () => {
+    const dir = copyDemo('reelgraph-check-');
+    const bin = fileURLToPath(new URL('../bin/reelgraph.mjs', import.meta.url));
+    try {
+      const ok = spawnSync(process.execPath, [bin, 'check', '--project', dir], { encoding: 'utf8' });
+      expect(ok.status).toBe(0);
+      expect(ok.stdout).toMatch(/^检查通过：6 个场景，19\.6 秒/);
+      const file = path.join(dir, 'video.tsx');
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace("sequence: ['intro'", "sequence: ['intro', 'missing'"));
+      const bad = spawnSync(process.execPath, [bin, 'check', '--project', dir, '--json'], { encoding: 'utf8' });
+      expect(bad.status).toBe(1);
+      expect(JSON.parse(bad.stdout).errors).toEqual(['sequence 里的场景 missing 不存在。']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

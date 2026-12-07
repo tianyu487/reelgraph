@@ -64,7 +64,43 @@ export type Shape =
   | (Base & { type: 'vector'; from: Point; value: readonly [Expr, Expr]; scale: string; text?: string } & TextStyle)
   | (Base & { type: 'angle'; at: Point; from: Expr; to: Expr; r: Expr; text?: string } & TextStyle)
   | (Base & { type: 'label'; at: Point; text: string } & TextStyle)
-  | (Base & { type: 'axes'; x?: AxisSpec; y?: AxisSpec; grid?: boolean } & TextStyle)
+  /** Plot frames (`box`): axes on the box edges; `box` (default when both axes are given) draws all four edges. */
+  | (Base & { type: 'axes'; x?: AxisSpec; y?: AxisSpec; grid?: boolean; box?: boolean } & TextStyle)
+  /**
+   * A filled band between two boundaries: from data columns (`data`, `x`, `lo`, `hi`) or from
+   * two expressions of `var` (`fn: [lower, upper]`, over `range`, default the x axis). Clipped to a plot frame's box.
+   */
+  | (Base & { type: 'band'; data?: string; x?: string; lo?: string; hi?: string; fn?: readonly [string, string]; var?: string; range?: readonly [Expr, Expr] })
+  /** Bars from data: centred on x, `width` in x units, from `base` (default 0; the bottom of a log axis) to y. */
+  | (Base & { type: 'bars'; data: string; x: string; y: string; width: Expr; base?: Expr; yerr?: string })
+  /**
+   * A histogram of one column. The bins are given, never guessed: { from, to, width } in the column's
+   * unit. Counts on y (or, with density, counts / (n · width)). Values outside the bins are an error.
+   */
+  | (Base & { type: 'histogram'; data: string; column: string; bins: { from: Expr; to: Expr; width: Expr }; density?: boolean })
+  /**
+   * A heat map: the colour of each cell is the value at its centre, from an expression of the two
+   * variables (`fn`, `vars`, default ['x', 'y']) on `cells` [nx, ny], or from a regular grid in data
+   * (`data`, `x`, `y`, `z`). `range` [lo, hi] (with units) maps to the colour table; values outside it are an error.
+   */
+  | (Base & {
+      type: 'heatmap';
+      fn?: string;
+      vars?: readonly [string, string];
+      cells?: readonly [number, number];
+      data?: string;
+      x?: string;
+      y?: string;
+      z?: string;
+      range: readonly [Expr, Expr];
+      colormap?: 'viridis' | 'cividis' | 'magma' | 'coolwarm' | 'gray';
+    })
+  /** The colour scale of a heat map, as a bar in `box` [left, top, width, height] (page mm) with an axis. */
+  | (Base & { type: 'colorbar'; of: string; box: readonly [number, number, number, number]; ticks?: Expr; unit?: string; format?: string; title?: string } & TextStyle)
+  /** Lines where an expression of two variables equals each of `levels` (with units), within 0.01 mm. */
+  | (Base & { type: 'contour'; fn: string; vars?: readonly [string, string]; levels: readonly Expr[]; grid?: readonly [number, number] })
+  /** A key: one row per entry, the sample drawn in the style of the object it names. `at` is the top left. */
+  | (Base & { type: 'legend'; at: Point; entries: { of: string; text: string }[] } & TextStyle)
   /** A function of `var` (default x) over `range`; or, with `fit`, a fit's curve (default range: its data). */
   | (Base & { type: 'plot'; fn?: string; fit?: string; var?: string; range?: readonly [Expr, Expr] })
   | (Base & {
@@ -88,10 +124,16 @@ export type DiagramObject =
   | (Base & { type: 'repeat'; of: Shape; count: Expr; step: readonly [Expr, Expr] });
 
 export interface AxisSpec {
-  /** [from, to] in the frame's quantity, e.g. ['0 s', '2 s']. */
-  range: readonly [Expr, Expr];
-  /** Distance between ticks, e.g. '0.5 s'. */
+  /** [from, to] in the frame's quantity, e.g. ['0 s', '2 s']. Not for plot frames (`box`): their range is the frame's. */
+  range?: readonly [Expr, Expr];
+  /** Distance between ticks, e.g. '0.5 s'. Plot frames: optional (a 1–2–2.5–5 step by default; decades on log axes). */
   ticks?: Expr;
+  /** Plot frames: minor ticks per step (linear; e.g. 5), or false to leave out the log axis' 2…9. */
+  minor?: number | boolean;
+  /** Plot frames: which edge of the box (x: bottom/top, y: left/right). A second y axis goes on the right. */
+  side?: 'bottom' | 'top' | 'left' | 'right';
+  /** Plot frames: ticks outside the box (default) or inside. */
+  tickDir?: 'out' | 'in';
   /** Unit tick numbers are written in, e.g. 's'. */
   unit?: string;
   /** '.1f' etc. */

@@ -317,7 +317,7 @@ tracks: {
 ## 参数化图示（论文插图）
 
 `reelgraph/diagram` 用数据描述科研示意图：物理量带单位，几何关系由表达式算出，同一份描述既能导出投稿用的
-SVG / PDF / PNG，也能作为素材放进视频、随时间 `t` 动起来。完整示例见 `examples/figures`（弹簧振子、阻尼振动曲线 + CSV 数据点、斜面受力、斜轨与光电门、大角度单摆（微分方程）、阻尼振动拟合）。
+SVG / PDF / PNG，也能作为素材放进视频、随时间 `t` 动起来。完整示例见 `examples/figures`（弹簧振子、阻尼振动曲线 + CSV 数据点、斜面受力、斜轨与光电门、大角度单摆（微分方程）、阻尼振动拟合，以及数据图：伯德图、直方图、衰减与置信带、电偶极子电势的热图和等势线）。
 
 ```ts
 import { attached, diagram, frame, ground, param, rect, spring } from 'reelgraph/diagram';
@@ -388,6 +388,33 @@ fits: {
   `plot({ fit: 'damp' })` 画拟合曲线，`points({ …, residual: 'damp' })` 画残差，`points({ …, yerr: 'dx' })` 画误差棒。
 - **特殊函数**：`ellipk(m)`、`ellipe(m)`（参数 m = k²）、`besselj0`、`besselj1`、`fresnelc`、`fresnels`，
   与 mpmath 50 位精度的参考值对照：相对误差 ≤ 1e-12（贝塞尔函数在零点附近用绝对误差 ≤ 1e-15）。
+
+### 数据图
+
+```ts
+frames: {
+  gain: frame({ box: [14, 5, 58, 42], x: { range: ['10 Hz', '1e5 Hz'], log: true }, y: { range: [1e-3, 2], log: true } }),
+  phase: frame({ box: [14, 5, 58, 42], x: { range: ['10 Hz', '1e5 Hz'], log: true }, y: { range: ['-100 deg', '0 deg'] } }),
+},
+objects: {
+  gainAxes: axes({ frame: 'gain', x: { unit: 'Hz', title: '频率 / Hz' }, y: { title: '$|H|$' } }),
+  phaseAxes: axes({ frame: 'phase', y: { unit: 'deg', ticks: '20 deg', side: 'right', title: '相位 / °' } }),
+  mag: plot({ frame: 'gain', var: 'f', fn: '1 / sqrt(1 + (2 * pi * f * R * C)^2)' }),
+  key: legend({ at: ['17 mm', '29 mm'], entries: [{ of: 'mag', text: '幅值' }] }),
+}
+```
+
+- **数据坐标系**：`frame({ box, x: { range, log? }, y: { range, log? } })`，数据画在 box 里；同一个 box 上再放一个坐标系、
+  `axes` 写 `side: 'right'` 就是右侧第二纵轴。对数轴上的位置与独立的 log10 计算相差不超过 1e-9 mm（测试核对），
+  主刻度在 10 的整数次幂，次刻度在 2…9 倍处；不足一个数量级时在 1、2、5 倍处。
+- **不悄悄裁掉数据**：数据点、误差带、柱子落在坐标范围外，或在对数轴上 ≤ 0，都报错并指出是哪个对象的第几行；
+  只有函数曲线（`plot`、函数误差带、等高线）在框边被截断。
+- **图例**：`legend({ at, entries: [{ of, text }] })`，每一项必须对应一个画出来的对象，样例的颜色、线宽、虚线、标记与对象一致。
+- **误差带** `band`（数据列 lo/hi，或两个函数）、**柱状图** `bars`（可带误差棒）、**直方图** `histogram`
+  （分箱 `[a, b)`、最后一箱含右端；落在分箱外的值报错并给出个数；`density: true` 时总面积为 1；计数在测试中逐箱核对）。
+- **热图** `heatmap`（函数或规则网格数据）+ **色标** `colorbar` + **等高线** `contour`：每个格子的颜色就是它中心处数值在色表中的那一项
+  （色表 viridis、cividis、magma、coolwarm、gray 取自 matplotlib）；数值超出 `range` 报错并给出实际最小、最大值，
+  所以色标一定覆盖图上所有数值；等高线用 marching squares 找到后沿梯度投影到等值线上，并加密到与真实曲线相差不超过 0.01 mm。
 
 导出：
 

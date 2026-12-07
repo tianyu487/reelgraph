@@ -337,3 +337,34 @@ test('a differential equation and a fit: the accuracy self-check and the scans r
   await expect(page.locator('.check-sum')).toHaveText('全部通过');
   await expect(page.locator('.note-error')).toHaveCount(0);
 });
+
+test('data plots: log axes, legend, heat map and contours draw and pass their checks in the editor', async ({ page }) => {
+  await openDiagrams(page, pristine, 'RC 低通滤波器的伯德图');
+  await expect(group(page, 'mag')).toBeVisible();
+  await expect(group(page, 'key')).toBeVisible();
+  await expect(page.locator('.check-sum')).toHaveText('全部通过');
+  // the corner frequency label and the curve follow R
+  const before = { corner: await html(page, 'corner'), mag: await html(page, 'mag') };
+  await paramInput(page, 'R').fill('2');
+  await page.locator('.diagram-title').click();
+  await expect.poll(() => html(page, 'corner')).not.toBe(before.corner);
+  expect(await html(page, 'mag')).not.toBe(before.mag);
+  await expect(page.locator('.check-good', { hasText: '在整个取值范围内都通过' })).toBeVisible({ timeout: 30_000 });
+
+  for (const which of ['直径分布直方图', '衰减与置信带']) {
+    await page.getByLabel('图示', { exact: true }).selectOption({ label: which });
+    await expect(group(page, 'key')).toBeVisible();
+    await expect(page.locator('.check-sum')).toHaveText('全部通过');
+    await expect(page.locator('.note-error')).toHaveCount(0);
+  }
+
+  await page.getByLabel('图示', { exact: true }).selectOption({ label: '电偶极子的电势' });
+  await expect(group(page, 'map')).toBeVisible();
+  await expect(group(page, 'lines')).toBeVisible();
+  await expect(group(page, 'bar')).toBeVisible();
+  await paramInput(page, 'd').fill('0.2');
+  await page.locator('.diagram-title').click();
+  await expect(page.locator('.check-sum')).toHaveText('全部通过');
+  await expect(page.locator('.check-good', { hasText: '在整个取值范围内都通过' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('.note-error')).toHaveCount(0);
+});

@@ -318,7 +318,8 @@ const LITERAL = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*([A-Za-zµ°]
 /** The unit of the left side of a frame scale: '1 cm = 7 mm' → 'cm'. */
 function scaleUnit(c: CompiledDiagram, frame: string | undefined): string {
   if (!frame) return 'mm';
-  const spec = c.asset.frames?.[frame]?.scale;
+  const f = c.asset.frames?.[frame];
+  const spec = f && 'scale' in f ? f.scale : undefined;
   const text = typeof spec === 'string' ? spec : spec?.x;
   return /^\s*[-+\d.eE]*\s*([^=]*?)\s*=/.exec(text ?? '')?.[1] || 'mm';
 }
@@ -366,6 +367,7 @@ export function literalMove(
   const fname = o.frame;
   const spec = fname ? c.asset.frames?.[fname] : undefined;
   if (fname && !spec) return { error: `没有坐标系 ${fname}` };
+  if (spec && 'box' in spec) return { error: '数据坐标系里不依赖参数的对象，请在代码里改它的坐标' };
   const scale = (axis: 'x' | 'y') => {
     // page mm per SI unit along an axis of the object's frame
     if (!spec) return 1000;

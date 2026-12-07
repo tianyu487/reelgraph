@@ -159,6 +159,19 @@ figures with your own SVG or components: the diagram engine checks units and geo
   with `{damp:method}`. Never type fitted numbers into labels. A fit that does not converge or cannot
   determine its parameters is an error: change the model or the starting values (`starts: [...]`), do
   not hide it.
+- Data plots: `frames: { p: frame({ box: [left, top, width, height] (mm), x: { range: ['1 Hz', '1e5 Hz'], log: true },
+  y: { range: [0, '5 V'] } }) }` is a plot frame: data inside the box, `axes({ frame: 'p', x: { unit, title },
+  y: { unit, ticks, minor, side: 'right', title } })` draws its box, ticks and labels (log axes put majors
+  at powers of 10, write no `ticks` there). A second frame over the same box with `side: 'right'` is a twin
+  axis. Data must lie inside the range: a row outside it, or ≤ 0 on a log axis, is an error naming the row;
+  widen the range or check the data, never filter rows to hide it. Curves (`plot`) are cut at the box.
+  Also: `legend({ at, entries: [{ of: 'curve', text: '…' }] })` (every entry an object that is drawn; the
+  samples copy its style), `band({ data, x, lo, hi })` or `band({ var, fn: ['lower', 'upper'] })`,
+  `bars({ data, x, y, width, yerr? })`, `histogram({ data, column, bins: { from, to, width }, density? })`
+  (every value must fall in a bin; y is a count, or 1/x with `density`), `heatmap({ fn: 'f(x, y)', range,
+  colormap })` or `heatmap({ data, x, y, z, range })` (a regular grid; values outside `range` are an error),
+  `colorbar({ of: 'map', box, ticks, title })` and `contour({ fn, levels })`. Colour maps: `viridis`
+  (default), `cividis`, `magma`, `coolwarm` (diverging, for values around 0), `gray`.
 - Special functions in expressions: `ellipk(m)`, `ellipe(m)` (parameter m = k²), `besselj0`, `besselj1`,
   `fresnelc`, `fresnels`.
 - In a video, a diagram layer shows diagram time `t = from + speed × frame / fps`:

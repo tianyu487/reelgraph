@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: science-fit-two-panels
+expected_outcome: |
+  A diagram with preset science-2 (183 mm wide), a fit of the CSV with a 95 % band, a residual panel sharing the x axis, capital bold 10 pt panel letters, the fitted rate inserted by a template not typed, and npx reelgraph check / figure run.

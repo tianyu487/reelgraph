@@ -104,6 +104,34 @@ export async function loadFigures({ projectDir, ids = [], at }) {
   }
 }
 
+/** `reelgraph values <diagram>`: the diagram's quantities as JSON (for Manim scripts and other tools). */
+export async function runValues({ projectDir, ids = [], at, out }) {
+  if (ids.length !== 1) throw new Error('要写一个图示 id，例如 reelgraph values pendulum');
+  const server = await createProjectServer(projectDir, { middlewareMode: true, hmr: false });
+  let result;
+  try {
+    const { diagramValues } = await server.ssrLoadModule(figureModule);
+    const project = (await server.ssrLoadModule(path.join(projectDir, 'video.tsx'))).default;
+    let patch = {};
+    try {
+      patch = JSON.parse(fs.readFileSync(path.join(projectDir, 'canvas.json'), 'utf8'));
+    } catch {
+      // no manual edits
+    }
+    result = await diagramValues({ project, patch, id: ids[0], at });
+  } finally {
+    await server.close();
+  }
+  const text = JSON.stringify(result, null, 2) + '\n';
+  if (out) {
+    const file = path.resolve(projectDir, out);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    console.log(file);
+  } else process.stdout.write(text);
+  return result;
+}
+
 /** Writes figure files. Returns the paths written. */
 export async function writeFigures(figures, { outDir, formats = ['svg', 'pdf'], dpi = 600 }) {
   fs.mkdirSync(outDir, { recursive: true });
@@ -165,6 +193,7 @@ export async function runFigure({ projectDir, ids = [], format = 'svg,pdf', out 
   for (const f of figures) {
     for (const e of f.errors) console.error(`✗ ${f.id}：${e}`);
     for (const w of f.warnings) console.warn(`! ${f.id}：${w}`);
+    for (const s of f.suggestions ?? []) console.log(`· ${f.id}（建议）：${s}`);
     if (f.errors.length || (strict && f.warnings.length)) failed = true;
   }
   if (failed) {

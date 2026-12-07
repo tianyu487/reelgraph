@@ -1,0 +1,74 @@
+# Reading and fixing check messages
+
+`npx reelgraph check` prints errors (the project fails, exit code 1) and warnings (suggestions).
+`npx reelgraph figure --strict` adds the journal preset rules and writes nothing while anything
+fails. The fix is always to the figure, the data or the honest parameter range — never to the check.
+
+## Compile errors — `图示 id：…`
+
+Units that do not add up, an unknown name, a bare number without a unit, a data row outside a plot
+range, a log axis given a value ≤ 0, a fit that did not converge. The message names the path
+(`objects.curve.fn`) and what is wrong. Read the unit arithmetic: `'k * x'` with k in N/m and x in
+cm is a force; adding it to a length is a real mistake in the formula, not a typing problem.
+
+- **Data outside the range**: widen the axis range or check the data file. Never drop rows.
+- **Fit did not converge / parameter undetermined**: better starting values (`starts: [...]`), a
+  simpler model, or more data. Do not fix a parameter just to make the error go away unless the
+  user says its value is known.
+
+## Failed checks — `图示 id 的检查未通过（checks[i]）：…`
+
+Your own `checks`: the figure contradicts a condition you said it must meet (`attached`, `holds`,
+`inside`, `noOverlap`). Change parameters or geometry until it holds; if the condition itself was
+wrong, fix the condition and say why in its message.
+
+## Range and time scans — `在取值范围内检查未通过 … p = … 时` / `在 t = … s 起`
+
+The figure is valid at its default values but breaks somewhere in a parameter's `min`–`max` or
+during the time a video layer shows it. Either the range claims more than the figure can show
+(narrow it to what is physically meaningful, and only that) or the drawing has to adapt (derive the
+size from the parameter). `参数 p 出现在检查里，但没有取值范围` means a parameter used by a check
+needs `min` and `max`.
+
+## Automatic ODE accuracy self-check — `自动的微分方程精度自检`
+
+Solved again at a tenth of the tolerance, the drawing moved by more than 0.01 mm. The equation is
+stiff or the time span long: tighten `rtol` on the `ode` (default 1e-10), shorten `to`, or check the rates
+for a discontinuity. Never replace the equation with an approximation to silence it.
+
+## Automatic text collision check — `自动的文字碰撞检查`
+
+| Message | Meaning | Fix |
+|---|---|---|
+| `"text"（a） 被 b 的线条穿过` | a curve, axis or shape crosses the text | move the label, use a plot frame (tick labels sit outside the box), move a legend to empty space, shorten the curve's range |
+| `"x"（a） 与 "y"（b） 重叠` | two texts overlap | move one; for crowded axis numbers use fewer `ticks` |
+| `"text"（a） 超出画幅` | text leaves the page | move it in or enlarge `size` |
+
+The project check runs it at the figure's time, with each parameter alone at both ends of its range,
+and at 60 moments of every video layer that shows the figure, so a label that is clear now but crossed
+when `A = 0` or halfway through the animation is reported with that value or time. A line drawn
+*before* an opaque filled shape (a dashed rest line under a block) is hidden where the shape covers it
+and does not count: put such guide lines before the shapes in `objects`. A vector of zero length (no
+friction at μ = 0) draws no label.
+
+`overlap: true` on an object exempts it. Use it only where text on a line is the intended design
+(a label written along a dimension line), never to silence a real collision.
+
+## Colour suggestions — `图示 id（建议）：…`
+
+Warnings, not failures, because colour choice can be justified. Act on them unless you can say why
+not:
+
+- `对比度是 2.3:1，低于 WCAG 的 4.5:1` — text too light; use `gray` (#767676) or darker.
+- `在灰度下亮度只差 …` — two series that differ only by colour look the same printed in gray.
+- `对红绿色盲读者几乎是同一种颜色` — same for deuteranopes (about 1 in 20 men).
+
+For the last two, give one series a dash (`dash: true`), a different marker or a direct label; or
+take two palette colours far apart in lightness (`blue` with `orange`, `black` with `sky`).
+
+## Journal preset — from `figure`
+
+`Nature 单栏：宽度应为 89 mm`, `文字不小于 5 pt`, `一张图里的字号不超过 3 种`, `面板字母应是 10 pt 粗体、大写`,
+`线宽不小于 0.5 pt`, `最终稿要求文字保留为文字` (submit the PDF, not SVG/PNG). Set the sizes in the
+diagram, not by scaling the export: a figure drawn at 183 mm and shrunk to 89 mm has 2-pt text.
+See journal-rules.md.

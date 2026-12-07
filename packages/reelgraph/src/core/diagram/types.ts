@@ -37,6 +37,8 @@ interface Base extends Style {
   label?: string;
   /** The parameter dragging this object changes in the editor (when it depends on several). */
   drag?: string;
+  /** Text and lines here may overlap others on purpose (a value written on a bar): the collision check skips it. */
+  overlap?: boolean;
 }
 
 export interface TextStyle {

@@ -17,7 +17,7 @@ export const CLI_AGENTS = {
 };
 
 /** Files the agent must leave alone. canvas.json is the user's manual layer; it changes only through the editor. */
-export const PROTECTED = ['canvas.json', 'package.json', 'package-lock.json', 'tsconfig.json', 'AGENTS.md'];
+export const PROTECTED = ['canvas.json', 'package.json', 'package-lock.json', 'tsconfig.json', 'AGENTS.md', 'CLAUDE.md'];
 
 const isWindows = process.platform === 'win32';
 /** On Windows the programs are .cmd shims, which only start through the shell. */
@@ -52,9 +52,10 @@ export function instructions() {
 in the editor while you work; the editor reloads when you finish.
 
 - Read AGENTS.md in this folder first and follow it: it explains how the project is written.
+- For figures, plots and diagrams use the reelgraph-figure skill (.claude/skills or .agents/skills in this folder).
 - Make the change the user asks for directly. Do not ask for permission; ask one short question only if the request is unclear.
 - Edit video.tsx, components/ and the other source files. Never edit canvas.json (the user's manual adjustments,
-  kept by the editor), package.json, package-lock.json, tsconfig.json or AGENTS.md. Do not install packages.
+  kept by the editor), package.json, package-lock.json, tsconfig.json, AGENTS.md, CLAUDE.md or the skills in .claude/ and .agents/. Do not install packages.
 - Keep element ids stable: manual adjustments are attached to them.
 - After changing code, run \`npx reelgraph check\` and fix every problem it reports until it passes.
 - Each user message starts with the editor state in square brackets (view, scene, selected layers, playhead frame);
@@ -74,9 +75,9 @@ export function cliArgs(kind, { sessionId, instructionsFile }) {
       '--permission-mode',
       'acceptEdits',
       '--allowedTools',
-      'Read,Edit,Write,Glob,Grep,Bash(npx reelgraph check *)',
+      'Read,Edit,Write,Glob,Grep,Skill,Bash(npx reelgraph check *),Bash(npx reelgraph figure *),Bash(npx reelgraph values *)',
       '--disallowedTools',
-      PROTECTED.flatMap((f) => [`Edit(./${f})`, `Write(./${f})`]).join(','),
+      [...PROTECTED, '.claude/**', '.agents/**'].flatMap((f) => [`Edit(./${f})`, `Write(./${f})`]).join(','),
       '--append-system-prompt-file',
       instructionsFile,
     ];

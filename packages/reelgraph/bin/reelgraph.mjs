@@ -15,6 +15,7 @@ const HELP = `用法：reelgraph <命令> [选项]
   render    导出 MP4 和字幕文件到 out/
   still     把指定的几帧导出为 PNG（封面、预览图）
   figure    把图示导出为 SVG / PDF / PNG（论文插图）
+  values    把一个图示的参数和算出的量导出为 JSON（给 Manim 等外部程序用同一组数）
   bake      把画布上的手动调整写回 video.tsx
   check     检查项目：每个场景都能画出来，图示的检查在整个取值范围和时间上都通过
   build     打包成一个可以单独打开的 HTML（在线演示用）
@@ -29,6 +30,7 @@ render：  --out <文件>（默认 out/video.mp4） --scale <倍数> --crf <画�
 still：   --frames <帧号,帧号…>  --out <目录>（默认 stills） --scale <倍数>
 figure：  [图示 id …] --format svg,pdf,png（默认 svg,pdf） --out <目录>（默认 figures） --dpi <PNG 分辨率，默认 600>
           --at <秒，导出哪一时刻> --strict（有检查未通过就不写文件）
+values：  <图示 id> --at <秒> --out <文件.json>（不写则打印）
 bake：    --dry-run   只列出会写入什么，不改文件
 check：   --json      以 JSON 输出（errors、warnings、summary）；有问题时退出码为 1
 build：   --out <目录>（默认 dist）`;
@@ -39,6 +41,7 @@ const OPTIONS = {
   render: { out: 'string', scale: 'number', crf: 'number', url: 'string' },
   still: { frames: 'string', out: 'string', scale: 'number', url: 'string' },
   figure: { format: 'string', out: 'string', dpi: 'number', at: 'number', strict: 'flag' },
+  values: { at: 'number', out: 'string' },
   bake: { 'dry-run': 'flag' },
   check: { json: 'flag' },
   build: { out: 'string' },
@@ -51,8 +54,8 @@ function parse(argv) {
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i];
     if (!arg.startsWith('--')) {
-      // figure ids are the only positional arguments
-      if (command !== 'figure') throw new Error(`看不懂的参数：${arg}`);
+      // diagram ids are the only positional arguments
+      if (command !== 'figure' && command !== 'values') throw new Error(`看不懂的参数：${arg}`);
       (opts.ids ??= []).push(arg);
       continue;
     }
@@ -108,6 +111,11 @@ async function main() {
   if (command === 'figure') {
     const { runFigure } = await import('../scripts/figure.mjs');
     await runFigure({ projectDir, ...opts });
+    return;
+  }
+  if (command === 'values') {
+    const { runValues } = await import('../scripts/figure.mjs');
+    await runValues({ projectDir, ...opts });
     return;
   }
   if (command === 'bake') {

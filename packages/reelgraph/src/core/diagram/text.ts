@@ -10,7 +10,7 @@
  *
  * Loading is async; shaping is synchronous once the characters are loaded.
  */
-import { fonts as FAMILIES } from '../fonts';
+import { FIGURE_LATIN_FAMILY, MONO_FAMILY, SANS_FAMILY } from '../fonts';
 import { pathData } from './svgpath';
 
 export interface FaceSource {
@@ -56,21 +56,41 @@ export function setFaceSources(list: FaceSource[]) {
   instances.clear();
 }
 
-export const familyName = (family: 'sans' | 'mono') =>
-  (family === 'mono' ? FAMILIES.mono : FAMILIES.sans).split(',')[0].replace(/"/g, '').trim();
+/**
+ * The files a figure family draws from, in order: a character comes from the first that has it.
+ * sans: Latin, Greek and Cyrillic in Arimo (Arial's widths), the rest (Chinese) in Noto Sans SC;
+ * mono: JetBrains Mono, then the same as sans.
+ */
+const FACE_ORDER: Record<'sans' | 'mono', string[]> = {
+  sans: [FIGURE_LATIN_FAMILY, SANS_FAMILY],
+  mono: [MONO_FAMILY, FIGURE_LATIN_FAMILY, SANS_FAMILY],
+};
+
+/** The name a family's text is recorded under (exports name their embedded fonts after it). */
+export const familyName = (family: 'sans' | 'mono') => (family === 'mono' ? MONO_FAMILY : SANS_FAMILY);
+/** The family a recorded name stands for. */
+export const familyOf = (name: string): 'sans' | 'mono' => (name === MONO_FAMILY ? 'mono' : 'sans');
 
 const WHITESPACE: Record<string, number> = { ' ': 1, ' ': 1, ' ': 0.6, ' ': 0.6 };
 
-function faceFor(family: string, cp: number): FaceSource | undefined {
+function inFamily(family: string, cp: number): FaceSource | undefined {
   return sources.find((s) => s.family === family && s.ranges.some(([a, b]) => cp >= a && cp <= b));
+}
+
+/** The file a character of a figure family is drawn from (the export embeds exactly that one). */
+export function faceOf(family: 'sans' | 'mono', cp: number): FaceSource | undefined {
+  for (const name of FACE_ORDER[family]) {
+    const face = inFamily(name, cp);
+    if (face) return face;
+  }
+  return undefined;
 }
 
 /** Whether everything needed to shape these characters is already loaded (no waiting). */
 export function textReady(family: 'sans' | 'mono', text: string): boolean {
-  const fam = familyName(family);
   for (const ch of text) {
     if (ch in WHITESPACE) continue;
-    const face = faceFor(fam, ch.codePointAt(0)!) ?? (family === 'mono' ? faceFor(familyName('sans'), ch.codePointAt(0)!) : undefined);
+    const face = faceOf(family, ch.codePointAt(0)!);
     if (face && !loaded.has(face)) return false;
   }
   return true;
@@ -78,11 +98,10 @@ export function textReady(family: 'sans' | 'mono', text: string): boolean {
 
 /** Loads whatever is needed to shape these characters. */
 export async function loadText(family: 'sans' | 'mono', text: string): Promise<void> {
-  const fam = familyName(family);
   const need = new Set<FaceSource>();
   for (const ch of text) {
     if (ch in WHITESPACE) continue;
-    const face = faceFor(fam, ch.codePointAt(0)!) ?? (family === 'mono' ? faceFor(familyName('sans'), ch.codePointAt(0)!) : undefined);
+    const face = faceOf(family, ch.codePointAt(0)!);
     if (face && !loaded.has(face)) need.add(face);
   }
   if (!need.size) return;
@@ -107,7 +126,9 @@ function instance(face: FaceSource, weight: number): FkFont {
   let font = instances.get(key);
   if (!font) {
     const base = loaded.get(face)!;
-    font = 'wght' in (base.variationAxes ?? {}) ? base.getVariation({ wght: weight }) : base;
+    // within the file's own weight axis (Arimo has 400–700, Noto Sans SC 100–900)
+    const axis = (base.variationAxes ?? {}).wght as { min: number; max: number } | undefined;
+    font = axis ? base.getVariation({ wght: Math.min(axis.max, Math.max(axis.min, weight)) }) : base;
     instances.set(key, font);
   }
   return font;
@@ -119,6 +140,9 @@ export interface ShapedText {
   /** Where each character starts, from the start of the baseline (mm). For text kept as text. */
   xs: number[];
   width: number;
+  /** How far the ink actually reaches above (negative) and below the baseline, mm (glyph outlines). */
+  inkTop: number;
+  inkBottom: number;
   ascent: number;
   descent: number;
 }
@@ -141,11 +165,12 @@ export function shapeText(text: string, opts: { family: 'sans' | 'mono'; weight:
 }
 
 function shapeUncached(text: string, opts: { family: 'sans' | 'mono'; weight: number; size: number }): ShapedText {
-  const fam = familyName(opts.family);
   const parts: string[] = [];
   let x = 0;
   let ascent = 0;
   let descent = 0;
+  let inkTop = 0;
+  let inkBottom = 0;
   const xs: number[] = [];
   // runs of characters that live in the same file
   let i = 0;
@@ -159,11 +184,11 @@ function shapeUncached(text: string, opts: { family: 'sans' | 'mono'; weight: nu
       continue;
     }
     const cp = ch.codePointAt(0)!;
-    const face = faceFor(fam, cp) ?? (opts.family === 'mono' ? faceFor(familyName('sans'), cp) : undefined);
+    const face = faceOf(opts.family, cp);
     if (!face) throw new FontError(`内置字体里没有字符 "${ch}"（U+${cp.toString(16).toUpperCase().padStart(4, '0')}）`);
     if (!loaded.has(face)) throw new FontError(`字符 "${ch}" 所在的字体文件还没有加载`);
     let j = i + 1;
-    while (j < chars.length && !(chars[j] in WHITESPACE) && (faceFor(fam, chars[j].codePointAt(0)!) ?? face) === face) j++;
+    while (j < chars.length && !(chars[j] in WHITESPACE) && (faceOf(opts.family, chars[j].codePointAt(0)!) ?? face) === face) j++;
     const font = instance(face, opts.weight);
     const scale = opts.size / font.unitsPerEm;
     ascent = Math.max(ascent, font.ascent * scale);
@@ -177,10 +202,17 @@ function shapeUncached(text: string, opts: { family: 'sans' | 'mono'; weight: nu
       const pos = run.positions[k];
       const ox = x + pos.xOffset * scale;
       const oy = -pos.yOffset * scale;
-      parts.push(pathData(g.path.commands, (px, py) => [ox + px * scale, oy - py * scale]));
+      parts.push(
+        pathData(g.path.commands, (px, py) => {
+          const yy = oy - py * scale;
+          if (yy < inkTop) inkTop = yy;
+          if (yy > inkBottom) inkBottom = yy;
+          return [ox + px * scale, yy];
+        }),
+      );
       x += pos.xAdvance * scale;
     });
     i = j;
   }
-  return { d: parts.filter(Boolean).join(''), xs, width: x, ascent, descent };
+  return { d: parts.filter(Boolean).join(''), xs, width: x, ascent, descent, inkTop, inkBottom };
 }

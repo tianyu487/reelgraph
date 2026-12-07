@@ -162,9 +162,10 @@ describe('curves', () => {
     const s = await scene(damped);
     const item = s.items.find((i) => i.id === 'model')!;
     const drawn = pieces(item.d!);
-    // independent: frame origin [16, 34] mm, 1 s = 24 mm, 1 cm = 8 mm, y up
+    // independent: plot box [16, 14, 98.4, 44] mm over t 0–4.1 s and x −3–3 cm:
+    // t = 0, x = 0 at (16, 36) mm, 1 s = 24 mm, 1 cm = 44/6 mm, y up
     const A = 0.025, g = 0.45, w = (2 * Math.PI) / 1.6;
-    const f = (u: number) => [16 + u * 24, 34 - A * Math.exp(-g * u) * Math.cos(w * u) * 800] as const;
+    const f = (u: number) => [16 + u * 24, 36 - A * Math.exp(-g * u) * Math.cos(w * u) * 100 * (44 / 6)] as const;
     const dev = maxDeviation(f, 0, 4, drawn, 40000);
     expect(dev).toBeLessThanOrEqual(CURVE_TOLERANCE);
     // and not wastefully dense: fewer than 2000 points for 96 mm of curve
@@ -197,8 +198,8 @@ describe('CSV data', () => {
     expect(centres.length).toBe(rows.length);
     centres.forEach(([px, py], i) => {
       const t = (px - 16) / 24; // s
-      const xcm = (34 - py) / 8; // cm
-      // 4 decimals in mm → 0.1 µm → 4e-6 s and 1.25e-5 cm at these scales
+      const xcm = (36 - py) / (44 / 6); // cm
+      // 4 decimals in mm → 0.1 µm → 4e-6 s and 1.4e-5 cm at these scales
       expect(Math.abs(t - rows[i][0])).toBeLessThan(1e-5);
       expect(Math.abs(xcm - rows[i][1])).toBeLessThan(2e-5);
     });
@@ -236,7 +237,7 @@ describe('checks', () => {
 
   it('passes when the drawing is right', async () => {
     const s = await scene(two('40 mm'));
-    expect(s.checks.map((c) => c.ok)).toEqual([true, true, false, true]);
+    expect(s.checks.filter((c) => c.index >= 0).map((c) => c.ok)).toEqual([true, true, false, true]);
     expect(s.checks[2].message).toMatch(/1(\.0+)? ?mm|mm/);
   });
 
@@ -284,7 +285,9 @@ describe('journal presets', () => {
   it('has the sourced widths', () => {
     expect(PRESETS['nature-single'].width).toBe(89);
     expect(PRESETS['nature-double'].width).toBe(183);
-    expect(PRESETS['science-2'].width).toBe(121);
+    expect(PRESETS['science-2'].width).toEqual([183, 183.5]);
+    expect(PRESETS['science-legacy-2'].width).toBe(121);
+    expect(PRESETS['cell-double'].width).toBe(174);
     expect(PRESETS['elsevier-double'].width).toBe(190);
     expect(PRESETS['ieee-single'].width).toBe(88.9);
     for (const p of Object.values(PRESETS)) expect(p.sources.length).toBeGreaterThan(0);

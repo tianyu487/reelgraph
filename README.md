@@ -438,9 +438,35 @@ npx reelgraph figure oscillator --format svg,pdf,png --dpi 600 --strict
 - **PDF**：纯矢量，正文文字**保留为文字**（自带字体以 TrueType 子集嵌入，可复制、可检索；Nature 等期刊要求不要把文字转成轮廓），
   公式是轮廓。页面就是图的精确尺寸。
 - **PNG**：按 `--dpi` 输出，文件里写明分辨率，像素尺寸 = 毫米 ÷ 25.4 × dpi。
-- 设 `preset: 'nature-single'` 等期刊预设，导出时检查宽度、高度上限、字号和线宽。已有 Nature（89 / 120–136 / 183 mm）、
-  Science（57 / 121 / 184 mm）、Elsevier（90 / 140 / 190 mm）、IEEE（88.9 / 182 mm），数值和出处写在 `src/core/diagram/presets.ts`。
+- 设 `preset: 'nature-single'` 等期刊预设，导出时检查宽度、高度上限、字号、字号种类数、线宽和面板字母。已有
+  Nature（89 / 120–136 / 183 mm；面板字母 8 pt 粗体小写）、Science（按 2025 版制图指南：90 / 183 mm，文字 6–9 pt、最多 3 种字号，
+  面板字母 10 pt 粗体大写；旧版三栏 57 / 121 / 184 mm 为 `science-legacy-1/2/3`）、Cell（85 / 114 / 174 mm，文字 6–8 pt，
+  线宽 0.5–1.5 pt，面板字母大写）、Elsevier（90 / 140 / 190 mm）、IEEE（88.9 / 182 mm），数值和出处写在 `src/core/diagram/presets.ts`。
+- 图中的英文、希腊字母用 Arimo（与 Arial 字宽完全相同的开源字体），中文用思源黑体（Noto Sans SC）。三家期刊都要求 Arial 或
+  Helvetica 一类的标准无衬线字体；PDF 里嵌入的字体名不是 "Arial"，如果编辑部严格要求字体名，需要在排版软件里替换。
   `--strict` 时有任何检查不通过（包括整个取值范围内的检查）就不写文件。
+
+每张图还有两项自动审查（借鉴 nature-figure 与 scientific-visualization 两个开源 skill 的做法，在 ReelGraph 的几何上重新实现）：
+
+- **文字碰撞**（检查，不通过即失败）：文字被其他对象的线条穿过、与别的文字重叠、或超出画幅。确实要压在线上的文字
+  （例如沿尺寸线书写）在那个对象上写 `overlap: true`。
+- **配色**（建议，不算失败）：文字与白底对比度低于 WCAG 的 4.5:1；只靠颜色区分的两组数据在灰度下亮度差 ΔL* < 10，
+  或按 Machado 2009 模拟红绿色盲后 ΔE < 10。已经用虚线或不同标记区分的不提示。
+
+把图示里的数交给外部程序（例如 Manim 动画）：
+
+```bash
+npx reelgraph values pendulum --at 1 --out manim/pendulum.json   # 每个量的 SI 值、显示单位下的值、单位和名称
+```
+
+Manim 渲染出的 MP4 用 `video()` 素材放进场景，和图示用的是同一组数。
+
+### 给 AI 助手的 skill
+
+项目自带 `reelgraph-figure` skill（`.claude/skills/` 给 Claude Code，`.agents/skills/` 给 Codex 等），讲画科研图的流程：
+先写一句话结论和面板分工，按期刊选预设，逐条读懂检查信息并正确修复，导出 PDF，以及接 Manim 的做法。编辑器的 AI 面板
+（内置模型、Claude Code、Codex）都会用到它。`CLAUDE.md` 只有一行 `@AGENTS.md`，让 Claude Code 读到同一份说明。
+skill 的源文件在仓库的 `skills/`，改完运行 `node scripts/sync-skills.mjs` 同步到模板和示例。
 
 ### 图示动画
 

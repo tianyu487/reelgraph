@@ -6,14 +6,16 @@
  */
 import { renderToString } from 'react-dom/server';
 import { buildFigure, compileDiagram, markFaceSourcesSet, prepareDiagram, setFaceSources, checkName } from '../core/diagram';
+import { colourAudit } from '../core/diagram/audit';
 import { fontsReady } from '../core/diagram/fonts-node';
 import { layerProblems, overridesAt, timingOf } from '../core/diagram/layer';
-import { run, scanRange, scanTime } from '../core/diagram/scan';
+import { run, scanRange, scanText, scanTime } from '../core/diagram/scan';
 import type { DiagramAsset } from '../core/diagram/types';
 import { resolveDoc, type Patch } from '../core/patch';
 import { animatedParams } from '../core/pose';
 import { layerRange, sequenceEntries, totalFrames } from '../core/timeline';
 import type { VideoDoc, VideoProject } from '../core/types';
+import { kindsOf } from './figure';
 import { VideoView } from '../core/view';
 
 export interface CheckResult {
@@ -46,11 +48,17 @@ async function checkDiagrams(doc: VideoDoc, errors: string[], warnings: string[]
     const figure = buildFigure(c);
     figure.errors.forEach((m) => errors.push(`图示 ${id} 在静态时刻画不出来：${m}`));
     for (const r of figure.checks) if (!r.ok) errors.push(`图示 ${id} 的检查未通过（${checkName(r.index)}）：${r.message}`);
+    for (const s of colourAudit(figure, kindsOf(asset))) warnings.push(`图示 ${id}（建议）：${s}`);
     const range = run(scanRange(c, { times: [asset.at ?? 0] }));
     for (const p of range.unbounded) errors.push(`图示 ${id}：参数 ${p} 出现在检查里，但没有取值范围（min–max）`);
     for (const f of range.failures) {
       if (figure.checks.find((r) => r.index === f.check.index && !r.ok)) continue;
       errors.push(`图示 ${id}：在取值范围内检查未通过（${checkName(f.check.index)}）：${f.where} 时，${f.check.message}。请缩小这些参数的取值范围（min–max），或修改图。`);
+    }
+    // text collisions need the whole picture; each parameter alone at the ends of its range
+    if (!figure.checks.some((r) => r.index === -2 && !r.ok)) {
+      const text = run(scanText(c, { times: [asset.at ?? 0] }));
+      if (text) errors.push(`图示 ${id}：在取值范围内检查未通过（${checkName(-2)}）：${text.where} 时，${text.message}。请修改图，或缩小这个参数的取值范围。`);
     }
     for (const [sceneId, scene] of Object.entries(doc.scenes)) {
       for (const [layerId, layer] of Object.entries(scene.layers)) {
@@ -68,6 +76,10 @@ async function checkDiagrams(doc: VideoDoc, errors: string[], warnings: string[]
         const samples = Math.max(120, frames);
         const time = run(scanTime(c, { from: timing.from, to, samples, overridesAt: keyed, animated }));
         for (const f of time.failures) errors.push(`${where}：图示 ${id} 在 t = ${f.t.toFixed(3)} s 起检查未通过（${checkName(f.check.index)}）：${f.check.message}`);
+        // text collisions at 60 moments over the time the layer shows
+        const moments = Array.from({ length: 60 }, (_, k) => timing.from + ((to - timing.from) * k) / 59);
+        const text = run(scanText(c, { times: moments, overridesAt: keyed, animated, ranges: false }));
+        if (text) errors.push(`${where}：图示 ${id} 在 t = ${text.t.toFixed(3)} s 检查未通过（${checkName(-2)}）：${text.message}`);
       }
     }
   }

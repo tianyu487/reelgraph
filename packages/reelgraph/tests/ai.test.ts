@@ -74,6 +74,9 @@ describe('tool paths', () => {
     ['reelgraph/types.ts', 'write'],
     ['run.sh', 'write'],
     ['reelgraph/../../secret.ts', 'read'],
+    ['CLAUDE.md', 'write'],
+    ['.claude/skills/reelgraph-figure/SKILL.md', 'write'],
+    ['.agents/skills/reelgraph-figure/SKILL.md', 'write'],
   ] as const)('refuses %s for %s', (p, mode) => {
     expect(() => resolveToolPath(dir, p, mode)).toThrow();
   });
@@ -139,8 +142,10 @@ describe('the assistant on a real project', () => {
 
   it('edits the code, checks it, reloads once, and can undo the whole run', async () => {
     const original = source();
+    let system = '';
     const { model, seen } = scripted([
-      () => ({
+      (req) => ({
+        system: (system = req.system),
         calls: [
           {
             id: 'c1',
@@ -157,6 +162,10 @@ describe('the assistant on a real project', () => {
     const state = await finished(ai);
 
     expect(seen[0].at(-1).content).toBe('[视图：画面；场景：intro]\n把标题改成「AI 改的标题」');
+    // the figure skill is part of the built-in model's instructions, without its front matter
+    expect(system).toContain('## Figures (skill reelgraph-figure');
+    expect(system).toContain('`.claude/skills/reelgraph-figure/references/fixing-checks.md`');
+    expect(system).not.toContain('name: reelgraph-figure');
     expect(source()).toContain("title: text('AI 改的标题')");
     expect(state.log.map((e: any) => e.kind)).toEqual(['user', 'step', 'assistant', 'check', 'changes']);
     expect(state.log.find((e: any) => e.kind === 'check').text).toMatch(/^检查通过：6 个场景/);

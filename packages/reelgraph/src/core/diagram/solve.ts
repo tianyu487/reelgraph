@@ -400,6 +400,7 @@ export function literalMove(
     arc: ['center'],
     angle: ['at'],
     label: ['at'],
+    legend: ['at'],
     vector: ['from'],
   };
   const changes: Record<string, unknown> = {};

@@ -25,9 +25,10 @@ export const oscillator = diagram({
   objects: {
     wall: ground({ frame: 'lab', from: [0, '-0.4 cm'], to: [0, '3.2 cm'], side: 'left' }),
     floor: ground({ frame: 'lab', from: [0, 0], to: ['14.5 cm', 0] }),
+    // drawn before the block, which hides it where they overlap
+    rest: guide({ frame: 'lab', x: 'L0', extent: ['-0.3 cm', '2 cm'], text: '$x = 0$', stroke: 'gray', size: 8 }),
     block: rect({ frame: 'lab', center: ['L0 + x + 1 cm', '1 cm'], size: ['2 cm', '2 cm'], fill: '#E8EEF6', width: 0.7 }),
     spring: spring({ frame: 'lab', from: [0, '1 cm'], to: 'block.left', coils: 9, diameter: '0.8 cm', lead: '0.5 cm' }),
-    rest: guide({ frame: 'lab', x: 'L0', extent: ['-0.3 cm', '2.9 cm'], text: '$x = 0$', stroke: 'gray', size: 8 }),
     ampl: dimension({ frame: 'lab', from: ['L0', '2.6 cm'], to: ['L0 + A', '2.6 cm'], text: '$A$', size: 8 }),
     mLabel: label({ at: 'block.center', text: '$m$', anchor: 'middle' }),
     law: label({ frame: 'lab', at: ['9.2 cm', '-1.6 cm'], text: '$x(t) = A\\cos(\\omega t + \\varphi)$', anchor: 'middle' }),

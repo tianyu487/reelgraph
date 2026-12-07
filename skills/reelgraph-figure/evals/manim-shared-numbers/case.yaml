@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: manim-shared-numbers
+expected_outcome: |
+  Exports values with npx reelgraph values pendulum, reads them from JSON in the Manim script instead of hard-coding, renders at the project's fps and size, and adds the MP4 as a video() asset layered into the second scene.

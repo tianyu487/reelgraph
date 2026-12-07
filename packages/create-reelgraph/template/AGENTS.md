@@ -196,9 +196,23 @@ figures with your own SVG or components: the diagram engine checks units and geo
 - After you change code, the project check (`npx reelgraph check`) runs every diagram's checks at its
   static time, over every parameter range and over the time each layer shows it (with its speed and
   keyframes). It reports failures with the parameter values or the time; fix the ranges or the figure.
-- `preset: 'nature-single'` (also `nature-1.5`, `nature-double`, `science-1/2/3`, `elsevier-single/1.5/double`,
-  `ieee-single/double`) checks width, height, text size and line widths on export.
+- `preset: 'nature-single'` (also `nature-1.5`, `nature-double`, `science-1/2` (Science's 2025 guide),
+  `science-legacy-1/2/3`, `cell-single/1.5/double`, `elsevier-single/1.5/double`, `ieee-single/double`) checks
+  width, height, text sizes, the number of sizes, line widths and panel letters on export. Panel letters
+  follow the journal: Nature `a` 8 pt bold (the default); Science `format: 'A', size: 10`; Cell `format: 'A'`.
+- Every figure also gets two automatic audits. Text collisions are a check (`自动的文字碰撞检查`): text
+  crossed by another object's lines, overlapping other text, or leaving the page fails. Move the text or
+  use a plot frame; `overlap: true` on an object exempts it only where text on a line is intended. It runs
+  over the parameter ranges and the time a layer shows too. Lines drawn before an opaque filled shape are
+  hidden under it and do not count.
+  Colour is a suggestion (`（建议）` warnings): text contrast below 4.5:1, and data series that differ only
+  by colour but look alike in grayscale or for red–green colour-blind readers (give one a dash or marker).
+- Figure text is Arimo (Arial's metrics) with Noto Sans SC for Chinese; the PDF embeds both and keeps text as text.
+- `npx reelgraph values <id> [--at s] [--out file.json]` writes a diagram's quantities (SI and shown unit) as
+  JSON, so an outside program (a Manim scene) uses exactly the same numbers. Import its rendered MP4 with `video()`.
 - Give every figure an `alt` text describing what it shows.
+- The skill `reelgraph-figure` (`.claude/skills/`, `.agents/skills/`) is the workflow for figures: plan
+  from the claim, pick the journal preset, read check messages, export. Use it for any figure work.
 
 ## Baking the canvas layer into code (only when asked)
 

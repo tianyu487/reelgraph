@@ -1,0 +1,78 @@
+---
+name: reelgraph-figure
+description: Make or fix a scientific figure (paper figure, schematic, data plot, fit, multi-panel figure, journal-sized export) or a figure inside a video in a ReelGraph project. Use it whenever the folder has video.tsx and the user asks for a figure, plot, diagram, chart, panel, physics sketch, fit, error bars, "Nature/Science/Cell style", column width, font sizes, colour-blind safety, or an export to SVG/PDF/PNG, even when they don't say "diagram". Also use it when `npx reelgraph check` reports a diagram problem, and when Manim or other outside animation must show the same numbers as a ReelGraph figure.
+---
+
+# ReelGraph figures
+
+A ReelGraph figure is a `diagram({...})` from `reelgraph/diagram`: data with units, checks and a
+journal preset, not drawing code. The engine checks units, geometry, physics conditions, text
+collisions and journal rules every time it draws, over the whole parameter range and the whole time
+the figure is shown. That is why the figure must be built with it and not with matplotlib, your own
+SVG or a React component: those would look the same and check nothing. In science a figure that is
+slightly wrong is wrong, so every number in it has to come from the model, the data or a fit.
+
+`AGENTS.md` in the project is the API manual (objects, frames, data, fits, ODEs, plot frames,
+panels). Read it first. This skill is the workflow around it.
+
+## Workflow
+
+1. **Write the figure contract before any code.** One sentence with a verb saying what the figure
+   shows ("damping grows with viscosity", not "damping results"), the target journal and column,
+   and one line per panel saying the question it answers. A panel whose removal would not weaken
+   the claim does not belong. Details and a template: `references/figure-contract.md`.
+2. **Pick the preset from the journal and width** (table in `references/journal-rules.md`) and set
+   `size` to its width. Height is yours to choose under the journal's maximum.
+3. **Bring the data in as files.** `csv(raw, { columns: { … units … }, source })`. Never type
+   measured values or fitted results into code or labels; write `{gamma in 1/s:u}` and the fit fills
+   it in. If there is no real data and the user wants an illustration, write that in `source` and in
+   the figure.
+4. **Build it**: plot frames with `box` for data, `panels()` for multi-panel layouts, `axes`,
+   `legend`, `panelLabels` (never panel letters with `label`). Write objects out; use `repeat`
+   instead of loops. Add `checks` for every physical assumption the drawing makes.
+5. **Run the check and read every line**: `npx reelgraph check` (add `--json` to parse it). Fix
+   what fails by changing the figure or the parameter ranges, never by deleting a check, setting
+   `overlap: true` on something that really collides, or narrowing a range so the failure is out of
+   sight. How to read each kind of message: `references/fixing-checks.md`.
+6. **Export**: `npx reelgraph figure <id> --strict` writes SVG and PDF to `figures/` and refuses to
+   write when a check fails. The PDF keeps text as text with Arimo (metrically identical to Arial)
+   embedded, which is what Nature, Science and Cell ask for. `--format png --dpi 600` for a preview.
+7. **Look at the result** before saying it is done: open the PNG, check the panels read in order,
+   the hero panel is the most visible, nothing is cramped. The check cannot judge clarity; you can.
+8. **Tell the user** what the figure shows, which preset it meets, and anything that is a
+   suggestion rather than a failure (colour and contrast notes), plus the caption facts the figure
+   cannot carry itself (n, error definition, test) if they are not known yet.
+
+## Rules that matter most
+
+- **Units everywhere.** `'2 cm'`, `'30 deg'`. A bare number is an error except 0. On the page,
+  lengths are mm and text sizes are pt.
+- **One look per data series.** Data that differ only by colour fail the colour audit's grayscale
+  and colour-blind screens; give the second series a dash or a different marker.
+- **Text sizes are few and journal-sized.** Nature 5–7 pt; Science 6–9 pt, at most 3 sizes; Cell
+  6–8 pt. Panel letters are separate: Nature `a` 8 pt bold, Science `A` 10 pt bold, Cell `A` bold.
+- **Colours** from the built-in palette (`blue`, `orange`, `green`, `red`, `purple`, `sky`,
+  `yellow`, `gray`, `black`: Okabe–Ito). Never red against green as the only difference. Colour
+  maps: `viridis`/`cividis`/`magma` for magnitudes, `coolwarm` only for values around a centre.
+- **No rainbow, no 3D effects, no shadows, no chart junk.** Science also asks for no minor ticks
+  and no grid lines.
+- **`alt`** on every figure: what it shows, in a sentence.
+
+## Video
+
+A diagram is also an asset in the video: `layer('fig', box)`, with `time: { from, speed }` and
+parameter keyframes (see AGENTS.md). The same checks run over the time the layer shows it. When an
+animation needs Manim (camera moves, LaTeX morphs, 3D scenes), keep ReelGraph as the source of the
+numbers and import Manim's MP4 as a video layer: `references/manim.md`.
+
+## References
+
+- `references/figure-contract.md` — claim-first planning, panel roles, caption checklist (read for
+  any new figure with more than one panel, or when the user gives data without a claim).
+- `references/journal-rules.md` — sizes, fonts, panel letters, line widths per journal, with the
+  official sources and which preset checks what.
+- `references/fixing-checks.md` — every kind of check message and how to fix it properly.
+- `references/manim.md` — Manim clips that share ReelGraph's numbers.
+
+Parts of the planning and audit guidance are adapted from nature-figure (Apache-2.0) and
+scientific-visualization (MIT); see `NOTICE.md`.

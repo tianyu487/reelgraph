@@ -34,18 +34,21 @@ export const pendulum = diagram({
   frames: {
     // the pivot in the middle: beyond 90° the bob rises above it
     pend: frame({ origin: [37, 44], scale: '1 m = 50 mm', yUp: true }),
-    plot: frame({ origin: [91, 46], scale: { x: '1 s = 17 mm', y: '1 rad = 8.5 mm' }, yUp: true }),
+    // a plot frame with the same scales as before: 1 s = 17 mm, 1 rad = 8.5 mm, t = 0 and θ = 0 at (91, 46) mm
+    plot: frame({ box: [91, 20.5, 71.4, 51], x: { range: ['0 s', '4.2 s'] }, y: { range: ['-3 rad', '3 rad'] } }),
   },
   objects: {
     vertical: line({ frame: 'pend', from: [0, 0], to: [0, '-L'], stroke: 'gray', dash: true, width: 0.4 }),
     rod: line({ frame: 'pend', from: [0, 0], to: ['L * sin(theta)', '-L * cos(theta)'], width: 0.8 }),
     pivot: circle({ frame: 'pend', center: [0, 0], r: '0.012 m', fill: 'black' }),
     bob: circle({ frame: 'pend', center: 'rod.end', r: '0.045 m', fill: '#E8EEF6', width: 0.7 }),
-    angle: angleMark({ frame: 'pend', at: [0, 0], from: '-pi/2', to: 'theta - pi/2', r: '0.12 m', text: '$\\theta$', size: 8 }),
+    // the rod swings through the θ label each time it passes the vertical (and crowds it at small
+    // amplitudes); that is the motion itself, so the label may lie on those lines
+    angle: angleMark({ frame: 'pend', at: [0, 0], from: '-pi/2', to: 'theta - pi/2', r: '0.12 m', text: '$\\theta$', size: 8, overlap: true }),
     axes: axes({
       frame: 'plot',
-      x: { range: ['0 s', '4.2 s'], ticks: '1 s', unit: 's', format: '.0f', title: '$t$ / s' },
-      y: { range: ['-3 rad', '3 rad'], ticks: '1 rad', unit: 'rad', format: '.0f', title: '$\\theta$ / rad' },
+      x: { ticks: '1 s', unit: 's', format: '.0f', title: '$t$ / s' },
+      y: { ticks: '1 rad', unit: 'rad', format: '.0f', title: '$\\theta$ / rad' },
     }),
     small: plot({ frame: 'plot', fn: 'theta0 * cos(2 * pi * u / T0)', var: 'u', range: ['0 s', '4.2 s'], stroke: 'gray', dash: true, width: 0.5 }),
     exact: plot({ frame: 'plot', fn: 'theta', var: 't', range: ['0 s', '4.2 s'], stroke: 'blue', width: 0.8 }),

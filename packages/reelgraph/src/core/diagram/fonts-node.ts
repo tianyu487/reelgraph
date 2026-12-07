@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { FaceSource } from './text';
 
 const PACKAGES: [pkg: string, family: string, stem: string][] = [
+  ['@fontsource-variable/arimo', 'Arimo Variable', 'arimo'],
   ['@fontsource-variable/noto-sans-sc', 'Noto Sans SC Variable', 'noto-sans-sc'],
   ['@fontsource-variable/jetbrains-mono', 'JetBrains Mono Variable', 'jetbrains-mono'],
 ];

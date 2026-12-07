@@ -33,6 +33,7 @@ import { decimalsFor, linearTicks, logTicks, niceStep } from './ticks';
 import { COLORMAPS, colourAt } from './colormaps';
 import { contourLines } from './contour';
 import { boxStats } from './boxstats';
+import { textCollisions, type TextRecord } from './audit';
 import { normalQuantile, studentQuantile } from '../numeric/stats';
 import type { FitResult } from '../numeric/fit';
 import { n, polyline } from './svgpath';
@@ -123,7 +124,7 @@ export function clipPieces(pieces: [number, number][][], box: { x0: number; y0: 
 }
 
 /** How a check is named in messages: checks[2], or the automatic accuracy check. */
-export const checkName = (index: number) => (index < 0 ? '自动的微分方程精度自检' : `checks[${index}]`);
+export const checkName = (index: number) => (index === -2 ? '自动的文字碰撞检查' : index < 0 ? '自动的微分方程精度自检' : `checks[${index}]`);
 
 /** Largest distance from a point of polyline a to polyline b (one direction of the Hausdorff distance). */
 function polylineDistance(a: [number, number][], b: [number, number][]): number {
@@ -149,7 +150,10 @@ function polylineDistance(a: [number, number][], b: [number, number][]): number 
   return worst;
 }
 
-/** Okabe–Ito colours, distinguishable with colour vision deficiency. */
+/**
+ * Okabe–Ito colours, distinguishable with colour vision deficiency. Gray is #767676, the lightest
+ * gray with a 4.5:1 contrast on white (WCAG AA for text; #999999 was 2.85:1).
+ */
 export const PALETTE: Record<string, string> = {
   black: '#000000',
   orange: '#E69F00',
@@ -159,7 +163,7 @@ export const PALETTE: Record<string, string> = {
   blue: '#0072B2',
   red: '#D55E00',
   purple: '#CC79A7',
-  gray: '#999999',
+  gray: '#767676',
 };
 const colour = (c: string | undefined) => (c ? (PALETTE[c] ?? c) : undefined);
 
@@ -194,7 +198,7 @@ export interface Box {
 export interface CheckResult {
   /** Index in the diagram's `checks`; negative for checks added automatically (see `odeAccuracy`). */
   index: number;
-  kind: Check['kind'] | 'odeAccuracy';
+  kind: Check['kind'] | 'odeAccuracy' | 'textCollision';
   /** Objects the result is about, when the check does not name them itself. */
   objects?: string[];
   ok: boolean;
@@ -221,6 +225,10 @@ export interface Scene {
   textSizes: number[];
   /** Panel letters (a, b, …) with their size in pt and weight, checked by their own preset rule. */
   panelLabels?: { text: string; size: number; weight: number }[];
+  /** Every piece of text with its object and box (page mm), for the collision audit. */
+  texts?: TextRecord[];
+  /** Drawn for checks only (some objects left out): the collision audit does not run on it. */
+  partial?: boolean;
 }
 
 type Values = Record<string, number>;
@@ -235,6 +243,8 @@ interface Out {
   textSize(pt: number): void;
   /** A panel letter (journals have their own rule for them), instead of textSize. */
   panelLabel?(label: { text: string; size: number; weight: number }): void;
+  /** A piece of text as drawn, for the collision audit. */
+  text?(record: { box: Box; content: string }): void;
   anchor(name: string, p: [number, number]): void;
   extend(points: (readonly [number, number])[], pad?: number): void;
   box(b: Box): void;
@@ -291,7 +301,7 @@ export interface CompiledDiagram {
   /** Internal: objects the checks look at (filled on first use). */
   checkObjects?: Set<string>;
   /** Internal: the last drawing of each object that does not change with time, with the parameter values it was drawn for. */
-  drawCache?: Map<string, { key: number[]; items: Item[]; textSizes: number[]; anchors: [string, [number, number]][]; paths?: [number, number][][]; box: Box | null }>;
+  drawCache?: Map<string, { key: number[]; items: Item[]; textSizes: number[]; panelLabels: NonNullable<Scene['panelLabels']>; texts: TextRecord[]; anchors: [string, [number, number]][]; paths?: [number, number][][]; box: Box | null }>;
   /** Times of a strobe figure (seconds), from the values at the static time. */
   snapshotTimes?: (v: Values) => number[];
 }
@@ -503,7 +513,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
     const color = colour(ts.color) ?? colour(style.stroke) ?? '#000000';
     // placeholders are filled in plain text only: inside $…$ braces belong to TeX
     const segments = splitMath(template).map((seg, i) => (i % 2 === 0 ? formatTemplate(seg, model, v) : seg));
-    const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[] }[] = [];
+    const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; inkUp?: number; inkDown?: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[] }[] = [];
     out.textSize(size / PT);
     segments.forEach((seg, i) => {
       if (!seg) return;
@@ -513,7 +523,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
         pieces.push({ kind: 'math', width: box.width * s, ascent: box.ascent * s, descent: box.descent * s, body: box.body, scale: s });
       } else {
         const shaped = shapeText(seg, { family: ts.family ?? 'sans', weight, size });
-        pieces.push({ kind: 'text', width: shaped.width, ascent: shaped.ascent * 0.8, descent: shaped.descent * 0.7, d: shaped.d, content: seg, xs: shaped.xs });
+        pieces.push({ kind: 'text', width: shaped.width, ascent: shaped.ascent * 0.8, descent: shaped.descent * 0.7, inkUp: -shaped.inkTop, inkDown: shaped.inkBottom, d: shaped.d, content: seg, xs: shaped.xs });
       }
     });
     const width = pieces.reduce((s, p) => s + p.width, 0);
@@ -542,7 +552,10 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
       }
       x += p.width;
     }
-    let box = { x0, y0: by - ascent, x1: x0 + width, y1: by + descent };
+    // the box reaches as far as the ink does where glyphs go past the line metrics (a slash, a descender)
+    const inkUp = Math.max(ascent, ...pieces.map((p) => p.inkUp ?? 0));
+    const inkDown = Math.max(descent, ...pieces.map((p) => p.inkDown ?? 0));
+    let box = { x0, y0: by - inkUp, x1: x0 + width, y1: by + inkDown };
     if (defaults.rotate === -90) {
       // (dx, dy) → (dy, −dx) about `at`
       const rx = (yy: number) => at[0] + (yy - at[1]);
@@ -550,6 +563,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
       box = { x0: rx(box.y0), x1: rx(box.y1), y0: ry(box.x1), y1: ry(box.x0) };
     }
     out.box(box);
+    out.text?.({ box, content: segments.join('') });
     return box;
   };
 
@@ -1183,8 +1197,9 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
             drawLine(p, q, 'end', st, out);
             out.anchor('start', p);
             out.anchor('end', q);
-            if (text) {
-              const L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+            // a zero vector (no friction when μ = 0) has no arrow, so it gets no label either
+            const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+            if (text && L > 0) {
               drawText(text, v, [q[0] + ((q[0] - p[0]) / L) * 2, q[1] + ((q[1] - p[1]) / L) * 2], o, out, { anchor: 'middle' });
             }
           };
@@ -2147,6 +2162,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
           },
           extend: (pts, pad) => out.extend(pts.map(move), pad),
           box: (b) => out.box({ x0: b.x0 + dx, y0: b.y0 + dy, x1: b.x1 + dx, y1: b.y1 + dy }),
+          text: (t) => out.text?.({ ...t, box: { x0: t.box.x0 + dx, y0: t.box.y0 + dy, x1: t.box.x1 + dx, y1: t.box.y1 + dy } }),
           path: (pts) => out.path(pts.map(move)),
         });
       }
@@ -2329,6 +2345,25 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
     }
   });
 
+  // ---- automatic: text collisions (text crossed by lines, over other text, off the page) ---------
+  // Static: it looks at the whole figure, so scans over time and parameters (which draw only what
+  // the checks need) leave it out. Objects with `overlap: true` are exempt.
+  {
+    const exempt = new Set(Object.entries(asset.objects ?? {}).filter(([, o]) => (o as { overlap?: boolean }).overlap === true).map(([id]) => id));
+    checks.push((_v, scene) => {
+      if (scene.partial) return { index: -2, kind: 'textCollision', ok: true, message: '（只画了部分对象，未检查）' };
+      const found = textCollisions(scene, exempt);
+      return {
+        index: -2,
+        kind: 'textCollision',
+        ok: !found.length,
+        message: found.length
+          ? `文字碰撞：${found.slice(0, 4).join('；')}${found.length > 4 ? `；另有 ${found.length - 4} 处` : ''}。移开文字，或给有意重叠的对象写 overlap: true`
+          : '文字没有被线条穿过、互不重叠、都在画幅内',
+      };
+    });
+  }
+
   // ---- automatic: accuracy of differential equations on the page ---------------------------
   // Every object drawn from an ODE solution is drawn again from a solution at a tenth of the
   // tolerance; the two must agree within ODE_PAGE_TOLERANCE on the page.
@@ -2472,8 +2507,10 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
     errors: [],
     textSizes: [],
     panelLabels: [],
+    texts: [],
   };
   if (c.errors.length) return scene;
+  if (options.only || options.forChecks) scene.partial = true;
   let values: Values;
   try {
     const si: Record<string, number> = {};
@@ -2499,6 +2536,8 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
     if (key && hit && hit.key.length === key.length && hit.key.every((x, i) => Object.is(x, key[i]))) {
       scene.items.push(...hit.items);
       scene.textSizes.push(...hit.textSizes);
+      scene.panelLabels!.push(...hit.panelLabels);
+      scene.texts!.push(...hit.texts);
       for (const [k, pt] of hit.anchors) scene.anchors[k] = pt;
       if (hit.paths) scene.paths[o.id] = hit.paths;
       if (hit.box) scene.boxes[o.id] = hit.box;
@@ -2506,6 +2545,8 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
     }
     const firstItem = scene.items.length;
     const firstSize = scene.textSizes.length;
+    const firstLetter = scene.panelLabels!.length;
+    const firstText = scene.texts!.length;
     const anchorsSet: [string, [number, number]][] = [];
     const boxPts: [number, number][] = [];
     let box: Box | null = null;
@@ -2516,6 +2557,9 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
       },
       panelLabel: (l) => {
         if (!o.aux) scene.panelLabels!.push({ ...l, size: Math.round(l.size * 1000) / 1000 });
+      },
+      text: (t) => {
+        if (!o.aux) scene.texts!.push({ id: o.id, ...t });
       },
       anchor: (name, p) => {
         scene.anchors[`${o.id}.${name}`] = p;
@@ -2552,6 +2596,8 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
         key,
         items: scene.items.slice(firstItem),
         textSizes: scene.textSizes.slice(firstSize),
+        panelLabels: scene.panelLabels!.slice(firstLetter),
+        texts: scene.texts!.slice(firstText),
         anchors: anchorsSet,
         paths: scene.paths[o.id],
         box,

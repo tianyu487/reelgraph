@@ -162,7 +162,7 @@ describe('dragging', () => {
     expect(literalMove(c, 'spring', [1, 0])).toMatchObject({ error: expect.stringMatching(/to/) });
     const d = await compiled(damped);
     // page coordinates: mm, rounded to 0.01 mm
-    expect(literalMove(d, 'legendData', [1.234, -0.5])).toEqual({ changes: { at: ['87.23 mm', '13.5 mm'] } });
+    expect(literalMove(d, 'legendData', [1.234, -0.5])).toEqual({ changes: { at: ['73.23 mm', '2.5 mm'] } });
     expect(literalMove(d, 'axes', [1, 1])).toMatchObject({ error: expect.stringMatching(/坐标系/) });
   });
 });

@@ -54,6 +54,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@fontsource-variable/arimo": "^5.3.1",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource-variable/noto-sans-sc": "^5.3.1",
     "@mathjax/mathjax-newcm-font": "4.1.3",

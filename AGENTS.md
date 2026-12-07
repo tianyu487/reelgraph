@@ -54,4 +54,9 @@ their tests use `tests/fake-agent/agent.mjs`, which prints the same JSON lines. 
 `e2e/ai-diagram.spec.ts` adds a diagram to the demo copy through the scripted model and puts the copy back afterwards.
 
 Keep `examples/demo/AGENTS.md` and `packages/create-reelgraph/template/AGENTS.md` identical.
+The project skill `skills/reelgraph-figure` is copied (without `evals/`) into `.claude/skills` and `.agents/skills`
+of the template and both examples: edit `skills/`, then run `node scripts/sync-skills.mjs` (`tests/skills.test.ts`
+fails on a stale copy). Figure audits (text collisions, colour screens) are in `src/core/diagram/audit.ts`,
+tested in `tests/diagram-audit.test.ts`; `reelgraph values` (diagram quantities as JSON) is `diagramValues` in
+`src/server/figure.tsx`.
 Both package versions move together (see the `version` fields).

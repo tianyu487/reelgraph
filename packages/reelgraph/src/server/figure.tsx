@@ -8,10 +8,15 @@ import { resolveDoc, type Patch } from '../core/patch';
 import type { VideoProject } from '../core/types';
 import { buildFigure, buildScene, compileDiagram, markFaceSourcesSet, prepareDiagram, sceneToSvg, setFaceSources, type Scene, checkName } from '../core/diagram';
 import { nodeFaceSources } from '../core/diagram/fonts-node';
+import { faceOf, familyOf, type FaceSource } from '../core/diagram/text';
 import { checkPreset, PRESETS } from '../core/diagram/presets';
 import { run as runScan, scanRange } from '../core/diagram/scan';
 import type { DiagramAsset } from '../core/diagram/types';
 import { staticSubset } from './static-font';
+import { colourAudit } from '../core/diagram/audit';
+
+/** Object id → type, for the colour audit. */
+export const kindsOf = (asset: DiagramAsset) => Object.fromEntries(Object.entries(asset.objects ?? {}).map(([k, o]) => [k, (o as { type: string }).type]));
 
 let ready = false;
 const faces = () => nodeFaceSources(import.meta.url);
@@ -27,6 +32,8 @@ export interface Figure {
   svgText: string;
   /** Errors that stop the export. */
   errors: string[];
+  /** Colour screens (contrast, grayscale, red–green): suggestions, not failures. */
+  suggestions: string[];
   /** Checks and preset rules that failed. */
   warnings: string[];
   checks: Scene['checks'];
@@ -53,9 +60,13 @@ async function fontFaceRules(scene: Scene): Promise<string> {
   for (const [key, chars] of used) {
     const [family, w] = key.split('|');
     const weight = Number(w);
-    for (const source of faces().filter((f) => f.family === family)) {
-      const mine = [...chars].filter((ch) => source.ranges.some(([a, b]) => ch.codePointAt(0)! >= a && ch.codePointAt(0)! <= b));
-      if (!mine.length) continue;
+    // every character from the file it was shaped with (Latin from Arimo, Chinese from Noto Sans SC)
+    const byFace = new Map<FaceSource, string[]>();
+    for (const ch of chars) {
+      const face = faceOf(familyOf(family), ch.codePointAt(0)!);
+      if (face) byFace.set(face, [...(byFace.get(face) ?? []), ch]);
+    }
+    for (const [source, mine] of byFace) {
       const raw = await source.load();
       const font = fontkit.create(raw instanceof Uint8Array ? raw : new Uint8Array(raw));
       const ttf = staticSubset(font as Parameters<typeof staticSubset>[0], weight, mine, staticName(family, weight));
@@ -84,7 +95,7 @@ export async function renderFigures(options: {
   for (const id of wanted) {
     const asset = diagrams.find(([k]) => k === id)?.[1];
     if (!asset) {
-      out.push({ id, width: 0, height: 0, svgOutline: '', svgText: '', errors: [`没有名为 ${id} 的图示（有：${diagrams.map(([k]) => k).join('、') || '无'}）`], warnings: [], checks: [] });
+      out.push({ id, width: 0, height: 0, svgOutline: '', svgText: '', suggestions: [], errors: [`没有名为 ${id} 的图示（有：${diagrams.map(([k]) => k).join('、') || '无'}）`], warnings: [], checks: [] });
       continue;
     }
     const compiled = compileDiagram(asset);
@@ -122,8 +133,39 @@ export async function renderFigures(options: {
       svgText: scene ? sceneToSvg(scene, { ...meta, text: 'font', head: await fontFaceRules(scene), fontName: staticName }) : '',
       errors,
       warnings,
+      suggestions: scene ? colourAudit(scene, kindsOf(asset)) : [],
       checks: scene?.checks ?? [],
     });
   }
   return out;
+}
+
+/**
+ * The values of a diagram's quantities at one time, for programs outside ReelGraph (a Manim scene
+ * that must show the same numbers): parameters (with manual edits from canvas.json), derived
+ * quantities, ODE states and events, fitted parameters. Each in SI and in the unit it is shown in.
+ */
+export async function diagramValues(options: { project: VideoProject; patch?: Patch; id: string; at?: number }) {
+  if (!ready) {
+    setFaceSources(faces());
+    markFaceSourcesSet();
+    ready = true;
+  }
+  const { doc } = resolveDoc(options.project.doc, options.patch ?? {});
+  const asset = doc.assets[options.id];
+  if (!asset || asset.type !== 'diagram') {
+    const ids = Object.entries(doc.assets).filter(([, a]) => a.type === 'diagram').map(([k]) => k);
+    throw new Error(`没有名为 ${options.id} 的图示（有：${ids.join('、') || '无'}）`);
+  }
+  const c = compileDiagram(asset as DiagramAsset);
+  if (c.errors.length) throw new Error(c.errors.join('\n'));
+  const t = options.at ?? (asset as DiagramAsset).at ?? 0;
+  const values = c.model.evaluate(t);
+  const quantities: Record<string, { kind: string; si: number; value: number; unit: string; label?: string }> = {};
+  for (const q of c.model.quantities.values()) {
+    const si = values[q.name];
+    if (typeof si !== 'number') continue;
+    quantities[q.name] = { kind: q.kind, si, value: Number(((si * q.show.div) / q.show.mul).toPrecision(15)), unit: q.show.text, ...(q.label ? { label: q.label } : {}) };
+  }
+  return { diagram: options.id, t, quantities };
 }

@@ -6,10 +6,15 @@
  * - sans: Noto Sans SC (思源黑体), Chinese and Latin, weights 100 to 900
  * - mono: JetBrains Mono, for numbers and code; Chinese falls back to Noto Sans SC
  *
- * Both are under the SIL Open Font License.
+ * - figures (reelgraph/diagram): Latin, Greek and Cyrillic in Arimo, metrically compatible with
+ *   Arial (journals such as Nature, Science and Cell ask for Arial or Helvetica); Chinese in Noto Sans SC
+ *
+ * All are under the SIL Open Font License.
  */
 export const SANS_FAMILY = 'Noto Sans SC Variable';
 export const MONO_FAMILY = 'JetBrains Mono Variable';
+/** Latin text in figures: same widths as Arial, so a figure measures as it would set in Arial. */
+export const FIGURE_LATIN_FAMILY = 'Arimo Variable';
 
 export const fonts = {
   sans: `"${SANS_FAMILY}", sans-serif`,

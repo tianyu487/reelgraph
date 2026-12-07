@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: collision-fix
+expected_outcome: |
+  The label or curve is moved (or the figure converted to a plot frame) so nothing crosses; the check is not removed and overlap: true is not added to silence it; check passes afterwards.

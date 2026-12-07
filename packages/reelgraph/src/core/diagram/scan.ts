@@ -246,3 +246,47 @@ export function run<T>(gen: Generator<number, T>): T {
     if (r.done) return r.value;
   }
 }
+
+export interface TextScanFailure {
+  message: string;
+  /** Where it was found, in words (parameter values), empty at the current values. */
+  where: string;
+  t: number;
+}
+
+/**
+ * The text collision check (which needs the whole picture, so the other scans leave it out) over
+ * time and over the parameter ranges: every parameter that can change (not fixed, with min–max, not
+ * keyframed) at its current value and alone at each end of its range, at each of `times`.
+ * Returns the first collision found, or null.
+ */
+export function* scanText(
+  c: CompiledDiagram,
+  options: { times: number[]; overrides?: Record<string, number>; overridesAt?: (t: number) => Record<string, number>; animated?: string[]; ranges?: boolean },
+): Generator<number, TextScanFailure | null> {
+  const overrides = options.overrides ?? {};
+  const animated = new Set(options.animated ?? []);
+  const points: { values: Record<string, number>; where: string }[] = [{ values: {}, where: '' }];
+  if (options.ranges !== false) {
+    for (const q of c.model.quantities.values()) {
+      if (q.kind !== 'param' || q.fixed || animated.has(q.name)) continue;
+      const view = paramView(c, q.name, overrides);
+      if (view.min === undefined || view.max === undefined) continue;
+      for (const v of [view.min, view.max]) {
+        if (v === view.value) continue;
+        points.push({ values: { [q.name]: v }, where: `${view.label ? `${view.label} ` : ''}${q.name} = ${describeValue(view, v)}` });
+      }
+    }
+  }
+  const times = options.times.length ? options.times : [c.asset.at ?? 0];
+  for (let k = 0; k < points.length; k++) {
+    for (const t of times) {
+      const scene = buildScene(c, t, { ...overrides, ...points[k].values, ...options.overridesAt?.(t) });
+      if (scene.errors.length) continue; // reported by the other checks
+      const r = scene.checks.find((x) => x.index === -2);
+      if (r && !r.ok) return { message: r.message, where: points[k].where, t };
+    }
+    yield (k + 1) / points.length;
+  }
+  return null;
+}

@@ -6,6 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   axes,
+  label,
   band,
   bars,
   boxplot,
@@ -618,6 +619,34 @@ describe('example data plots', () => {
     expect(checkPreset('nature-single', await mk({ format: '(a)' }), 'font')[0]).toMatch(/面板字母.*\(a\)/);
     expect(checkPreset('nature-single', await mk({ size: 7 }), 'font')[0]).toMatch(/8 pt粗体/);
     expect(checkPreset('ieee-single', await mk({ size: 12 }), 'font').join('')).toMatch(/最大的是 12 pt/);
+  });
+
+  it('Science (2025 guide): capital 10 pt bold part labels, 6–9 pt text, at most 3 sizes; Cell: capitals', async () => {
+    const mk = async (width: number, extra: object, objects: object = {}) => {
+      const c = compileDiagram(
+        diagram({
+          label: 't',
+          size: { width, height: 50, unit: 'mm' },
+          style: { textSize: 8 },
+          frames: { a: frame({ box: [15, 8, width - 25, 32], x: { range: [0, 1] }, y: { range: [0, 1] } }) },
+          objects: { A: axes({ frame: 'a', x: {}, y: {} }), L: panelLabels({ of: ['A'], ...extra }), ...objects },
+        }),
+      );
+      await prepareDiagram(c);
+      return buildFigure(c);
+    };
+    // axes numbers are 7 pt, titles none: one size, plus the 10 pt letter checked on its own
+    expect(checkPreset('science-1', await mk(90, { format: 'A', size: 10 }), 'font')).toEqual([]);
+    expect(checkPreset('science-1', await mk(90, {}), 'font').join('')).toMatch(/大写、不加括号（A、B、C）/);
+    expect(checkPreset('science-2', await mk(90, { format: 'A', size: 10 }), 'font').join('')).toMatch(/宽度应为 183–183.5 mm/);
+    const four = await mk(90, { format: 'A', size: 10 }, {
+      t1: label({ at: ['20 mm', '45 mm'], text: 'x', size: 6 }),
+      t2: label({ at: ['40 mm', '45 mm'], text: 'y', size: 8 }),
+      t3: label({ at: ['60 mm', '45 mm'], text: 'z', size: 9 }),
+    });
+    expect(checkPreset('science-1', four, 'font').join('')).toMatch(/字号不超过 3 种，现在有 4 种/);
+    expect(checkPreset('cell-single', await mk(85, { format: 'A', size: 8 }), 'font')).toEqual([]);
+    expect(checkPreset('cell-single', await mk(85, {}), 'font').join('')).toMatch(/大写/);
   });
 
   it('the histogram example: bar heights are the exact counts of its CSV', async () => {

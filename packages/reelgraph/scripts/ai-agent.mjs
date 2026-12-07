@@ -22,7 +22,7 @@ const READ_LIMIT = 200_000;
 const SKIP_DIRS = new Set(['node_modules', '.git', 'out', 'dist', 'stills', '.reelgraph']);
 const READ_EXT = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.json', '.css', '.md', '.srt', '.vtt', '.txt', '.svg']);
 const WRITE_EXT = new Set(['.ts', '.tsx', '.css', '.srt', '.vtt', '.svg', '.md']);
-const NO_WRITE = new Set(['canvas.json', 'package.json', 'package-lock.json', 'tsconfig.json', 'AGENTS.md']);
+const NO_WRITE = new Set(['canvas.json', 'package.json', 'package-lock.json', 'tsconfig.json', 'AGENTS.md', 'CLAUDE.md']);
 /** Read-only reference: the reelgraph runtime's source, so the model can look up the API. */
 const REFERENCE = 'reelgraph/';
 const referenceDir = () => path.join(packageDir, 'src/core');
@@ -47,7 +47,7 @@ export function resolveToolPath(projectDir, given, mode) {
   if (parts.some((p) => SKIP_DIRS.has(p) || p.startsWith('.env'))) throw new Error(`不能访问 ${rel}`);
   const ext = path.posix.extname(rel).toLowerCase();
   if (mode === 'write') {
-    if (NO_WRITE.has(rel)) {
+    if (NO_WRITE.has(rel) || parts[0] === '.claude' || parts[0] === '.agents') {
       throw new Error(
         rel === 'canvas.json'
           ? 'canvas.json 是用户的手动调整，不要改它；需要把调整写进代码时，请用户点编辑器里的「固化到代码」'
@@ -179,6 +179,10 @@ function systemPrompt(projectDir) {
   const agents =
     read('AGENTS.md', 30_000) ??
     '(This project has no AGENTS.md. Read reelgraph/define.ts and reelgraph/types.ts for the API. Keep ids stable; frames must be a pure function of useFrame(); everything passed to defineVideo except components must be JSON.)';
+  // the figure skill, for the model that has no skill loader (Claude Code and Codex find it themselves)
+  const skill = (read('.claude/skills/reelgraph-figure/SKILL.md', 20_000) ?? read('.agents/skills/reelgraph-figure/SKILL.md', 20_000))
+    ?.replace(/^---[\s\S]*?\n---\n/, '')
+    .replace(/`references\//g, '`.claude/skills/reelgraph-figure/references/');
   const source = read('video.tsx', 60_000) ?? '(missing)';
   let canvas = read('canvas.json', 20_000) ?? '{}';
   try {
@@ -203,7 +207,7 @@ How to work:
   they are looking at. "this", "here", "the selected one" refer to that.
 
 ${agents}
-
+${skill ? `\n## Figures (skill reelgraph-figure; its references can be read with read_file)\n${skill}\n` : ''}
 ## Files in this project
 
 ${listProjectFiles(projectDir).join('\n')}

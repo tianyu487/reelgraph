@@ -541,7 +541,7 @@ export function createAiSession({ projectDir, load, invalidate, hold = () => {},
       else {
         const b = describeBackend(id);
         cfg = b.ready
-          ? { ready: true, provider: id, model: `${CLI_AGENTS[id].label}${b.detail ? `（${b.detail}）` : ''}`, host: '本机' }
+          ? { ready: true, provider: id, model: b.detail || CLI_AGENTS[id].label, host: '本机' }
           : { ready: false, error: `${CLI_AGENTS[id].label}：${b.detail}` };
       }
       return {

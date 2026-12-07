@@ -195,7 +195,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
       <header className="ai-head">
         <div>
           <strong>AI 助手</strong>
-          {state && (
+          {state?.backends && (
             <select
               className="ai-backend"
               aria-label="由谁来改"

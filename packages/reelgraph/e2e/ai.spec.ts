@@ -114,7 +114,7 @@ test('the panel can hand the work to Claude Code installed on this machine', asy
     await sceneTab(page, '开场');
     await page.getByRole('button', { name: 'AI 助手' }).click();
     await panel(page).getByLabel('由谁来改').selectOption({ label: '本机 Claude Code' });
-    await expect(panel(page).locator('.ai-model')).toContainText('本机 Claude Code（0.0.0-fake (Claude Code)）');
+    await expect(panel(page).locator('.ai-model')).toHaveText('0.0.0-fake (Claude Code)');
     await expect(panel(page).locator('.ai-note')).toContainText('已切换到本机 Claude Code');
 
     await ask(page, '把标题改成「本机写的标题」');

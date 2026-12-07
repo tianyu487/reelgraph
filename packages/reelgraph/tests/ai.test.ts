@@ -315,7 +315,7 @@ describe('coding agents on this machine (Claude Code, Codex)', () => {
     let ai = await session();
     expect(ai.state()).toMatchObject({
       backend: 'claude-code',
-      config: { ready: true, model: expect.stringContaining('本机 Claude Code') },
+      config: { ready: true, model: '0.0.0-fake (Claude Code)' },
       backends: [
         { id: 'api', ready: false },
         { id: 'claude-code', ready: true, detail: '0.0.0-fake (Claude Code)' },

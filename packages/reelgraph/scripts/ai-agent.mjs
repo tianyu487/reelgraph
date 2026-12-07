@@ -469,7 +469,12 @@ export function createAiSession({ projectDir, load, invalidate, hold = () => {},
         }
         if (reverted.length) add({ kind: 'note', text: `${reverted.join('、')} 不应由 AI 修改，已恢复原样。` });
         if (!result.ok) {
-          add({ kind: 'error', text: result.error ?? '运行失败' });
+          const error = result.error ?? '运行失败';
+          // the program often says the same thing as a message first: show it once
+          const last = log[log.length - 1];
+          if (last?.kind === 'assistant' && last.text.trim() === error.trim()) log.pop();
+          const login = /authenticat|OAuth|log ?in|not logged|401|unauthori[sz]ed/i.test(error);
+          add({ kind: 'error', text: login ? `${error}\n${CLI_AGENTS[kind].label}的登录已失效：在终端运行 ${CLI_AGENTS[kind].command}，${kind === 'codex' ? '按提示重新登录' : '输入 /login 重新登录'}，然后再发一次。` : error });
           break;
         }
         const after = snapshotProject(projectDir);

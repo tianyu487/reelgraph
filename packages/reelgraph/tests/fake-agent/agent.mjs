@@ -50,6 +50,7 @@ for (const w of turn.writes ?? []) {
   else out({ type: 'item.completed', item: { id: 'w', type: 'file_change', changes: [{ path: w.file, kind: 'add' }] } });
 }
 if (turn.fail) {
+  if (claude) out({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: turn.fail }] } });
   if (claude) out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: turn.fail, session_id: session });
   else out({ type: 'turn.failed', error: { message: turn.fail } });
   process.exit(1);

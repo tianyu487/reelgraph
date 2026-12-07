@@ -366,6 +366,17 @@ describe('coding agents on this machine (Claude Code, Codex)', () => {
     expect(source()).toBe(original);
   });
 
+  it('a failed sign-in is shown once, with how to sign in again', async () => {
+    plan([{ fail: 'Failed to authenticate: OAuth session expired and could not be refreshed' }]);
+    const ai = await session();
+    ai.send('清空所有场景');
+    const state = await finished(ai);
+    expect(state.log.map((e: any) => e.kind)).toEqual(['user', 'error']);
+    expect(state.log[1].text).toBe(
+      'Failed to authenticate: OAuth session expired and could not be refreshed\n本机 Claude Code的登录已失效：在终端运行 claude，输入 /login 重新登录，然后再发一次。',
+    );
+  });
+
   it('a failed check goes back to the agent in the same conversation until it passes', async () => {
     const original = source();
     plan([

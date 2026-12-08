@@ -504,9 +504,12 @@ CC BY、MIT、BSD 图标需要署名：`{icons:credit}` 按 Bioicons 要求的�
 
 ### 显著性标记
 
-`significance` 用图上同一批数据做两两检验（Welch / Student / 配对 t 检验、Mann–Whitney U），可做 Bonferroni、
+`significance` 用图上同一批数据做两两检验（Welch / Student / 配对 t 检验、Mann–Whitney U、Wilcoxon 符号秩检验），可做 Bonferroni、
 Holm、BH 校正，在数据上方画括号并写出精确 P 值（或星号）。P 值与 scipy 的结果比对，相对误差小于 1e-10。
-括号放不下时会报错并给出能放下的 y 上限；`{sig:method}` 写出所用方法。示例见 `examples/figures/stats.ts`。
+括号放不下时会报错并给出能放下的 y 上限；`{sig:method}` 写出所用方法。
+检验无法在这里做时（混合模型、R 里的事后检验），可以用 `p` 从别的程序导出的表里读 P 值，同时必须用 `method` 写明方法；
+表里每一行都要对应一对画出的括号。箱线图上同时画了全部数据点时，写 `outliers: false`，离群值就不会画两次（导出会提示）。
+示例见 `examples/figures/stats.ts`。
 
 ### 显微图像与照片
 

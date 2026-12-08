@@ -137,11 +137,16 @@ export type Shape =
       width: Expr;
       whisker?: number | 'range';
       size?: number;
+      /**
+       * Draw values beyond the whiskers as circles (default true). Write false when the same values are also
+       * drawn as points (a box plot with every value shown), or each outlier appears twice.
+       */
+      outliers?: boolean;
     })
   /**
    * Significance brackets between groups (as boxplot: `data`, `column`, `by`, `groups` at x = 1, 2, … or
    * `at`). The tests run on the data (default Welch's t; `paired` names the column that pairs rows for
-   * test 'paired'); with several pairs `adjust` is required. `show`: 'p' (P = 0.003, P < 0.001) or 'stars'.
+   * tests 'paired' and 'wilcoxon'), or the P values come from a table (`p`, with `method`); with several pairs `adjust` is required. `show`: 'p' (P = 0.003, P < 0.001) or 'stars'.
    * Brackets sit above what the objects listed before it in the same frame draw (or `above`), stacked.
    * Templates: {id:method}, {id:method_en}, {id:p1}, {id:stars1}, …
    */
@@ -153,7 +158,14 @@ export type Shape =
       groups: string[];
       at?: readonly Expr[];
       pairs: readonly (readonly [string, string])[];
-      test?: 'welch' | 'student' | 'paired' | 'mannwhitney';
+      test?: 'welch' | 'student' | 'paired' | 'mannwhitney' | 'wilcoxon';
+      /**
+       * P values computed elsewhere (a mixed model, a post-hoc test in R): a table with the two group names
+       * of each pair and its P value. Every pair drawn must have exactly one row, and every row must be drawn.
+       * Requires `method` (the test and software, shown by {id:method}); `test`, `paired`, `alternative` do not apply.
+       */
+      p?: { data: string; a: string; b: string; p: string };
+      method?: string;
       alternative?: 'two-sided' | 'less' | 'greater';
       adjust?: 'none' | 'bonferroni' | 'holm' | 'bh';
       show?: 'p' | 'stars';

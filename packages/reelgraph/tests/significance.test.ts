@@ -9,7 +9,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import ref from './numeric/significance.json';
-import { adjustP, mannWhitney, mannWhitneyCounts, pairedTest, studentTest, welchTest, type Alternative } from '../src/core/numeric/tests';
+import { adjustP, mannWhitney, mannWhitneyCounts, pairedTest, signedRankCounts, studentTest, welchTest, wilcoxonSignedRank, type Alternative } from '../src/core/numeric/tests';
 import { formatP, stars } from '../src/core/diagram/significance';
 import {
   axes,
@@ -82,6 +82,27 @@ describe('two-sample tests (vs scipy 1.18 and exact counts)', () => {
     // the generated cases reach tiny P values (exact, 50 vs 50 far apart)
     expect(Math.min(...ref.cases.map((c) => c.mannwhitney.p))).toBeLessThan(1e-25);
     console.log(`largest relative P error vs reference: ${worst.toExponential(2)}`);
+  });
+  it('Wilcoxon signed-rank: exact, all sign patterns (ties or zeros, n ≤ 13) and normal approximation', () => {
+    const kinds = new Set<string>();
+    for (const c of ref.wilcoxon) {
+      const r = wilcoxonSignedRank(c.a, c.b, c.alternative as Alternative);
+      const where = `n=${c.a.length} ${c.alternative} ${c.method}`;
+      kinds.add(c.method);
+      expect(r.method, where).toBe(c.method);
+      expect(r.statistic, where).toBe(c.Rplus);
+      expect(close(r.p, c.p), `${where}: ${r.p} vs ${c.p}`).toBe(true);
+      track(r.p, c.p);
+    }
+    expect([...kinds].sort()).toEqual(['asymptotic', 'exact', 'permutation']);
+  });
+  it('signed-rank counts: 2^n patterns, symmetric, and the small table', () => {
+    // n = 3: subsets of {1, 2, 3} by sum 0…6: {}, {1}, {2}, {3}{1,2}, {1,3}, {2,3}, {1,2,3}
+    expect(signedRankCounts(3).map(Number)).toEqual([1, 1, 1, 2, 1, 1, 1]);
+    const c = signedRankCounts(50);
+    expect(c.reduce((s, x) => s + x, 0n)).toBe(2n ** 50n);
+    for (let k = 0; k < c.length; k++) expect(c[k]).toBe(c[c.length - 1 - k]);
+    expect(() => wilcoxonSignedRank([1, 2], [1, 2])).toThrow(/全都是 0/);
   });
   it('exact U counts: C(m+n, m) arrangements, symmetric, and the known small table', () => {
     // m = n = 3: counts of U = 0…9 are 1 1 2 3 3 3 3 2 1 1 (Mann & Whitney 1947)
@@ -295,6 +316,71 @@ describe('significance brackets', () => {
     expect(scene.texts!.find((t) => t.id === 'sig')!.content).toBe(formatP(pairedTest(a, b).p));
   });
 
+  it('Wilcoxon signed-rank pairs rows by a column; the caption says which distribution', async () => {
+    const c = compileDiagram(asset({ test: 'wilcoxon', paired: 's', pairs: [['a', 'b']], adjust: undefined }, '30 mg', { cap: label({ at: ['5 mm', '70 mm'], text: '{sig:method}', anchor: 'start', size: 6 }) }));
+    expect(c.errors).toEqual([]);
+    await prepareDiagram(c);
+    const scene = buildFigure(c);
+    const a = rows.filter((r) => r[0] === 'a').map((r) => r[2] * 1e-6);
+    const b = rows.filter((r) => r[0] === 'b').map((r) => r[2] * 1e-6);
+    // every b is higher (by 3.4, 3.5, 3.5, 5.0 mg: a tie): R+ = 0, over all 16 sign patterns P = 2 · 1/16
+    expect(wilcoxonSignedRank(a, b).p).toBe(0.125);
+    // formatP: two significant digits (0.125 → 0.13)
+    expect(scene.texts!.find((t) => t.id === 'sig')!.content).toBe('P = 0.13');
+    expect(scene.texts!.find((t) => t.id === 'cap')!.content).toBe('双侧 Wilcoxon 符号秩检验（对全部符号组合精确计数）');
+    expect(compileDiagram(asset({ test: 'wilcoxon', pairs: [['a', 'b']], adjust: undefined })).errors.join()).toMatch(/Wilcoxon 符号秩检验要写 paired/);
+  });
+
+  it('P values from a table: drawn as given, the method as written, every row accounted for', async () => {
+    const pv = (body: string) => ({ pv: csv('g1,g2,p\n' + body, { columns: { g1: 'text', g2: 'text', p: '' }, source: 'R, lme4' }) });
+    const withP = (body: string, sig: Partial<Parameters<typeof significance>[0]>, cap = false) => {
+      const a = asset({ test: undefined, p: { data: 'pv', a: 'g1', b: 'g2', p: 'p' }, method: '线性混合模型（R lme4），Tukey 校正', adjust: 'none', ...sig }, '30 mg', cap ? { cap: label({ at: ['5 mm', '70 mm'], text: '{sig:method}', anchor: 'start', size: 6 }) } : {});
+      a.data = { ...a.data, ...pv(body) };
+      return a;
+    };
+    const scene = await build(withP('b,a,0.012\nb,c,0.3\na,c,0.0004', {}, true));
+    const texts = scene.texts!.filter((t) => t.id === 'sig').map((t) => t.content).sort();
+    expect(texts).toEqual(['P < 0.001', 'P = 0.012', 'P = 0.3']);
+    expect(scene.texts!.find((t) => t.id === 'cap')!.content).toBe('线性混合模型（R lme4），Tukey 校正');
+    // Holm applied here to P values given raw: said after the method
+    const holm = await build(withP('a,b,0.01\nb,c,0.04\na,c,0.03', { adjust: 'holm' }, true));
+    expect(holm.texts!.filter((t) => t.id === 'sig').map((t) => t.content).sort()).toEqual(adjustP([0.01, 0.04, 0.03], 'holm').map(formatP).sort());
+    expect(holm.texts!.find((t) => t.id === 'cap')!.content).toBe('线性混合模型（R lme4），Tukey 校正，Holm 校正');
+    const errs = (body: string, sig: Partial<Parameters<typeof significance>[0]> = {}) => compileDiagram(withP(body, sig)).errors.join('\n');
+    expect(errs('a,b,0.01\nb,c,0.04')).toMatch(/pairs\[2\]：P 值表里没有 a–c/);
+    expect(errs('a,b,0.01\nb,c,0.04\na,c,0.03\nb,a,0.02')).toMatch(/a–b 有 2 行/);
+    expect(errs('a,b,0.01\nb,c,0.04\na,c,0.03', { pairs: [['a', 'b'], ['b', 'c']] })).toMatch(/还有 a–c（第 3 行）/);
+    expect(errs('a,b,1.2\nb,c,0.04\na,c,0.03')).toMatch(/1\.2 不在 0 到 1 之间/);
+    expect(errs('a,b,0.01\nb,c,0.04\na,c,0.03', { method: undefined })).toMatch(/要写 method/);
+    expect(errs('a,b,0.01\nb,c,0.04\na,c,0.03', { test: 'welch' })).toMatch(/test 不适用/);
+    expect(compileDiagram(asset({ method: 'x' })).errors.join()).toMatch(/method 只在 P 值从表里读/);
+  });
+
+  it('box-plot outliers also drawn as points: suggested off, and outliers: false leaves them out', async () => {
+    // 30 mg is beyond Q3 + 1.5 IQR of 10, 11, 12, 30 (Q1 10.75, Q3 16.5)
+    const mini = (outliers?: boolean) =>
+      diagram({
+        size: { width: 90, height: 72, unit: 'mm' },
+        data: { t: csv('g,v,x\na,10,1\na,11,1\na,12,1\na,30,1', { columns: { g: 'text', v: 'mg', x: '' }, source: 'test' }) },
+        frames: { p: frame({ box: [10, 10, 60, 50], x: { range: [0.5, 1.5] }, y: { range: ['5 mg', '35 mg'] } }) },
+        objects: { box: boxplot({ frame: 'p', data: 't', column: 'v', by: 'g', groups: ['a'], width: 0.5, outliers }), dots: points({ frame: 'p', data: 't', x: 'x', y: 'v' }) },
+      });
+    const c = compileDiagram(mini());
+    expect(c.notes).toEqual(['箱线图 box 的 1 个离群点也在散点 dots 里画了，会出现两次：给箱线图写 outliers: false']);
+    await prepareDiagram(c);
+    // box, whiskers, medians and the outlier circle
+    expect(buildFigure(c).items.filter((i) => i.id === 'box')).toHaveLength(4);
+    const off = compileDiagram(mini(false));
+    expect(off.notes).toEqual([]);
+    await prepareDiagram(off);
+    expect(buildFigure(off).items.filter((i) => i.id === 'box')).toHaveLength(3);
+    // the whiskers do not reach 30 mg: the top one stops at the box edge, Q3 = 16.5 mg (no value between)
+    const lines = buildFigure(off).items.filter((i) => i.id === 'box')[1].d!;
+    const ys = [...lines.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[2]));
+    const page = (mg: number) => 10 + ((35 - mg) / 30) * 50;
+    expect(Math.min(...ys)).toBeCloseTo(page(16.5), 3); // path data has 4 decimals
+  });
+
   it('errors: unknown groups and pairs, missing adjustment, pairing', () => {
     const errs = (sig: Partial<Parameters<typeof significance>[0]>) => compileDiagram(asset(sig)).errors.join('\n');
     expect(errs({ pairs: [['a', 'x']] })).toMatch(/pairs\[0\].*没有组 x/);
@@ -304,7 +390,7 @@ describe('significance brackets', () => {
     expect(errs({ pairs: [['a', 'a']], adjust: undefined })).toMatch(/和自己比较/);
     expect(errs({ pairs: [['a', 'b'], ['b', 'a']] })).toMatch(/比较了两次/);
     expect(errs({ test: 'paired', pairs: [['a', 'b']] })).toMatch(/配对 t 检验要写 paired/);
-    expect(errs({ paired: 's' })).toMatch(/只用于 test: 'paired'/);
+    expect(errs({ paired: 's' })).toMatch(/只用于 test: 'paired' 或 'wilcoxon'/);
     expect(errs({ column: 'g' })).toMatch(/文字列/);
     expect(errs({ test: 'anova' as never })).toMatch(/test 写/);
     expect(compileDiagram(asset({ pairs: [['a', 'b']], adjust: undefined }, '30 mg', { cap: label({ at: ['5 mm', '70 mm'], text: '{sig:nope}' }) })).errors).toEqual([]);

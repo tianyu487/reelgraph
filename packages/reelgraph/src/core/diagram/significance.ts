@@ -81,6 +81,7 @@ const TEST_TEXT: Record<TestName, [string, string]> = {
   student: ['Student t 检验（等方差）', "Student's t-test (equal variances)"],
   paired: ['配对 t 检验', 'paired t-test'],
   mannwhitney: ['Mann–Whitney U 检验', 'Mann–Whitney U test'],
+  wilcoxon: ['Wilcoxon 符号秩检验', 'Wilcoxon signed-rank test'],
 };
 const ADJUST_TEXT: Record<Adjust, [string, string]> = {
   none: ['未做多重比较校正', 'no adjustment for multiple comparisons'],
@@ -92,11 +93,16 @@ const ADJUST_TEXT: Record<Adjust, [string, string]> = {
 /** The method, for a caption: '双侧 Welch t 检验，Holm 校正' and its English form. */
 export function methodText(test: TestName, alternative: Alternative, adjust: Adjust, pairs: number, results: TestResult[]): { zh: string; en: string } {
   let [zh, en] = TEST_TEXT[test];
-  if (test === 'mannwhitney') {
-    const kinds = new Set(results.map((r) => r.method));
-    const [kz, ke] = kinds.size > 1 ? ['精确分布或正态近似', 'exact or normal approximation'] : kinds.has('exact') ? ['精确分布', 'exact'] : ['正态近似，含并列与连续性校正', 'normal approximation with tie and continuity corrections'];
-    zh += `（${kz}）`;
-    en += ` (${ke})`;
+  if (test === 'mannwhitney' || test === 'wilcoxon') {
+    const kinds = [...new Set(results.map((r) => r.method))];
+    const words: Record<string, [string, string]> = {
+      exact: ['精确分布', 'exact'],
+      permutation: ['对全部符号组合精确计数', 'exact over all sign patterns'],
+      asymptotic: test === 'mannwhitney' ? ['正态近似，含并列与连续性校正', 'normal approximation with tie and continuity corrections'] : ['正态近似，含并列校正', 'normal approximation with tie correction'],
+    };
+    const parts = kinds.map((k) => words[k!]);
+    zh += `（${parts.map((x) => x[0]).join('或')}）`;
+    en += ` (${parts.map((x) => x[1]).join(' or ')})`;
   }
   const side = alternative === 'two-sided' ? ['双侧', 'two-sided'] : [`单侧（${alternative === 'less' ? '小于' : '大于'}）`, `one-sided (${alternative})`];
   zh = `${side[0]} ${zh}`;
@@ -248,7 +254,7 @@ export function placeBrackets(
 
 // ---- compiling ------------------------------------------------------------------------------
 
-const TESTS: TestName[] = ['welch', 'student', 'paired', 'mannwhitney'];
+const TESTS: TestName[] = ['welch', 'student', 'paired', 'mannwhitney', 'wilcoxon'];
 const ADJUSTS: Adjust[] = ['none', 'bonferroni', 'holm', 'bh'];
 const ALTS: Alternative[] = ['two-sided', 'less', 'greater'];
 /** Object types that are not data and are not measured (frame furniture). */
@@ -321,19 +327,68 @@ export function compileSignificance(c: SigContext): ((v: Values, a: Record<strin
   if (adjust === undefined) fail(`${path}.adjust`, `有 ${pairs.length} 对比较，要写多重比较校正：adjust: 'holm'（推荐）、'bonferroni'、'bh'（Benjamini–Hochberg，控制错误发现率）或 'none'（不校正，图注里要说明）`);
   else if (!ADJUSTS.includes(adjust)) fail(`${path}.adjust`, `adjust 写 ${ADJUSTS.map((t) => `'${t}'`).join('、')}（这里是 ${JSON.stringify(adjust)}）`);
 
+  // P values computed elsewhere (a mixed model in R, a post-hoc test…): read from a table, with the method stated
+  const given = o.p !== undefined;
+  let givenP: number[] | null = null;
+  if (given) {
+    for (const k of ['test', 'paired', 'alternative'] as const)
+      if (o[k] !== undefined) fail(`${path}.${k}`, `P 值从表里读（p），${k} 不适用：检验是在别处做的，在 method 里写明`);
+    if (typeof o.method !== 'string' || !o.method.trim()) fail(`${path}.method`, "P 值是在别处算的，要写 method：用的检验和软件，例如 method: '线性混合模型（R lme4），Tukey 多重比较'（{sig:method} 会写出它）");
+    const spec = o.p;
+    const pt = spec && typeof spec === 'object' ? c.tables[spec.data] : undefined;
+    if (!spec || typeof spec !== 'object' || !spec.data || !spec.a || !spec.b || !spec.p) fail(`${path}.p`, "p 写 { data: 'pv', a: 'group1', b: 'group2', p: 'p' }：P 值表、两列组名、一列 P 值");
+    else if (!pt) fail(`${path}.p.data`, `没有名为 ${spec.data} 的数据`);
+    else {
+      const ca = pt.columns[spec.a];
+      const cb = pt.columns[spec.b];
+      const cp = pt.columns[spec.p];
+      for (const [k, col] of [['a', ca], ['b', cb]] as const) {
+        if (!col) fail(`${path}.p.${k}`, `P 值表里没有 "${spec[k]}" 列`);
+        else if (col.unit !== 'text') fail(`${path}.p.${k}`, `"${spec[k]}" 要是文字列（组名）：在 csv 的 columns 里写成 '${spec[k]}': 'text'`);
+      }
+      if (!cp) fail(`${path}.p.p`, `P 值表里没有 "${spec.p}" 列`);
+      else if (cp.unit === 'text') fail(`${path}.p.p`, `"${spec.p}" 要是数值列（不带单位，写成 '${spec.p}': ''）`);
+      else if (cp.unit.trim() !== '' && cp.unit.trim() !== '1') fail(`${path}.p.p`, `P 值没有单位（"${spec.p}" 写成了 ${cp.unit}）`);
+      if (ca?.text && cb?.text && cp && cp.unit !== 'text' && pairs.length) {
+        const rows = ca.text.length;
+        const used = new Set<number>();
+        givenP = pairs.map(([ia, ib], i) => {
+          const A = groups[ia]?.name;
+          const B = groups[ib]?.name;
+          const hit = [...Array(rows).keys()].filter((r) => (ca.text![r] === A && cb.text![r] === B) || (ca.text![r] === B && cb.text![r] === A));
+          if (hit.length !== 1) {
+            fail(`${path}.pairs[${i}]`, hit.length ? `P 值表里 ${A}–${B} 有 ${hit.length} 行（第 ${hit.map((r) => r + 1).join('、')} 行）` : `P 值表里没有 ${A}–${B} 这一对`);
+            return NaN;
+          }
+          used.add(hit[0]);
+          const pv = cp.values[hit[0]];
+          if (!(pv >= 0 && pv <= 1)) fail(`${path}.p`, `P 值表第 ${hit[0] + 1} 行的 P 值 ${pv} 不在 0 到 1 之间`);
+          return pv;
+        });
+        const extra = [...Array(rows).keys()].filter((r) => !used.has(r));
+        if (extra.length)
+          fail(`${path}.pairs`, `P 值表里还有 ${extra.slice(0, 4).map((r) => `${ca.text![r]}–${cb.text![r]}（第 ${r + 1} 行）`).join('、')}${extra.length > 4 ? ` 等 ${extra.length} 行` : ''} 没有列在 pairs 里：要画哪几对就列哪几对，不画的从表里拿掉并在图注说明`);
+      }
+    }
+  } else if (o.method !== undefined) fail(`${path}.method`, 'method 只在 P 值从表里读（p）时写；检验在这里做时方法由它自己写出');
+
   // pairing of rows for paired tests
   let keyOf: ((row: number) => string) | null = null;
   if (o.paired !== undefined) {
-    if (test !== 'paired') fail(`${path}.paired`, "paired（配对的列）只用于 test: 'paired'");
+    if (test !== 'paired' && test !== 'wilcoxon') fail(`${path}.paired`, "paired（配对的列）只用于 test: 'paired' 或 'wilcoxon'");
     const pc = table?.columns[o.paired];
     if (table && !pc) fail(`${path}.paired`, `数据里没有 "${o.paired}" 列`);
     else if (pc) keyOf = pc.unit === 'text' ? (r) => pc.text![r] : (r) => String(pc.values[r]);
-  } else if (test === 'paired') fail(`${path}.paired`, "配对 t 检验要写 paired：把两组的行配成对的列（例如 paired: 'subject'），每个值在每组里恰好出现一次");
+  } else if ((test === 'paired' || test === 'wilcoxon') && !given) fail(`${path}.paired`, `${test === 'paired' ? '配对 t 检验' : 'Wilcoxon 符号秩检验'}要写 paired：把两组的行配成对的列（例如 paired: 'subject'），每个值在每组里恰好出现一次`);
   if (bad || !vals || adjust === undefined) return null;
 
   // ---- the tests (the data are constant: computed once, here) ----
   const results: TestResult[] = [];
   for (const [i, [ia, ib]] of pairs.entries()) {
+    if (givenP) {
+      results.push({ statistic: NaN, p: givenP[i] });
+      continue;
+    }
     const A = groups[ia];
     const B = groups[ib];
     let a = A.rows.map((r) => vals[r]);
@@ -373,7 +428,13 @@ export function compileSignificance(c: SigContext): ((v: Values, a: Record<strin
   if (bad) return null;
   const adjusted = adjustP(results.map((r) => r.p), adjust);
   const labels = adjusted.map((p) => (show === 'stars' ? stars(p) : formatP(p)));
-  const method = methodText(test, alternative, adjust, pairs.length, results);
+  const method = givenP
+    ? (() => {
+        const adj = pairs.length > 1 || adjust !== 'none' ? [`，${ADJUST_TEXT[adjust][0]}`, `, ${ADJUST_TEXT[adjust][1]}`] : ['', ''];
+        // P values from elsewhere: the method as written; an adjustment made here is said after it
+        return adjust === 'none' ? { zh: o.method!.trim(), en: o.method!.trim() } : { zh: o.method!.trim() + adj[0], en: o.method!.trim() + adj[1] };
+      })()
+    : methodText(test, alternative, adjust, pairs.length, results);
   const placeholders: Record<string, string> = { method: method.zh, method_en: method.en };
   adjusted.forEach((p, i) => {
     placeholders[`p${i + 1}`] = formatP(p);

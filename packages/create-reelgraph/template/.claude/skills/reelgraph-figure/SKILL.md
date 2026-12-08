@@ -31,7 +31,7 @@ panels). Read it first. This skill is the workflow around it.
    (it lines up the axes boxes and images for you), plot frames for data, `axes`,
    `directLabels` (curves named at their ends; better than a legend when they end apart) or `legend`,
    `callout` for arrows to features, `significance` for P values between groups (computed from the
-   data; never typed), `node` + `connector` for flowcharts and `intervals` + `events` on a time
+   data, or read with `p` from the table another program exported, with `method`; never typed), `node` + `connector` for flowcharts and `intervals` + `events` on a time
    frame for experimental timelines, `icon` for drawings of animals, organs and equipment (added from
    Bioicons with `npx reelgraph icons add`, credited with `{icons:credit}`; never drawn by hand), `panelLabels` (never panel letters with `label`). Write objects out; use `repeat`
    instead of loops. Add `checks` for every physical assumption the drawing makes.

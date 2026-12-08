@@ -9,6 +9,11 @@
  *   samples have at most 50 values and there are no ties (counts in exact integer arithmetic);
  *   otherwise the normal approximation with tie and continuity corrections, as
  *   scipy.stats.mannwhitneyu(method='asymptotic', use_continuity=True).
+ * - wilcoxonSignedRank(a, b): R⁺, the sum of the ranks of |a[i] − b[i]| where a[i] > b[i], zero differences
+ *   dropped (Wilcoxon's rule), as scipy.stats.wilcoxon(a, b) with its defaults: exact distribution when
+ *   n ≤ 50 with no ties and no zero differences; with ties or zeros and n ≤ 13 the exact conditional
+ *   distribution over all 2ⁿ sign patterns (scipy's permutation test, deterministic there); otherwise the
+ *   normal approximation with the tie correction and no continuity correction.
  * - adjustP(ps, 'bonferroni' | 'holm' | 'bh' | 'none'): adjusted P values in the input order, as
  *   statsmodels' multipletests (Holm: step-down maxima; BH: step-up minima), capped at 1.
  *
@@ -26,8 +31,8 @@ export interface TestResult {
   /** Degrees of freedom of t tests (Welch's may be fractional). */
   df?: number;
   p: number;
-  /** Mann–Whitney: whether the exact distribution or the normal approximation was used. */
-  method?: 'exact' | 'asymptotic';
+  /** Rank tests: exact distribution, exact over all sign patterns (ties or zeros), or normal approximation. */
+  method?: 'exact' | 'permutation' | 'asymptotic';
   /** Mann–Whitney asymptotic: the z value. */
   z?: number;
 }
@@ -208,6 +213,83 @@ export function mannWhitney(a: readonly number[], b: readonly number[], alternat
   return { statistic: U1, p: Math.min(1, f * normalSf(z)), method: 'asymptotic', z };
 }
 
+/**
+ * Counts of the signed-rank statistic for n untied, non-zero differences: c[k] = number of subsets of
+ * {1, …, n} summing to k (exact integers).
+ */
+export function signedRankCounts(n: number): bigint[] {
+  const N = (n * (n + 1)) / 2;
+  const c = new Array<bigint>(N + 1).fill(0n);
+  c[0] = 1n;
+  for (let i = 1; i <= n; i++) for (let k = (i * (i + 1)) / 2; k >= i; k--) c[k] += c[k - i];
+  return c;
+}
+
+/** Largest number of pairs for the exact signed-rank distribution (scipy's 'auto'). */
+export const WILCOXON_EXACT_MAX = 50;
+/** Largest number of pairs, with ties or zeros, for the enumeration of all sign patterns. */
+export const WILCOXON_PERMUTATION_MAX = 13;
+
+/**
+ * Wilcoxon signed-rank test on the pairs (a[i], b[i]). `statistic` is R⁺. 'less' / 'greater': a tends
+ * to lie below / above b.
+ */
+export function wilcoxonSignedRank(a: readonly number[], b: readonly number[], alternative: Alternative = 'two-sided'): TestResult {
+  checkAlt(alternative);
+  finite(a, '第一组', 1);
+  finite(b, '第二组', 1);
+  if (a.length !== b.length) throw new TestError(`配对检验两组的个数要相同（这里是 ${a.length} 和 ${b.length}）`);
+  const n = a.length;
+  const d = a.map((x, i) => x - b[i]).filter((x) => x !== 0);
+  const zeros = n - d.length;
+  const m = d.length;
+  if (!m) throw new TestError('配对差值全都是 0，符号秩检验没有意义');
+  const { r, ties } = ranks(d.map(Math.abs));
+  let rPlus = 0;
+  for (let i = 0; i < m; i++) if (d[i] > 0) rPlus += r[i];
+  const f = alternative === 'two-sided' ? 2 : 1;
+  if (n <= WILCOXON_EXACT_MAX && !ties.length && !zeros) {
+    // R⁺ is an integer here; P(T ≥ R⁺) and P(T ≤ R⁺) from the counts
+    const c = signedRankCounts(m);
+    let ge = 0n;
+    let le = 0n;
+    let total = 0n;
+    for (let k = 0; k < c.length; k++) {
+      total += c[k];
+      if (k >= rPlus) ge += c[k];
+      if (k <= rPlus) le += c[k];
+    }
+    const pg = ratio(ge, total);
+    const pl = ratio(le, total);
+    const p = alternative === 'greater' ? pg : alternative === 'less' ? pl : Math.min(1, 2 * Math.min(pg, pl));
+    return { statistic: rPlus, p, method: 'exact' };
+  }
+  if (n <= WILCOXON_PERMUTATION_MAX) {
+    // every assignment of signs to the m (average) ranks is equally likely under H0: count them all.
+    // Ranks are multiples of 1/2, so sums are compared exactly in units of 1/2.
+    const r2 = r.map((x) => Math.round(2 * x));
+    const t2 = Math.round(2 * rPlus);
+    let ge = 0;
+    let le = 0;
+    const total = 2 ** m;
+    for (let mask = 0; mask < total; mask++) {
+      let s = 0;
+      for (let i = 0; i < m; i++) if (mask & (1 << i)) s += r2[i];
+      if (s >= t2) ge++;
+      if (s <= t2) le++;
+    }
+    const pg = ge / total;
+    const pl = le / total;
+    const p = alternative === 'greater' ? pg : alternative === 'less' ? pl : Math.min(1, 2 * Math.min(pg, pl));
+    return { statistic: rPlus, p, method: 'permutation' };
+  }
+  const tieTerm = ties.reduce((s, t) => s + (t * t * t - t), 0);
+  const se = Math.sqrt((m * (m + 1) * (2 * m + 1) - tieTerm / 2) / 24);
+  const z = (rPlus - (m * (m + 1)) / 4) / se;
+  const p = alternative === 'greater' ? normalSf(z) : alternative === 'less' ? normalSf(-z) : Math.min(1, f * normalSf(Math.abs(z)));
+  return { statistic: rPlus, p, method: 'asymptotic', z };
+}
+
 export type Adjust = 'none' | 'bonferroni' | 'holm' | 'bh';
 
 /** Adjusted P values, in the order given. */
@@ -238,7 +320,7 @@ export function adjustP(ps: readonly number[], how: Adjust): number[] {
   throw new TestError(`adjust 写 'holm'、'bonferroni'、'bh' 或 'none'（这里是 ${JSON.stringify(how)}）`);
 }
 
-export type TestName = 'welch' | 'student' | 'paired' | 'mannwhitney';
+export type TestName = 'welch' | 'student' | 'paired' | 'mannwhitney' | 'wilcoxon';
 
 export function runTest(test: TestName, a: readonly number[], b: readonly number[], alternative: Alternative = 'two-sided'): TestResult {
   switch (test) {
@@ -250,7 +332,9 @@ export function runTest(test: TestName, a: readonly number[], b: readonly number
       return pairedTest(a, b, alternative);
     case 'mannwhitney':
       return mannWhitney(a, b, alternative);
+    case 'wilcoxon':
+      return wilcoxonSignedRank(a, b, alternative);
     default:
-      throw new TestError(`test 写 'welch'、'student'、'paired' 或 'mannwhitney'（这里是 ${JSON.stringify(test)}）`);
+      throw new TestError(`test 写 'welch'、'student'、'paired'、'mannwhitney' 或 'wilcoxon'（这里是 ${JSON.stringify(test)}）`);
   }
 }

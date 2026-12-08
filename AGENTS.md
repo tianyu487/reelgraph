@@ -68,7 +68,8 @@ margins, prepareDiagram measures what each cell draws outside its data area and 
 settle (`c.layout.done`), axis titles of a column/row included (`titleOffset`); `tests/diagram-layout.test.ts` checks
 alignment and that nothing of one cell reaches another. `directLabels` and `callout` (which looks at the scene being
 built through `bindScene`) are in `build.ts`, tested in `tests/diagram-annotate.test.ts`. Significance tests
-(Welch, Student, paired t, Mann–Whitney exact/asymptotic, Bonferroni/Holm/BH) are in `src/core/numeric/tests.ts` and
+(Welch, Student, paired t, Mann–Whitney exact/asymptotic, Wilcoxon signed-rank exact/all sign patterns/asymptotic,
+Bonferroni/Holm/BH; P values read from a table with `p` and `method`) are in `src/core/numeric/tests.ts` and
 the brackets in `src/core/diagram/significance.ts`; `tests/significance.test.ts` compares P values with scipy
 (`tests/numeric/significance.py` regenerates `significance.json`) and measures the bracket placement.
 Both package versions move together (see the `version` fields).

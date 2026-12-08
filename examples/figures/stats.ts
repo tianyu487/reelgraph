@@ -2,8 +2,9 @@ import { axes, boxplot, csv, diagram, frame, inside, label, points, significance
 import raw from './data/treatment.csv?raw';
 
 /**
- * Box plots of three dose groups with every animal as a point, and significance brackets whose P
- * values come from Welch's t tests run on the same rows, Holm-adjusted for the three comparisons.
+ * Box plots of three dose groups with every animal as a point (so the box plot draws no outlier circles
+ * of its own), and significance brackets whose P values come from Welch's t tests run on the same rows,
+ * Holm-adjusted for the three comparisons.
  * The method line under the plot is written by the significance object itself ({sig:method}).
  */
 export const stats = diagram({
@@ -15,7 +16,7 @@ export const stats = diagram({
   style: { textSize: 7 },
   frames: { b: frame({ box: [15, 4, 70, 50], x: { range: [0.5, 3.5] }, y: { range: ['15 mg', '35 mg'] } }) },
   objects: {
-    box: boxplot({ frame: 'b', data: 't', column: 'mass', by: 'group', groups: ['ctrl', 'low', 'high'], width: 0.5, fill: 'sky' }),
+    box: boxplot({ frame: 'b', data: 't', column: 'mass', by: 'group', groups: ['ctrl', 'low', 'high'], width: 0.5, fill: 'sky', outliers: false }),
     dots: points({ frame: 'b', data: 't', x: 'pos', y: 'mass', size: 2.2 }),
     sig: significance({
       frame: 'b',

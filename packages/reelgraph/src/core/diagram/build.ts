@@ -351,6 +351,8 @@ export interface CompiledDiagram {
   snapshotTimes?: (v: Values) => number[];
   /** The diagram as written, when `asset` has its layout applied (frames with boxes). */
   source?: DiagramAsset;
+  /** Suggestions found while compiling (shown with the export's other suggestions). */
+  notes?: string[];
   /** Icons drawn, with what their credit needs (licence, author). */
   icons?: (IconCredit & { name: string })[];
   /** Grid layout: the margins it was placed with, the data area of each cell, and whether they settled. */
@@ -1024,6 +1026,8 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
     }
     return c.values.map((x) => toSI(x, u));
   };
+
+  const notes: string[] = [];
 
   // ---- vector icons ---------------------------------------------------------------
   const iconCache = new Map<string, CleanIcon | null>();
@@ -1743,6 +1747,18 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
             if (bad.length) err(path, `${bad.slice(0, 5).join('；')}${bad.length > 5 ? `；另有 ${bad.length - 5} 行` : ''}。请调整坐标系的 range，或检查数据`);
           }
           const R = ((o.size ?? 2.6) * PT) / 2;
+          const showOutliers = o.outliers ?? true;
+          if (typeof showOutliers !== 'boolean') err(`${path}.outliers`, 'outliers 写 true 或 false');
+          // the same values also drawn as points in this frame: an outlier would be drawn twice
+          const nOut = stats.reduce((k, b) => k + (b ? b.outliers.length : 0), 0);
+          if (showOutliers && nOut) {
+            const twins = Object.entries(asset.objects ?? {}).filter(([, x]) => {
+              const q = x as DiagramObject;
+              return q.type === 'points' && q.data === o.data && q.y === o.column && !q.residual && (q.frame ?? 'page') === (o.frame ?? 'page');
+            });
+            if (twins.length)
+              notes.push(`箱线图 ${path.replace(/^objects\./, '')} 的 ${nOut} 个离群点也在散点 ${twins.map(([k]) => k).join('、')} 里画了，会出现两次：给箱线图写 outliers: false`);
+          }
           if (stats.every(Boolean))
             draw = (v, _an, out) => {
               const half = w(v) / 2;
@@ -1767,7 +1783,7 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
                 for (const q of seg([x - half, b!.median], [x + half, b!.median])) meds.push(polyline(q));
                 for (const q of [...seg([x, b!.q3], [x, b!.high]), ...seg([x, b!.q1], [x, b!.low])]) lines.push(polyline(q));
                 for (const y of [b!.low, b!.high]) for (const q of seg([x - half / 2, y], [x + half / 2, y])) lines.push(polyline(q));
-                for (const i of b!.outliers) {
+                if (showOutliers) for (const i of b!.outliers) {
                   const y = vals[groups[gi].rows[i]];
                   const [px, py] = f.toPage([x, y]);
                   dots.push(`M${n(px - R)} ${n(py)}A${n(R)} ${n(R)} 0 1 0 ${n(px + R)} ${n(py)}A${n(R)} ${n(R)} 0 1 0 ${n(px - R)} ${n(py)}Z`);
@@ -3494,6 +3510,7 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
     checkInfo,
     snapshotTimes,
     icons: usedIcons,
+    notes,
     bindPaths: (p) => {
       livePaths = p;
     },

@@ -136,7 +136,7 @@ export async function renderFigures(options: {
       svgText: scene ? sceneToSvg(scene, { ...meta, text: 'font', head: await fontFaceRules(scene), fontName: staticName }) : '',
       errors,
       warnings,
-      suggestions: scene ? [...(compiled.layout?.notes ?? []), ...imageAudit(scene), ...colourAudit(scene, kindsOf(asset)), ...iconNotes.filter((x) => !x.includes('相同方式共享'))] : [],
+      suggestions: scene ? [...(compiled.notes ?? []), ...(compiled.layout?.notes ?? []), ...imageAudit(scene), ...colourAudit(scene, kindsOf(asset)), ...iconNotes.filter((x) => !x.includes('相同方式共享'))] : [],
       checks: scene?.checks ?? [],
     });
   }

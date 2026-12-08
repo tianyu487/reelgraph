@@ -937,6 +937,14 @@ describe('box plots', () => {
     const t = boxStats(w);
     expect([t.q1, t.median, t.q3, t.low, t.high]).toEqual([4.4, 5.5, 7.1, 2.1, 9.9]);
     expect(t.outliers.map((i) => w[i]).sort((a, b) => a - b)).toEqual([-12, 30]);
+    // few values: the quartile is interpolated past the last value within the fence; the whisker stops at
+    // the box (matplotlib 3.11 cbook.boxplot_stats: q3 16.5, whishi 16.5, fliers [30]; q1 15, whislo 15, fliers [0])
+    const few = boxStats([10, 11, 12, 30]);
+    expect([few.q1, few.q3, few.low, few.high]).toEqual([10.75, 16.5, 10, 16.5]);
+    expect(few.outliers).toEqual([3]);
+    const low = boxStats([0, 20, 21, 22]);
+    expect([low.q1, low.q3, low.low, low.high]).toEqual([15, 21.25, 15, 22]);
+    expect(low.outliers).toEqual([0]);
     const r = boxStats(w, 'range');
     expect([r.low, r.high, r.outliers.length]).toEqual([-12, 30, 0]);
   });

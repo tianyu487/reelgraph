@@ -219,12 +219,16 @@ figures with your own SVG or components: the diagram engine checks units and geo
   `axes({ x: { categories: ['对照', '处理'] } })` on x range [0.5, n + 0.5]. Quartiles are numpy's
   default (linear), whiskers Tukey's 1.5 IQR (`whisker: 'range'` for min–max); every group must be listed.
 - Significance between groups: `significance({ frame, data, column, by, groups, pairs: [['ctrl', 'low'], …],
-  test: 'welch' | 'student' | 'paired' (with `paired: 'subject'`) | 'mannwhitney', adjust: 'holm' | 'bonferroni' |
+  test: 'welch' | 'student' | 'paired' or 'wilcoxon' (signed-rank; both with `paired: 'subject'`) | 'mannwhitney', adjust: 'holm' | 'bonferroni' |
   'bh' | 'none' (required for more than one pair), show: 'p' | 'stars' })` runs the tests on the same rows the
   box plot or points show and draws brackets above the data, stacked, inside the box; if there is no room the
   error says what y maximum would fit. Exact P values ('P = 0.013', 'P < 0.001') are the default, as Nature asks.
   Never type P values or stars by hand. Say the method in the figure or caption with `{sig:method}`
   ('双侧 Welch t 检验，Holm 校正'); `{sig:p1}`… give the (adjusted) P values in the order of `pairs`.
+  When the test cannot run here (a mixed model, a post-hoc test from R), read its P values from a table:
+  `p: { data: 'pv', a: 'group1', b: 'group2', p: 'p' }` (a CSV exported by that program, one row per pair drawn)
+  with `method: '线性混合模型（R lme4），Tukey 校正'`, instead of `test`. Never copy P values into code or the CSV by hand.
+  Box plot with every value drawn as `points`: give the box plot `outliers: false`, or each outlier appears twice.
 - Broken axes: `y: { range: [0, 100], breaks: [[15, 80]] }` (linear axes only). A data value inside
   a break is an error; bars and lines crossing it are cut at both edges of the gap.
 - Images (micrographs, photographs, renderings): `import cellsTif from './images/cells.tif?inline'` (PNG, JPEG

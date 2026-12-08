@@ -87,6 +87,8 @@ export function createConfig({ projectDir, command, singleFile = false, outDir, 
     // Keep Vite's cache with the project, not inside node_modules/reelgraph, which may be read-only.
     cacheDir: cacheDirFor(projectDir),
     logLevel,
+    // microscope images: import cells from './cells.tif?inline' (Vite knows PNG and JPEG already)
+    assetsInclude: ['**/*.tif', '**/*.tiff'],
     plugins: [
       react(),
       projectModule(entry),
@@ -107,7 +109,7 @@ export function createConfig({ projectDir, command, singleFile = false, outDir, 
       __CANVAS_SEED__: JSON.stringify(command === 'serve' ? null : readCanvasSeed(projectDir)),
     },
     optimizeDeps: {
-      include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', '@xyflow/react', 'zustand'],
+      include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', '@xyflow/react', 'zustand', 'utif2', 'jpeg-js'],
     },
     server: {
       ...server,

@@ -33,6 +33,7 @@ import { decimalsFor, linearTicks, logTicks, niceStep } from './ticks';
 import { COLORMAPS, colourAt } from './colormaps';
 import { contourLines } from './contour';
 import { boxStats } from './boxstats';
+import { decodeImage, fullScale, pngDataUri, renderWindow, type ChannelPlan, type DecodedImage } from './raster';
 import { textCollisions, type TextRecord } from './audit';
 import { normalQuantile, studentQuantile } from '../numeric/stats';
 import type { FitResult } from '../numeric/fit';
@@ -167,6 +168,26 @@ export const PALETTE: Record<string, string> = {
 };
 const colour = (c: string | undefined) => (c ? (PALETTE[c] ?? c) : undefined);
 
+/** Fluorescence-style channel colours: pure primaries and their mixes (not the print palette), or #rrggbb. */
+const CHANNEL_COLOURS: Record<string, [number, number, number]> = {
+  red: [1, 0, 0],
+  green: [0, 1, 0],
+  blue: [0, 0, 1],
+  cyan: [0, 1, 1],
+  magenta: [1, 0, 1],
+  yellow: [1, 1, 0],
+  gray: [1, 1, 1],
+  grey: [1, 1, 1],
+  white: [1, 1, 1],
+};
+export function channelColour(c: string): [number, number, number] | null {
+  if (c in CHANNEL_COLOURS) return CHANNEL_COLOURS[c];
+  const m = /^#([0-9a-f]{6})$/i.exec(c.trim());
+  if (!m) return null;
+  const v = parseInt(m[1], 16);
+  return [(v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
+}
+
 export interface Item {
   /** The object it belongs to. */
   id: string;
@@ -186,6 +207,22 @@ export interface Item {
   width?: number;
   dash?: string;
   opacity?: number;
+  /** A raster image (picture): see `imageSvg`. */
+  image?: ImageItem;
+}
+
+/**
+ * A raster image on the page: `href` holds the pixels of the integer window `at` (x, y, w, h in image
+ * pixels); `view` (fractional pixels, inside `at`) is what fills `box` (page mm). The rest is clipped.
+ */
+export interface ImageItem {
+  href: string;
+  box: [number, number, number, number];
+  view: [number, number, number, number];
+  at: [number, number, number, number];
+  pixelated?: boolean;
+  /** Effective resolution on the page, pixels per inch (for the export audit). */
+  ppi: number;
 }
 
 export interface Box {
@@ -916,6 +953,99 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
       return null;
     }
     return c.values.map((x) => toSI(x, u));
+  };
+
+  // ---- raster images -------------------------------------------------------------
+  type Img = { d: DecodedImage; ps: [number, number] | null };
+  const imageCache = new Map<string, Img | null>();
+  const imageOf = (path: string, name: string | undefined): Img | null => {
+    if (name === undefined) {
+      err(path, '缺少图像名（images 里的名字）');
+      return null;
+    }
+    if (imageCache.has(name)) return imageCache.get(name)!;
+    const spec = asset.images?.[name];
+    let r: Img | null = null;
+    if (!spec || spec.type !== 'image') err(path, `没有名为 ${name} 的图像（images 里有：${Object.keys(asset.images ?? {}).join('、') || '无'}）`);
+    else {
+      try {
+        const d = decodeImage(spec.src, spec.page ?? 0);
+        let ps: [number, number] | null = null;
+        if (spec.pixelSize !== undefined) {
+          const [px, py] = Array.isArray(spec.pixelSize) ? spec.pixelSize : [spec.pixelSize, spec.pixelSize];
+          const q = (e: Expr, k: string) => {
+            const v = scalar(`images.${name}.pixelSize${k}`, e, LENGTH);
+            return v ? v({}) : NaN;
+          };
+          ps = [q(px, Array.isArray(spec.pixelSize) ? '[0]' : ''), q(py, Array.isArray(spec.pixelSize) ? '[1]' : '')];
+          if (!(ps[0] > 0 && ps[1] > 0)) {
+            err(`images.${name}.pixelSize`, 'pixelSize 应是正的长度，例如 \'0.325 um\'');
+            ps = null;
+          }
+          // the calibration stored in the file (ImageJ) must agree with the one written here
+          const fp = d.filePixelSize;
+          if (ps && fp && (Math.abs(fp.x - ps[0]) > 1e-6 * ps[0] || Math.abs(fp.y - ps[1]) > 1e-6 * ps[1])) {
+            const um = (m: number) => `${Number((m * 1e6).toPrecision(8))} µm`;
+            err(`images.${name}.pixelSize`, `文件里记录的像素尺寸是 ${um(fp.x)}${fp.x !== fp.y ? ` × ${um(fp.y)}` : ''}，与这里写的 ${um(ps[0])} 不一致`);
+          }
+        }
+        r = { d, ps };
+      } catch (e) {
+        err(`images.${name}`, e instanceof Error ? e.message : String(e));
+      }
+    }
+    imageCache.set(name, r);
+    return r;
+  };
+  /** An image frame: plot frame, linear, no breaks, y running down; its ranges in image pixels. */
+  const imageWindow = (path: string, f: Frame, img: Img) => {
+    if (!f.box || !f.xRange || !f.yRange) {
+      err(`${path}.frame`, '图像要放在数据坐标系里：frame: imageFrame(图像, { at, width })，或 frame({ box, x: { range }, y: { range, reverse: true } })');
+      return null;
+    }
+    if (f.xLog || f.yLog || f.pieces) {
+      err(`${path}.frame`, '图像的坐标系不能是对数轴或断轴');
+      return null;
+    }
+    if (!f.yReverse) {
+      err(`${path}.frame`, '图像坐标系的 y 要向下（像图像的行）：y: { range, reverse: true }（imageFrame 会自动设置）');
+      return null;
+    }
+    const want = img.ps ? LENGTH : NONE;
+    if (!dimsEqual(f.x.dims, want) || !dimsEqual(f.y.dims, want)) {
+      err(`${path}.frame`, img.ps ? '图像有 pixelSize，坐标系的范围要写成长度（例如 \'0 um\'）' : '图像没有 pixelSize，坐标系的范围是像素数（不带单位）');
+      return null;
+    }
+    const [sx, sy] = img.ps ?? [1, 1];
+    const px = [f.xRange[0] / sx, f.xRange[1] / sx];
+    const py = [f.yRange[0] / sy, f.yRange[1] / sy];
+    const W = img.d.width;
+    const H = img.d.height;
+    const tol = 1e-6;
+    if (px[0] < -tol || py[0] < -tol || px[1] > W + tol || py[1] > H + tol) {
+      const ext = img.ps ? `，即 ${Number(((W * sx) / 1e-6).toPrecision(8))} × ${Number(((H * sy) / 1e-6).toPrecision(8))} µm` : '';
+      err(`${path}.frame`, `坐标系的范围超出了图像：图像是 ${W} × ${H} 像素${ext}`);
+      return null;
+    }
+    // page mm per pixel must be the same both ways, or the image is stretched
+    const B = f.box;
+    const mx = (B.x1 - B.x0) / (px[1] - px[0]);
+    const my = (B.y1 - B.y0) / (py[1] - py[0]);
+    if (Math.abs(mx - my) > 1e-6 * mx) {
+      err(
+        `${path}.frame`,
+        `图像会被拉伸：横向每像素 ${mx.toPrecision(6)} mm，纵向 ${my.toPrecision(6)} mm。宽 ${n(B.x1 - B.x0)} mm 时高应为 ${n((py[1] - py[0]) * mx)} mm（imageFrame 会按比例算）`,
+      );
+      return null;
+    }
+    // ranges divided by the pixel size carry rounding (9.5 µm / 0.5 µm = 19.000000000000004): to 1e-9 pixel
+    const clamp = (v: number, hi: number) => Math.min(hi, Math.max(0, Math.round(v * 1e9) / 1e9));
+    const view: [number, number, number, number] = [clamp(px[0], W), clamp(py[0], H), clamp(px[1], W) - clamp(px[0], W), clamp(py[1], H) - clamp(py[0], H)];
+    const x0 = Math.floor(view[0] + 1e-9);
+    const y0 = Math.floor(view[1] + 1e-9);
+    const x1 = Math.ceil(view[0] + view[2] - 1e-9);
+    const y1 = Math.ceil(view[1] + view[3] - 1e-9);
+    return { view, at: [x0, y0, x1 - x0, y1 - y0] as [number, number, number, number], box: [B.x0, B.y0, B.x1 - B.x0, B.y1 - B.y0] as [number, number, number, number], ppi: 25.4 / mx };
   };
 
   type Draw = CompiledObject['draw'];
@@ -1663,6 +1793,186 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
           };
         break;
       }
+      case 'picture': {
+        const channels = o.channels;
+        if ((o.image === undefined) === (channels === undefined)) {
+          err(path, '写 image（一张图）或 channels（几张灰度图上色叠加），只写一个');
+          break;
+        }
+        let first: Img | null = null;
+        let plan: Parameters<typeof renderWindow>[1] | null = null;
+        if (channels) {
+          if (!Array.isArray(channels) || !channels.length) {
+            err(`${path}.channels`, 'channels 至少要有一个通道');
+            break;
+          }
+          const list: ChannelPlan[] = [];
+          channels.forEach((ch, k) => {
+            const cp = `${path}.channels[${k}]`;
+            const img = imageOf(`${cp}.image`, ch.image);
+            if (!img) return;
+            if (!first) first = img;
+            else if (img.d.width !== first.d.width || img.d.height !== first.d.height) {
+              err(`${cp}.image`, `${ch.image} 是 ${img.d.width} × ${img.d.height} 像素，和第一个通道（${first.d.width} × ${first.d.height}）不一样大`);
+              return;
+            } else if (String(img.ps) !== String(first.ps)) {
+              err(`${cp}.image`, `${ch.image} 的 pixelSize 和第一个通道不同`);
+              return;
+            }
+            const sample = ch.sample ?? 0;
+            if (!(Number.isInteger(sample) && sample >= 0 && sample < img.d.samples)) {
+              err(`${cp}.sample`, `${ch.image} 每个像素有 ${img.d.samples} 个分量，sample 应在 0 到 ${img.d.samples - 1} 之间`);
+              return;
+            }
+            const rgb = channelColour(ch.color);
+            if (!rgb) {
+              err(`${cp}.color`, `看不懂的颜色 "${ch.color}"（可用 red、green、blue、cyan、magenta、yellow、gray 或 #rrggbb）`);
+              return;
+            }
+            const [lo, hi] = Array.isArray(ch.range) ? ch.range : [NaN, NaN];
+            if (!(Number.isFinite(lo) && Number.isFinite(hi) && hi > lo)) {
+              err(`${cp}.range`, 'range 应是 [黑, 满色]，按文件里存的数值，例如 [100, 4000]');
+              return;
+            }
+            list.push({ img: img.d, sample, color: rgb, lo, hi });
+          });
+          if (list.length === channels.length) plan = { channels: list };
+        } else {
+          first = imageOf(`${path}.image`, o.image);
+          if (first) {
+            const full = fullScale(first.d);
+            if (first.d.bits === 32 && o.range === undefined) err(`${path}.range`, '浮点图像要写显示范围 range: [黑, 白]');
+            const [lo, hi] = o.range ?? [0, full];
+            if (!(Number.isFinite(lo) && Number.isFinite(hi) && hi > lo)) err(`${path}.range`, 'range 应是 [黑, 白]，按文件里存的数值');
+            else plan = { img: first.d, lo, hi };
+          }
+        }
+        const img = first as Img | null;
+        if (!img || !plan) break;
+        const win = imageWindow(path, f, img);
+        if (!win) break;
+        const [ax, ay, aw, ah] = win.at;
+        const pixels = renderWindow({ x0: ax, y0: ay, w: aw, h: ah }, plan);
+        const href = pngDataUri(pixels.data, aw, ah, pixels.channels);
+        const item: ImageItem = { href, box: win.box, view: win.view, at: win.at, ppi: win.ppi, ...(o.pixelated ? { pixelated: true } : {}) };
+        const [bx, by, bw, bh] = win.box;
+        draw = (_v, _an, out) => {
+          out.item({ image: item, ...(o.opacity !== undefined ? { opacity: o.opacity } : {}) });
+          out.extend([[bx, by], [bx + bw, by + bh]], 0);
+          out.box({ x0: bx, y0: by, x1: bx + bw, y1: by + bh });
+          out.anchor('topLeft', [bx, by]);
+          // nothing of a picture reaches outside its box (panel letters align to this)
+          out.anchor('reach', [bx, by]);
+          out.anchor('topRight', [bx + bw, by]);
+          out.anchor('bottomLeft', [bx, by + bh]);
+          out.anchor('bottomRight', [bx + bw, by + bh]);
+          out.anchor('center', [bx + bw / 2, by + bh / 2]);
+        };
+        break;
+      }
+      case 'scaleBar': {
+        if (!f.box || f.xLog || f.pieces) {
+          err(`${path}.frame`, '比例尺要放在图像的坐标系里（imageFrame）');
+          break;
+        }
+        const len = scalar(`${path}.length`, o.length, f.x.dims, undefined, 'um');
+        if (!len) break;
+        const corner = o.corner ?? 'bottom-right';
+        const inset = o.inset ?? 2;
+        const thick = (o.thickness ?? 2) * PT;
+        const col = colour(o.color) ?? '#ffffff';
+        // the label: the length as written (um → µm), unless text says otherwise
+        const written = typeof o.length === 'string' ? o.length.trim().replace(/(\d)\s*u(?=[a-zA-Z]*$)/, '$1 µ').replace(/\bu(?=m$|s$)/, 'µ') : '';
+        const text = o.text ?? written;
+        const B = f.box;
+        draw = (v, _an, out) => {
+          const L = f.lengthX(len(v));
+          if (!(L > 0) || L > B.x1 - B.x0 - 2 * inset) throw new Error(`比例尺 ${text || o.length} 在页面上长 ${n(L)} mm，放不进 ${n(B.x1 - B.x0)} mm 宽的图像（两边各留 ${inset} mm）`);
+          const right = corner.endsWith('right');
+          const bottom = corner.startsWith('bottom');
+          const x0 = right ? B.x1 - inset - L : B.x0 + inset;
+          const yEdge = bottom ? B.y1 - inset : B.y0 + inset;
+          const y0 = bottom ? yEdge - thick : yEdge;
+          const r: [number, number][] = [[x0, y0], [x0 + L, y0], [x0 + L, y0 + thick], [x0, y0 + thick]];
+          out.item({ d: polyline(r, true), fill: col, stroke: 'none' });
+          out.extend(r, 0);
+          out.path(r);
+          out.anchor('left', [x0, y0 + thick / 2]);
+          out.anchor('right', [x0 + L, y0 + thick / 2]);
+          out.anchor('center', [x0 + L / 2, y0 + thick / 2]);
+          if (text) drawText(text.replace(/[{}]/g, (c) => c + c), v, [x0 + L / 2, bottom ? y0 - 0.6 : y0 + thick + 0.6], { size: o.size, color: o.color ?? 'white', weight: 400 }, out, { anchor: 'middle', baseline: bottom ? 'bottom' : 'top' });
+        };
+        break;
+      }
+      case 'zoom': {
+        const names = Array.isArray(o.to) ? o.to : [o.to];
+        const targets = names.map((name, k) => frameOf(`${path}.to${Array.isArray(o.to) ? `[${k}]` : ''}`, name));
+        if (!names.length || targets.some((t) => !t)) break;
+        const g = targets[0]!;
+        const linear = (q: Frame) => q.box && q.xRange && q.yRange && !q.xLog && !q.yLog && !q.pieces;
+        if (!linear(f) || targets.some((t) => !linear(t!))) {
+          err(path, 'zoom 的坐标系都要是线性的数据坐标系（imageFrame）');
+          break;
+        }
+        if (targets.some((t) => !dimsEqual(f.x.dims, t!.x.dims) || !dimsEqual(f.y.dims, t!.y.dims))) {
+          err(`${path}.to`, '放大图的单位和这个坐标系不同');
+          break;
+        }
+        const same = (p: [number, number], q: [number, number]) => Math.abs(p[0] - q[0]) <= 1e-9 * Math.abs(p[1] - p[0]) && Math.abs(p[1] - q[1]) <= 1e-9 * Math.abs(p[1] - p[0]);
+        if (targets.some((t) => !same(t!.xRange!, g.xRange!) || !same(t!.yRange!, g.yRange!))) {
+          err(`${path}.to`, `${names.join('、')} 显示的区域不一样：一个 zoom 只连显示同一区域的几幅图`);
+          break;
+        }
+        const [gx0, gx1] = g.xRange!;
+        const [gy0, gy1] = g.yRange!;
+        const tol = 1e-9 * Math.max(Math.abs(f.xRange![1] - f.xRange![0]), Math.abs(f.yRange![1] - f.yRange![0]));
+        if (gx0 < f.xRange![0] - tol || gx1 > f.xRange![1] + tol || gy0 < f.yRange![0] - tol || gy1 > f.yRange![1] + tol) {
+          err(`${path}.to`, `${names.join('、')} 显示的区域不在这个坐标系的范围之内`);
+          break;
+        }
+        // the insets as one block
+        const T: Box = {
+          x0: Math.min(...targets.map((t) => t!.box!.x0)),
+          y0: Math.min(...targets.map((t) => t!.box!.y0)),
+          x1: Math.max(...targets.map((t) => t!.box!.x1)),
+          y1: Math.max(...targets.map((t) => t!.box!.y1)),
+        };
+        const st = { ...strokeStyle(o, { stroke: colour(o.stroke) ?? '#ffffff' }), fill: 'none' };
+        const lineSt = { ...st, stroke: colour(o.stroke) ?? PALETTE.gray };
+        draw = (_v, _an, out) => {
+          const a = f.toPage([gx0, gy0]);
+          const b = f.toPage([gx1, gy1]);
+          const R = { x0: Math.min(a[0], b[0]), y0: Math.min(a[1], b[1]), x1: Math.max(a[0], b[0]), y1: Math.max(a[1], b[1]) };
+          const corners = (q: Box): [number, number][] => [[q.x0, q.y0], [q.x1, q.y0], [q.x1, q.y1], [q.x0, q.y1]];
+          out.item({ ...st, d: polyline(corners(R), true) });
+          out.extend(corners(R), (st.width ?? 0) / 2);
+          out.anchor('region', [(R.x0 + R.x1) / 2, (R.y0 + R.y1) / 2]);
+          if (o.lines === 'none') return;
+          // the two edges of the convex hull of both rectangles that join a corner of one to a corner of
+          // the other: the lines enclose the region and the inset, crossing neither (none if they overlap)
+          if (R.x1 > T.x0 && T.x1 > R.x0 && R.y1 > T.y0 && T.y1 > R.y0) return;
+          const pts = [...corners(R).map((p) => ({ p, r: true })), ...corners(T).map((p) => ({ p, r: false }))].sort((u, w) => u.p[0] - w.p[0] || u.p[1] - w.p[1]);
+          const cross = (o2: number[], a2: number[], b2: number[]) => (a2[0] - o2[0]) * (b2[1] - o2[1]) - (a2[1] - o2[1]) * (b2[0] - o2[0]);
+          const half = (list: typeof pts) => {
+            const h: typeof pts = [];
+            for (const q of list) {
+              while (h.length >= 2 && cross(h[h.length - 2].p, h[h.length - 1].p, q.p) <= 1e-12) h.pop();
+              h.push(q);
+            }
+            return h.slice(0, -1);
+          };
+          const hull = [...half(pts), ...half([...pts].reverse())];
+          for (let k = 0; k < hull.length; k++) {
+            const u = hull[k];
+            const w = hull[(k + 1) % hull.length];
+            if (u.r === w.r) continue;
+            const [from, to] = u.r ? [u.p, w.p] : [w.p, u.p];
+            out.item({ ...lineSt, d: polyline([from, to]) });
+            out.extend([from, to], (st.width ?? 0) / 2);
+          }
+        };
+        break;
+      }
       case 'colorbar': {
         const target = asset.objects[o.of] as DiagramObject | undefined;
         if (!target || target.type !== 'heatmap') {
@@ -1777,7 +2087,7 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
         for (const [i, id] of ids.entries()) {
           const t = asset.objects[id] as DiagramObject | undefined;
           const tf = t && 'frame' in t && t.frame !== undefined ? asset.frames?.[t.frame as string] : undefined;
-          if (!t || t.type !== 'axes' || !tf || !('box' in tf)) err(`${path}.of[${i}]`, `${id} 不是数据坐标系上的坐标轴（axes）`);
+          if (!t || (t.type !== 'axes' && t.type !== 'picture') || !tf || !('box' in tf)) err(`${path}.of[${i}]`, `${id} 不是数据坐标系上的坐标轴（axes）或图像（picture）`);
           else deps.push(id);
         }
         const fmt = o.format ?? 'a';

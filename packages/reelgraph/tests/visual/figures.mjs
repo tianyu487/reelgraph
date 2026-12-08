@@ -154,7 +154,15 @@ export async function checkFigures({ update = false } = {}) {
       if (Math.abs(pdf.width - f.width) > 0.001 || Math.abs(pdf.height - f.height) > 0.001) {
         problems.push(`PDF 页面 ${pdf.width.toFixed(3)}×${pdf.height.toFixed(3)} mm，应为 ${f.width}×${f.height} mm`);
       }
-      if (pdf.images) problems.push(`PDF 里有 ${pdf.images} 张位图（应全部是矢量）`);
+      // raster images only where the figure has pictures, one each, at their own pixel count
+      const pictures = [...svg.matchAll(/<image x="\d+" y="\d+" width="(\d+)" height="(\d+)"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+      if (poppler && has('pdfimages')) {
+        // Chrome puts images inside form XObjects: count them with pdfimages, which looks everywhere
+        const list = execFileSync('pdfimages', ['-list', pdfFile], { encoding: 'utf8' }).split('\n').slice(2).filter(Boolean).map((l) => l.trim().split(/\s+/));
+        const sizes = list.map((c) => [Number(c[3]), Number(c[4])]);
+        if (sizes.length !== pictures.length) problems.push(`PDF 里有 ${sizes.length} 张位图，图中有 ${pictures.length} 幅图像（其余应全部是矢量）`);
+        for (const [w, h] of pictures) if (!sizes.some(([a, b]) => a === w && b === h)) problems.push(`PDF 里没有 ${w}×${h} 像素的图像（图像被重新采样了）`);
+      } else if (pdf.images > pictures.length) problems.push(`PDF 里有 ${pdf.images} 张位图（应全部是矢量）`);
       if (figureText(f).length && !pdf.fonts.length) problems.push('PDF 里没有字体（文字应保留为文字）');
       for (const font of pdf.fonts) {
         if (font.subtype.includes('Type3')) problems.push(`PDF 字体 ${font.name} 是 Type 3`);
@@ -168,6 +176,24 @@ export async function checkFigures({ update = false } = {}) {
       let transparent = 0;
       for (let i = 3; i < png.data.length; i += 4) if (png.data[i] !== 255) transparent++;
       if (transparent) problems.push(`PNG 有 ${transparent} 个不透明度不足的像素（应为白底）`);
+      // micrograph: the 20 µm scale bar measured in the PNG. Its frame is 56 mm for 200 µm, so the bar is
+      // 5.6 mm; it ends 2 mm inside the image's right edge (5 + 56 mm) and its 2 pt bar lies 2 mm above the bottom (6 + 42 mm)
+      if (f.id === 'micrograph') {
+        const px = (mm) => (mm / 25.4) * DPI;
+        const row = Math.floor(px(48 - 2 - (2 * 25.4) / 72 / 2));
+        let x0 = -1;
+        let x1 = -1;
+        for (let x = Math.floor(px(45)); x < Math.ceil(px(61)); x++) {
+          const k = (row * png.width + x) * 4;
+          if (png.data[k] > 250 && png.data[k + 1] > 250 && png.data[k + 2] > 250) {
+            if (x0 < 0) x0 = x;
+            x1 = x;
+          }
+        }
+        const want = [px(59 - 5.6), px(59)];
+        console.log(`    比例尺：${x1 - x0 + 1} 像素（应为 ${(want[1] - want[0]).toFixed(1)}），从 ${x0} 到 ${x1}`);
+        if (Math.abs(x0 - want[0]) > 1 || Math.abs(x1 + 1 - want[1]) > 1) problems.push(`比例尺在 PNG 里是像素 ${x0}–${x1}，应为 ${want[0].toFixed(1)}–${want[1].toFixed(1)}`);
+      }
       // PDF text and placement (poppler)
       if (poppler) {
         const text = execFileSync('pdftotext', ['-layout', pdfFile, '-'], { encoding: 'utf8' });

@@ -31,6 +31,17 @@ export function setKeepLastValid(on: boolean) {
   keepLastValid = on;
 }
 
+/** A raster image (see `imageSvg`): a nested viewport in image pixels, clipped to the box. */
+export function ImageItemView({ image, opacity }: { image: NonNullable<Item['image']>; opacity?: number }) {
+  const [bx, by, bw, bh] = image.box;
+  const [ax, ay, aw, ah] = image.at;
+  return (
+    <svg x={bx} y={by} width={bw} height={bh} viewBox={image.view.join(' ')} preserveAspectRatio="none" overflow="hidden" opacity={opacity}>
+      <image x={ax} y={ay} width={aw} height={ah} preserveAspectRatio="none" href={image.href} style={image.pixelated ? { imageRendering: 'pixelated' } : undefined} />
+    </svg>
+  );
+}
+
 function ItemView({ item }: { item: Item }) {
   const common = {
     transform: item.transform,
@@ -42,6 +53,7 @@ function ItemView({ item }: { item: Item }) {
     strokeDasharray: item.dash,
     opacity: item.opacity,
   };
+  if (item.image) return <ImageItemView image={item.image} opacity={common.opacity} />;
   if (item.body !== undefined) return <g {...common} color={item.color} dangerouslySetInnerHTML={{ __html: item.body }} />;
   return <path d={item.d} {...common} />;
 }

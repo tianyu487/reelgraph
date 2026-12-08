@@ -154,7 +154,72 @@ export type Shape =
       /** Name of a fit: plots y − fit instead of y (residuals). */
       residual?: string;
     })
-  | (Base & { type: 'dataLine'; data: string; x: string; y: string });
+  | (Base & { type: 'dataLine'; data: string; x: string; y: string })
+  /**
+   * A raster image (micrograph, photograph, rendering) filling its plot frame: the frame's x and y ranges
+   * select the part of the image shown, in the image's units (`pixelSize` lengths, or pixels without one);
+   * use `y: { range, reverse: true }` so y runs down the image like its rows. The box must have the
+   * image's proportions. Without `channels`: the image itself; gray and 16-bit images use `range`
+   * (default the full scale of the file). With `channels`: grayscale images coloured and added together.
+   */
+  | (Base & {
+      type: 'picture';
+      image?: string;
+      /** Display range [black, white] in stored values (gray, 16-bit or float images). */
+      range?: readonly [number, number];
+      channels?: PictureChannel[];
+      /** Draw pixels as squares when enlarged (no smoothing). */
+      pixelated?: boolean;
+    })
+  /**
+   * A scale bar of `length` (e.g. '50 um') in an image's frame, in a corner of its box, labelled with
+   * the length as written unless `text` says otherwise ('' for none).
+   */
+  | (Base & {
+      type: 'scaleBar';
+      length: Expr;
+      corner?: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
+      /** Distance from the box edges, mm. Default 2. */
+      inset?: number;
+      /** Bar thickness, pt. Default 2. */
+      thickness?: number;
+      text?: string;
+      /** Colour of bar and text. Default white. */
+      color?: string;
+      size?: number;
+    })
+  /**
+   * The region shown by another image frame (`to`), outlined in this frame, with lines to that frame's box:
+   * a magnified inset. Both frames must use the same units; `to`'s ranges must lie inside this frame's.
+   * Several frames showing the same region (one per channel) are joined as one block: `to: ['b', 'c']`.
+   */
+  | (Base & { type: 'zoom'; to: string | string[]; /** Connecting lines: 'auto' (default) or 'none'. */ lines?: 'auto' | 'none' });
+
+/** One channel of a picture: a grayscale image (or one sample of a multi-sample image), its colour and display range. */
+export interface PictureChannel {
+  image: string;
+  /** Sample index in a multi-sample image (0 = first). Default 0. */
+  sample?: number;
+  /** Palette name or #rrggbb. Usual: blue (DAPI/Hoechst), green, magenta, red, cyan, yellow, gray. */
+  color: string;
+  /** [black, full colour] in stored values. */
+  range: readonly [number, number];
+  /** Shown in a channel legend. */
+  name?: string;
+}
+
+/** A raster image file, from `import pic from './cells.tif?inline'`. */
+export interface ImageSpec {
+  type: 'image';
+  /** data URI of a PNG, JPEG or TIFF. */
+  src: string;
+  /** Physical size of one pixel, e.g. '0.325 um' (or [x, y] if not square). Without it, coordinates are pixels. */
+  pixelSize?: Expr | readonly [Expr, Expr];
+  /** TIFF stacks: which page (0 = first). */
+  page?: number;
+  /** Where it came from (file, instrument, acquisition settings). */
+  source?: string;
+}
 
 export type DiagramObject =
   | Shape
@@ -212,6 +277,8 @@ export interface DiagramAsset {
   fits?: Record<string, FitSpec>;
   frames?: Record<string, FrameSpec>;
   data?: Record<string, DataTable>;
+  /** Raster images: `image(src, { pixelSize })`. */
+  images?: Record<string, ImageSpec>;
   objects: Record<string, DiagramObject>;
   checks?: Check[];
   /** Defaults for every object. */

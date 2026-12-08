@@ -9,6 +9,7 @@
  * Checks run three ways: at the current time (live), over the time the diagram
  * is shown, and over the parameter ranges (scan.ts, in the background).
  */
+import { ImageItemView } from '../core/diagram/view';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { fromSI, parseUnit, toSI } from '../core/expr';
 import { buildFigure, buildScene, compileDiagram, type CheckResult, type CompiledDiagram, type Item, type Scene } from '../core/diagram/build';
@@ -194,6 +195,7 @@ function ItemView({ item, red, faint }: { item: Item; red?: boolean; faint?: boo
     strokeDasharray: red ? undefined : item.dash,
     opacity: faint ? 0.45 : item.opacity,
   };
+  if (item.image) return <ImageItemView image={item.image} opacity={common.opacity} />;
   if (item.body !== undefined) return <g {...common} color={red ? '#D55E00' : item.color} dangerouslySetInnerHTML={{ __html: item.body }} />;
   return <path d={item.d} {...common} />;
 }

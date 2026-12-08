@@ -13,7 +13,7 @@ import { checkPreset, PRESETS } from '../core/diagram/presets';
 import { run as runScan, scanRange } from '../core/diagram/scan';
 import type { DiagramAsset } from '../core/diagram/types';
 import { staticSubset } from './static-font';
-import { colourAudit } from '../core/diagram/audit';
+import { colourAudit, imageAudit } from '../core/diagram/audit';
 
 /** Object id → type, for the colour audit. */
 export const kindsOf = (asset: DiagramAsset) => Object.fromEntries(Object.entries(asset.objects ?? {}).map(([k, o]) => [k, (o as { type: string }).type]));
@@ -133,7 +133,7 @@ export async function renderFigures(options: {
       svgText: scene ? sceneToSvg(scene, { ...meta, text: 'font', head: await fontFaceRules(scene), fontName: staticName }) : '',
       errors,
       warnings,
-      suggestions: scene ? colourAudit(scene, kindsOf(asset)) : [],
+      suggestions: scene ? [...imageAudit(scene), ...colourAudit(scene, kindsOf(asset))] : [],
       checks: scene?.checks ?? [],
     });
   }

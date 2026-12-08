@@ -3,15 +3,19 @@
  *
  *   const osc = diagram({ size: { width: 120, height: 60, unit: 'mm' }, params: {...}, objects: {...} });
  */
-import { FIT_METHOD_TEXT, param, type DerivedSpec, type FitSpec, type FrameSpec, type OdeSpec, type ParamSpec } from '../expr';
+import { type BoxFrameSpec, FIT_METHOD_TEXT, constantQuantity, dimsEqual, describeDims, parseUnit, toSI, param, type DerivedSpec, type FitSpec, type FrameSpec, type OdeSpec, type ParamSpec } from '../expr';
 import { compileDiagram, type CompiledDiagram } from './build';
 import { loadMath, mathReady } from './math';
 import { browserFaceSources } from './fonts-browser';
 import { loadText, setFaceSources, textReady } from './text';
-import type { AxisSpec, Check, DataTable, DiagramAsset, DiagramObject, Expr, Point, PointOn, Shape, Style, TextStyle } from './types';
+import type { AxisSpec, Check, DataTable, DiagramAsset, DiagramObject, Expr, ImageSpec, PictureChannel, Point, PointOn, Shape, Style, TextStyle } from './types';
+
+const LENGTH_DIMS = parseUnit('m').dims;
 
 export { param };
 export { csv, DataError } from './data';
+export { decodeImage, RasterError } from './raster';
+import { decodeImage } from './raster';
 export {
   compileDiagram,
   buildScene,
@@ -34,7 +38,7 @@ export { sampleCurve, maxDeviation } from './sample';
 export { sceneToSvg } from './svg';
 export { setFaceSources, FontError, type FaceSource } from './text';
 export { TexError } from './math';
-export type { DiagramAsset, DiagramObject, Shape, Expr, Point, PointOn, Style, TextStyle, AxisSpec, Check, DataTable, OdeSpec, FitSpec };
+export type { DiagramAsset, DiagramObject, Shape, Expr, Point, PointOn, Style, TextStyle, AxisSpec, Check, DataTable, OdeSpec, FitSpec, ImageSpec, PictureChannel };
 
 type Spec<T extends DiagramObject['type']> = Omit<Extract<DiagramObject, { type: T }>, 'type'>;
 const make =
@@ -71,6 +75,59 @@ export const points = make('points');
 export const dataLine = make('dataLine');
 /** `count` copies of a shape, copy k moved by k × step: repeat({ of: circle({...}), count: 'n', step: ['d', 0] }). */
 export const repeat = make('repeat');
+export const picture = make('picture');
+export const scaleBar = make('scaleBar');
+export const zoom = make('zoom');
+
+/** A raster image for `images`: image(pic, { pixelSize: '0.325 um', source: '…' }), pic from import pic from './x.tif?inline'. */
+export function image(src: string, options: Omit<ImageSpec, 'type' | 'src'> = {}): ImageSpec {
+  return { type: 'image', src, ...options };
+}
+
+/** Physical size of one pixel of an image (SI and the unit it was written in), or null (pixels). */
+export function pixelSizeOf(img: ImageSpec): { x: number; y: number; unit: string } | null {
+  if (img.pixelSize === undefined) return null;
+  const [px, py] = Array.isArray(img.pixelSize) ? img.pixelSize : [img.pixelSize, img.pixelSize];
+  const q = (e: Expr) => {
+    const r = constantQuantity(e);
+    if (!dimsEqual(r.dims, LENGTH_DIMS)) throw new Error(`pixelSize 应是长度，例如 '0.325 um'（这里是 ${describeDims(r.dims)}）`);
+    if (!(r.value > 0)) throw new Error('pixelSize 应是正数');
+    return r.value;
+  };
+  const unit = typeof px === 'string' ? (/[\p{L}µμÅ]+\s*$/u.exec(px.trim())?.[0] ?? 'm') : 'm';
+  return { x: q(px), y: q(py), unit };
+}
+
+/**
+ * A plot frame for showing an image (or a part of it) at `at` (mm, top left) and `width` (or `height`) mm,
+ * the other side following the image's proportions, y running down the image. `region`: [x0, y0, x1, y1]
+ * in the image's units (lengths with pixelSize, else pixels), default the whole image.
+ */
+export function imageFrame(
+  img: ImageSpec,
+  options: { at: readonly [number, number]; width?: number; height?: number; region?: readonly [Expr, Expr, Expr, Expr] },
+): BoxFrameSpec {
+  const d = decodeImage(img.src, img.page ?? 0);
+  const ps = pixelSizeOf(img);
+  const unit = ps?.unit ?? '';
+  const per = ps ? toSI(1, parseUnit(unit)) : 1; // SI per written unit
+  // the image in the written unit
+  const W = ps ? (d.width * ps.x) / per : d.width;
+  const H = ps ? (d.height * ps.y) / per : d.height;
+  const val = (e: Expr) => {
+    const r = constantQuantity(e);
+    return ps ? r.value / per : r.value;
+  };
+  const [x0, y0, x1, y1] = options.region ? options.region.map(val) : [0, 0, W, H];
+  if (!(x1 > x0 && y1 > y0)) throw new Error('imageFrame：region 应是 [x0, y0, x1, y1]，x1 > x0、y1 > y0');
+  let { width, height } = options;
+  if (width === undefined && height === undefined) throw new Error('imageFrame：要给 width 或 height（mm）');
+  if (width === undefined) width = (height! * (x1 - x0)) / (y1 - y0);
+  else if (height === undefined) height = (width * (y1 - y0)) / (x1 - x0);
+  else throw new Error('imageFrame：width 和 height 只给一个，另一个按图像比例算');
+  const q = (v: number) => (unit ? `${v} ${unit}` : v);
+  return { box: [options.at[0], options.at[1], width, height!], x: { range: [q(x0), q(x1)] }, y: { range: [q(y0), q(y1)], reverse: true } };
+}
 
 /** A point on the outline of another object, at fraction s (0–1) of its length: pointOn('track', 's'). */
 export const pointOn = (on: string, s: Expr): PointOn => ({ on, s });

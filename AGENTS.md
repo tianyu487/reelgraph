@@ -59,4 +59,8 @@ of the template and both examples: edit `skills/`, then run `node scripts/sync-s
 fails on a stale copy). Figure audits (text collisions, colour screens) are in `src/core/diagram/audit.ts`,
 tested in `tests/diagram-audit.test.ts`; `reelgraph values` (diagram quantities as JSON) is `diagramValues` in
 `src/server/figure.tsx`.
+Raster images in diagrams (`images`, `picture`, `scaleBar`, `zoom`, `imageFrame`, y `reverse` frames) are decoded and
+coloured in `src/core/diagram/raster.ts` (fast-png, jpeg-js, utif2) and placed in `build.ts`; `tests/diagram-image.test.ts`
+checks every pixel against `tests/images/make.py`, and the visual test measures the micrograph's scale bar in the PNG and
+checks the PDF keeps each image at its own pixel count (`pdfimages`).
 Both package versions move together (see the `version` fields).

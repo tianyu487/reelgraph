@@ -356,7 +356,8 @@ class Parser {
 
 /** Parses one expression. Throws ExprError with the place of the problem. */
 export function parseExpr(src: string): Node {
-  return new Parser(src).parse();
+  // the micro sign (µ, what keyboards type) is the Greek mu of the unit table; same length, same columns
+  return new Parser(src.replace(/\u00b5/g, '\u03bc')).parse();
 }
 
 /** Every name the expression reads, in order, with where it appears. */

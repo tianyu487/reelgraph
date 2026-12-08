@@ -48,7 +48,9 @@ text selectable; SVG and PNG are previews with text as outlines. Submit the PDF.
 - **Colour** (all three journals): avoid red with green as the only distinction; the export prints
   colour suggestions (contrast below 4.5:1, data colours too close in gray or for deuteranopes).
 - **Science**: no minor ticks, no grid lines (do not set `minor` on axes for Science).
-- **Images and micrographs**: scale bars, not magnifications; any contrast change applied to the
-  whole image; record crops and processing.
+- **Images and micrographs**: use `picture` with `pixelSize` and a `scaleBar` (scale bars, not
+  magnifications); display ranges are linear and apply to the whole image, which is what the journals
+  allow without further description; state crops, channel colours and display ranges in the methods
+  or caption. At least 300 ppi in print (the export warns below that).
 - **Statistics** belong in the caption (see figure-contract.md).
 - **RGB**: Cell asks for RGB; PDF and PNG exports are RGB already.

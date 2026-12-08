@@ -461,6 +461,25 @@ npx reelgraph values pendulum --at 1 --out manim/pendulum.json   # 每个量的 
 
 Manim 渲染出的 MP4 用 `video()` 素材放进场景，和图示用的是同一组数。
 
+### 显微图像与照片
+
+图示里可以放位图（PNG、JPEG、TIFF，包括 16 位和浮点）：
+
+```ts
+import dapiTif from './images/nuclei.tif?inline';
+const dapi = image(dapiTif, { pixelSize: '0.2 um' });          // 文件里的 ImageJ 标定必须一致
+frames: { a: imageFrame(dapi, { at: [5, 6], width: 56 }) }      // 高度按图像比例算；region 选一部分
+objects: {
+  pic: picture({ frame: 'a', channels: [{ image: 'dapi', color: 'blue', range: [100, 2600] }] }),
+  bar: scaleBar({ frame: 'a', length: '20 um' }),              // 按像素尺寸算出的精确长度
+  box: zoom({ frame: 'a', to: ['b', 'c'] }),                    // 放大区域的方框和连线
+}
+```
+
+图像坐标系以 µm（或像素）为单位、y 向下，标注和箭头直接落在对应像素上。显示范围只做线性映射，整幅图统一。
+不按比例拉伸、超出图像范围、像素尺寸与文件标定不符都会报错；导出时会提示低于 300 ppi 的图像，以及与下方像素
+对比度不足的文字。示例见 `examples/figures/micrograph.ts`。
+
 ### 给 AI 助手的 skill
 
 项目自带 `reelgraph-figure` skill（`.claude/skills/` 给 Claude Code，`.agents/skills/` 给 Codex 等），讲画科研图的流程：

@@ -54,6 +54,9 @@ panels). Read it first. This skill is the workflow around it.
 - **Colours** from the built-in palette (`blue`, `orange`, `green`, `red`, `purple`, `sky`,
   `yellow`, `gray`, `black`: Okabe–Ito). Never red against green as the only difference. Colour
   maps: `viridis`/`cividis`/`magma` for magnitudes, `coolwarm` only for values around a centre.
+- **Images**: micrographs and photos go in with `picture` (never as a background `<image>` of your
+  own): pixel size from the acquisition, a `scaleBar`, linear display ranges for the whole image, and
+  `zoom` for magnified regions. Never crop or adjust one area differently from the rest.
 - **No rainbow, no 3D effects, no shadows, no chart junk.** Science also asks for no minor ticks
   and no grid lines.
 - **`alt`** on every figure: what it shows, in a sentence.

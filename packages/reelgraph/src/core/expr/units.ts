@@ -226,7 +226,8 @@ export class UnitError extends Error {
  * Everything after a "/" is in the denominator: "J/kg/K" = J/(kg·K).
  */
 export function parseUnit(text: string): UnitDef {
-  const src = text.trim();
+  // the micro sign (µ, U+00B5, what keyboards type) and the Greek mu (μ, U+03BC) are the same prefix
+  const src = text.trim().replace(/\u00b5/g, '\u03bc');
   if (src === '' || src === '1') return { mul: 1, div: 1, dims: DIMENSIONLESS };
   let mul = 1;
   let div = 1;

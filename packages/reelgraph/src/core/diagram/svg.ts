@@ -12,7 +12,22 @@ export type TextMode = 'outline' | 'font';
 /** The font family a text item is written in, in 'font' mode. Defaults to the bundled family. */
 export type FontName = (family: string, weight: number) => string;
 
+/**
+ * A raster image as SVG: a nested viewport in image-pixel coordinates (it clips to the box), with the
+ * pixels placed at their integer position. Browsers, resvg and Chrome's PDF all draw it the same way.
+ */
+export function imageSvg(im: NonNullable<Item['image']>, opacity?: number): string {
+  const [bx, by, bw, bh] = im.box;
+  const [vx, vy, vw, vh] = im.view;
+  const [ax, ay, aw, ah] = im.at;
+  return (
+    `<svg x="${n(bx)}" y="${n(by)}" width="${n(bw)}" height="${n(bh)}" viewBox="${vx} ${vy} ${vw} ${vh}" preserveAspectRatio="none" overflow="hidden"${opacity !== undefined && opacity < 1 ? ` opacity="${n(opacity)}"` : ''}>` +
+    `<image x="${ax}" y="${ay}" width="${aw}" height="${ah}" preserveAspectRatio="none"${im.pixelated ? ' style="image-rendering:pixelated" image-rendering="optimizeSpeed"' : ''} href="${im.href}"/></svg>`
+  );
+}
+
 export function itemToSvg(i: Item, textMode: TextMode = 'outline', fontName?: FontName): string {
+  if (i.image) return imageSvg(i.image, i.opacity);
   const attrs = [
     i.transform ? `transform="${i.transform}"` : '',
     i.stroke && i.stroke !== 'none' ? `stroke="${esc(i.stroke)}" stroke-width="${n(i.width ?? 0)}" stroke-linecap="round" stroke-linejoin="round"` : '',

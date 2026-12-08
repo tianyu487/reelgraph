@@ -3,7 +3,8 @@
  * incline.ts, track.ts, pendulum.ts (a differential equation), fitting.ts (a
  * least-squares fit) and the data plots bode.ts (log axes, twin axis), histogram.ts,
  * decay.ts (error bands), field.ts (heat map, contours, colour bar) and panels.ts (a four-panel
- * figure: fit with confidence band, residuals, box plots, a broken axis). This video shows them; `npm run figures` exports them as SVG, PDF and PNG.
+ * figure: fit with confidence band, residuals, box plots, a broken axis) and micrograph.ts (fluorescence
+ * images with a scale bar and a magnified region). This video shows them; `npm run figures` exports them as SVG, PDF and PNG.
  */
 import { defineVideo, layer, scene } from 'reelgraph';
 import { bode } from './bode';
@@ -13,6 +14,7 @@ import { field } from './field';
 import { fitting } from './fitting';
 import { histogram } from './histogram';
 import { incline } from './incline';
+import { micrograph } from './micrograph';
 import { multipanel } from './panels';
 import { pendulum } from './pendulum';
 import { oscillator } from './spring';
@@ -27,7 +29,7 @@ export default defineVideo({
   width: 1280,
   height: 720,
   fps: FPS,
-  assets: { oscillator, damped, incline, track, pendulum, fitting, bode, histogram, decay, field, multipanel },
+  assets: { oscillator, damped, incline, track, pendulum, fitting, bode, histogram, decay, field, multipanel, micrograph },
   scenes: {
     // half speed; the amplitude grows from 0 to 3 cm over the first 2 seconds (60 frames)
     spring: scene({

@@ -186,6 +186,18 @@ figures with your own SVG or components: the diagram engine checks units and geo
   default (linear), whiskers Tukey's 1.5 IQR (`whisker: 'range'` for min–max); every group must be listed.
 - Broken axes: `y: { range: [0, 100], breaks: [[15, 80]] }` (linear axes only). A data value inside
   a break is an error; bars and lines crossing it are cut at both edges of the gap.
+- Images (micrographs, photographs, renderings): `import cellsTif from './images/cells.tif?inline'` (PNG, JPEG
+  or TIFF, 8/16-bit or float; TIFF stacks with `page`), `images: { cells: image(cellsTif, { pixelSize: '0.2 um',
+  source: '…' }) }` (an ImageJ calibration in the file must agree), and a frame for each panel:
+  `frames: { a: imageFrame(cells, { at: [x, y], width: 56 }) }` (mm; the height follows the image; `region:
+  ['120 um', '60 um', '174 um', '100.5 um']` shows a part). In that frame coordinates are µm from the image's
+  top left (pixels without pixelSize), so labels and arrows sit on the right pixels. `picture({ frame: 'a',
+  image: 'cells', range: [lo, hi] })` draws it; for fluorescence `channels: [{ image: 'dapi', color: 'blue',
+  range: [100, 2600] }, { image: 'actin', color: 'green', range: [100, 1900] }]` (pure colours, added; display
+  ranges are linear, in stored values, the same for the whole image: never adjust one region). `scaleBar({ frame:
+  'a', length: '20 um' })` is exactly that long and labelled as written; `zoom({ frame: 'a', to: ['b', 'c'] })`
+  outlines the region shown by frames b and c and joins it to them. `panelLabels` takes pictures too. Export
+  audits: below 300 pixels per inch, and text whose contrast with the pixels under it is below 3:1, are reported.
 - Special functions in expressions: `ellipk(m)`, `ellipe(m)` (parameter m = k²), `besselj0`, `besselj1`,
   `fresnelc`, `fresnels`.
 - In a video, a diagram layer shows diagram time `t = from + speed × frame / fps`:

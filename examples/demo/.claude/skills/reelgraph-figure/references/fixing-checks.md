@@ -66,6 +66,19 @@ not:
 For the last two, give one series a dash (`dash: true`), a different marker or a direct label; or
 take two palette colours far apart in lightness (`blue` with `orange`, `black` with `sky`).
 
+## Images
+
+| Message | Fix |
+|---|---|
+| `图像会被拉伸……高应为 N mm` | use `imageFrame` (it computes the height) or set the box to that height; never stretch an image |
+| `坐标系的范围超出了图像` | the region asks for pixels the image does not have: move or shrink `region` |
+| `文件里记录的像素尺寸是 …，与这里写的 … 不一致` | the file's calibration (ImageJ) wins unless you know it is wrong: check the objective and camera, then fix `pixelSize` |
+| `浮点图像要写显示范围` | give `range: [black, white]` in the stored values |
+| `比例尺……放不进` | a shorter bar (round numbers: 1, 2, 5, 10, 20, 50 µm) |
+| `压在图像 … 的边上` (collision) | text half on an image: move it fully inside (an overlay) or fully outside |
+| `每英寸只有 N 个像素` (suggestion) | a higher-resolution original, or a smaller panel (the message gives the widest size at 300 ppi) |
+| `与下面像素的对比度只有 …` (suggestion) | move the label to a darker/lighter part of the image or outside, or change its colour |
+
 ## Journal preset — from `figure`
 
 `Nature 单栏：宽度应为 89 mm`, `文字不小于 5 pt`, `一张图里的字号不超过 3 种`, `面板字母应是 10 pt 粗体、大写`,

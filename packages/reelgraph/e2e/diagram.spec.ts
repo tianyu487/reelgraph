@@ -368,3 +368,34 @@ test('data plots: log axes, legend, heat map and contours draw and pass their ch
   await expect(page.locator('.check-good', { hasText: '在整个取值范围内都通过' })).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('.note-error')).toHaveCount(0);
 });
+
+test('a micrograph: 16-bit TIFFs decoded in the browser, coloured, cropped, with scale bars and a zoom', async ({ page }) => {
+  await openDiagrams(page, pristine, '荧光显微图（合成示例）');
+  await expect(page.locator('.check-sum')).toHaveText('全部通过');
+  await expect(page.locator('.note-error')).toHaveCount(0);
+  // three pictures: nested viewports in image pixels holding PNG data
+  const views = group(page, 'merged').locator('svg');
+  await expect(views).toHaveAttribute('viewBox', '0 0 1000 750');
+  await expect(group(page, 'actinZoom').locator('svg')).toHaveAttribute('viewBox', '600 300 270 202.5');
+  const href = await group(page, 'merged').locator('image').getAttribute('href');
+  expect(href).toMatch(/^data:image\/png;base64,/);
+  // the picture really has pixels: drawn into a canvas, its centre is not empty
+  const lit = await page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src!;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext('2d')!;
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, img.width, img.height).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += d[i + 1];
+    return [img.width, img.height, sum / (d.length / 4)];
+  }, href);
+  expect(lit.slice(0, 2)).toEqual([1000, 750]);
+  expect(lit[2]).toBeGreaterThan(20);
+  await expect(group(page, 'bar')).toBeVisible();
+  await expect(group(page, 'outline')).toBeVisible();
+});

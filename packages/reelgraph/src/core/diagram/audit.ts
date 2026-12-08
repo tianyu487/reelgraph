@@ -12,6 +12,7 @@
  *
  * Both work on the scene ReelGraph drew, so they see exactly what is exported.
  */
+import { decode as decodePng } from 'fast-png';
 import type { Box, Item, Scene } from './build';
 
 /** A piece of text as drawn: its object, its box on the page (mm) and its words. */
@@ -154,6 +155,12 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
         [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].every(([x, y]) => inside(x, y, c.segs)) &&
         !c.segs.some((g) => segmentHitsBox(g, b)),
     );
+  const pictures = scene.items
+    .filter((i) => i.image && !i.aux && !exempt.has(i.id))
+    .map((i) => {
+      const [x, y, w, h] = i.image!.box;
+      return { id: i.id, box: { x0: x, y0: y, x1: x + w, y1: y + h } };
+    });
   for (const t of texts) {
     const b = shrink(t.box, 0.1);
     if (!(b.x1 > b.x0 && b.y1 > b.y0)) continue;
@@ -167,6 +174,12 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
       if (s.segs.some((g) => segmentHitsBox(g, b)) && !hiddenUnder(s.order, b)) crossing.add(s.id);
     }
     if (crossing.size) found.push(`${name(t)} 被 ${[...crossing].join('、')} 的线条穿过`);
+    // text written on a picture lies wholly inside it; text sticking over its edge is half on the image
+    for (const p of pictures) {
+      if (p.id === t.id || !overlaps(p.box, b)) continue;
+      const inside = b.x0 >= p.box.x0 && b.x1 <= p.box.x1 && b.y0 >= p.box.y0 && b.y1 <= p.box.y1;
+      if (!inside) found.push(`${name(t)} 压在图像 ${p.id} 的边上`);
+    }
   }
   for (let i = 0; i < texts.length; i++)
     for (let j = i + 1; j < texts.length; j++) {
@@ -226,11 +239,66 @@ const DATA = new Set(['plot', 'points', 'dataLine', 'band', 'bars', 'histogram',
  * Colour suggestions: text that is too light on the white page, and data colours that are hard to
  * tell apart in grayscale or with red–green colour blindness. `kinds` maps object id → type.
  */
+/**
+ * Raster images printed below 300 pixels per inch (what Nature, Science and Cell ask for), and text
+ * written on an image measured against the pixels under it (WCAG contrast with their mean colour).
+ */
+export function imageAudit(scene: Scene): string[] {
+  const notes: string[] = [];
+  const colourOf = new Map<string, string>();
+  for (const i of scene.items) if ((i.text || i.body) && !colourOf.has(i.id)) colourOf.set(i.id, (i.color ?? i.fill ?? '').toLowerCase());
+  const decoded = new Map<string, ReturnType<typeof decodePng>>();
+  for (const t of scene.texts ?? []) {
+    const c = hex(colourOf.get(t.id) ?? '');
+    if (!c) continue;
+    for (const i of scene.items) {
+      const im = i.image;
+      if (!im || i.aux || i.id === t.id) continue;
+      const [bx, by, bw, bh] = im.box;
+      if (!(t.box.x0 >= bx && t.box.x1 <= bx + bw && t.box.y0 >= by && t.box.y1 <= by + bh)) continue;
+      // the image pixels under the text box (page mm → view pixels → the stored window)
+      const png = decoded.get(im.href) ?? decoded.set(im.href, decodePng(Uint8Array.from(atob(im.href.split(',')[1]), (ch) => ch.charCodeAt(0)))).get(im.href)!;
+      const [vx, vy, vw, vh] = im.view;
+      const [ax, ay] = im.at;
+      const px = (x: number) => Math.floor(vx + ((x - bx) / bw) * vw) - ax;
+      const py = (y: number) => Math.floor(vy + ((y - by) / bh) * vh) - ay;
+      let sum = 0;
+      let count = 0;
+      for (let y = Math.max(0, py(t.box.y0)); y <= Math.min(png.height - 1, py(t.box.y1)); y++)
+        for (let x = Math.max(0, px(t.box.x0)); x <= Math.min(png.width - 1, px(t.box.x1)); x++) {
+          const k = (y * png.width + x) * png.channels;
+          sum += luminance([png.data[k], png.data[k + 1], png.data[k + 2]]);
+          count++;
+        }
+      if (!count) continue;
+      const bg = sum / count;
+      const L = luminance(c);
+      const r = (Math.max(L, bg) + 0.05) / (Math.min(L, bg) + 0.05);
+      if (r < 3) notes.push(`文字 "${t.content}"（${t.id}）写在图像 ${i.id} 上，与下面像素的对比度只有 ${r.toFixed(2)}:1${r < 1.5 ? '，几乎看不见' : ''}：换颜色或移到图像外`);
+      break;
+    }
+  }
+  for (const i of scene.items) {
+    if (!i.image || i.aux) continue;
+    if (i.image.ppi < 300 - 1e-9)
+      notes.push(`图像 ${i.id} 印出来每英寸只有 ${Math.round(i.image.ppi)} 个像素，期刊要求至少 300：用更高分辨率的原图，或把它放小（现在 ${n2(i.image.box[2])} mm 宽，300 ppi 时最宽 ${n2((i.image.view[2] / 300) * 25.4)} mm）`);
+  }
+  return notes;
+}
+const n2 = (v: number) => Number(v.toFixed(1)).toString();
+
 export function colourAudit(scene: Scene, kinds: Record<string, string>): string[] {
   const notes: string[] = [];
   const textColours = new Map<string, Set<string>>();
+  // text on a picture is read against the image, not the white page: left to the eye
+  const pictures = scene.items.filter((i) => i.image).map((i) => i.image!.box);
+  const onPicture = new Set(
+    (scene.texts ?? [])
+      .filter((t) => pictures.some(([x, y, w, h]) => t.box.x0 >= x && t.box.x1 <= x + w && t.box.y0 >= y && t.box.y1 <= y + h))
+      .map((t) => t.id),
+  );
   for (const i of scene.items) {
-    if (i.aux || !(i.text || i.body)) continue;
+    if (i.aux || !(i.text || i.body) || onPicture.has(i.id)) continue;
     const c = (i.color ?? i.fill ?? '').toLowerCase();
     if (hex(c)) (textColours.get(c) ?? textColours.set(c, new Set()).get(c)!).add(i.id);
   }

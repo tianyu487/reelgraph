@@ -27,6 +27,8 @@ This is the ReelGraph source (a monorepo), not a video project.
   against mpmath in `tests/numeric.test.ts`.
 - Manual edits record the code value they were made against (`$codeAtEdit` in canvas.json, ignored by
   `resolveDoc`); when the code changes such a value the editor asks which to keep (`ConflictBanner.tsx`).
+- `examples/replicas`: ten Nature/Science figures redrawn with synthetic data (`data/make.py`) to find gaps;
+  `REPLICAS.md` compares them, `GAPS.md` lists every gap found. Not part of the visual test.
 - `examples/demo`: the sample video. When you change the video itself (`video.tsx`, `components/`),
   follow `examples/demo/AGENTS.md`, which is the same file every new project gets.
 

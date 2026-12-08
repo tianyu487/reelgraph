@@ -23,8 +23,10 @@ export interface Style {
   /** CSS colour or a palette name: black, blue, orange, green, red, purple, sky, yellow, gray. */
   stroke?: string;
   fill?: string;
-  /** Line width in pt. */
+  /** Line width in pt (for bars, box plots, nodes and icons, whose `width` is their size: `lineWidth`). */
   width?: number;
+  /** Line width in pt of objects whose `width` is a size (bars, boxplot, node, icon). */
+  lineWidth?: number;
   dash?: boolean | string;
   opacity?: number;
 }

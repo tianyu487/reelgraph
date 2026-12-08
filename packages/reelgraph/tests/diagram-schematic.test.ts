@@ -44,6 +44,16 @@ describe('node', () => {
   });
 });
 
+describe('width is a size, not a line width', () => {
+  it('a node 30 mm wide keeps a 0.5 pt outline; lineWidth sets it', async () => {
+    const PT = 25.4 / 72;
+    const s = await build({ a: node({ at: ['30 mm', '20 mm'], text: 'A', width: 30 }), b: node({ at: ['30 mm', '40 mm'], text: 'B', width: 30, lineWidth: 1 }) });
+    near(s.anchors['a.right'][0] - s.anchors['a.left'][0], 30);
+    near(s.items.find((i) => i.id === 'a' && i.d && !i.text)!.width!, 0.5 * PT);
+    near(s.items.find((i) => i.id === 'b' && i.d && !i.text)!.width!, 1 * PT);
+  });
+});
+
 describe('connector', () => {
   it('a straight arrow runs from outline to outline (rectangles)', async () => {
     const s = await build({

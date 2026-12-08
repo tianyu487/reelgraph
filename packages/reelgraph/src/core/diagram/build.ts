@@ -359,6 +359,9 @@ export interface CompiledDiagram {
   layout?: { margins: Record<string, Margins>; titles: TitleOffsets; boxes: Record<string, Box>; done: boolean; /** Images that do not fill their cells, and the height that would. */ notes: string[] };
 }
 
+/** Objects whose `width` is a size (data units or mm), not a line width. */
+const SIZED = new Set(['bars', 'boxplot', 'node', 'icon']);
+
 const ANCHOR = /^([\p{L}_][\p{L}\p{N}_]*)\.([\p{L}_][\p{L}\p{N}_]*)$/u;
 
 function intersects(a: Box, b: Box) {
@@ -3234,7 +3237,8 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
     collect = reads;
     let draw: Draw | null = null;
     if (o.type === 'repeat') draw = compileRepeat(path, o, f, deps);
-    else draw = compileShape(path, o, f, deps, strokeStyle(o));
+    // bars, box plots, nodes and icons use `width` for their size: their line width is `lineWidth`
+    else draw = compileShape(path, o, f, deps, strokeStyle(SIZED.has(o.type) ? { ...o, width: (o as { lineWidth?: number }).lineWidth } : o));
     collect = null;
     if (o.drag !== undefined) {
       const q = model.quantities.get(o.drag);

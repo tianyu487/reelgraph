@@ -103,8 +103,12 @@ export async function renderFigures(options: {
     let scene: Scene | null = null;
     if (!errors.length) {
       await prepareDiagram(compiled);
-      scene = options.at === undefined ? buildFigure(compiled) : buildScene(compiled, options.at);
-      errors.push(...scene.errors);
+      // the layout is settled by drawing; what does not fit is found there
+      if (compiled.errors.length) errors.push(...compiled.errors);
+      else {
+        scene = options.at === undefined ? buildFigure(compiled) : buildScene(compiled, options.at);
+        errors.push(...scene.errors);
+      }
     }
     const warnings: string[] = [];
     if (scene) {

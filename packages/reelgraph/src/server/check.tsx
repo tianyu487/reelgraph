@@ -45,6 +45,11 @@ async function checkDiagrams(doc: VideoDoc, errors: string[], warnings: string[]
       continue;
     }
     await prepareDiagram(c);
+    // the layout is settled by drawing; what does not fit is found there
+    if (c.errors.length) {
+      errors.push(...c.errors.slice(0, 8).map((m) => `图示 ${id}：${m}`));
+      continue;
+    }
     const figure = buildFigure(c);
     figure.errors.forEach((m) => errors.push(`图示 ${id} 在静态时刻画不出来：${m}`));
     for (const r of figure.checks) if (!r.ok) errors.push(`图示 ${id} 的检查未通过（${checkName(r.index)}）：${r.message}`);

@@ -228,8 +228,9 @@ function settleLayout(c: CompiledDiagram) {
     if (sameMargins(margins, c.layout!.margins) && sameTitles(titles, c.layout!.titles)) break;
     const next = compileDiagram(source, { margins, titles });
     if (next.errors.length) {
-      // e.g. no room left: report it on this diagram
-      c.errors.push(...next.errors);
+      // e.g. no room left: report it on this diagram (not the frames it could not place, which follow from it)
+      const layout = next.errors.filter((e) => e.startsWith('layout'));
+      c.errors.push(...(layout.length ? layout : next.errors));
       break;
     }
     for (const k of Object.keys(c)) delete (c as unknown as Record<string, unknown>)[k];

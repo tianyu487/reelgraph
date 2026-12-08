@@ -461,6 +461,24 @@ npx reelgraph values pendulum --at 1 --out manim/pendulum.json   # 每个量的 
 
 Manim 渲染出的 MP4 用 `video()` 素材放进场景，和图示用的是同一组数。
 
+### 版式：多面板自动排版
+
+组图不必手算每个坐标框的位置。写一个网格，坐标系用 `cell` 指定格子：
+
+```ts
+layout: { cols: [2.6, 1, 1.5], rows: [1, 1], gap: [4, 4],
+          cells: { a: [0, 0, 2, 1], b: [0, 1], c: [1, 1], d: [0, 2, 2, 1] } },   // [行, 列, 跨行, 跨列]
+frames: {
+  whole: imageFrame(nuclei, { cell: 'a' }),
+  quant: frame({ cell: 'd', x: { range: [...] }, y: { range: [...] } }),
+}
+```
+
+ReelGraph 先按估计的边距排一次，字体加载后量出每个格子画在数据区外面的东西（刻度数字、轴标题、色标、面板字母），
+再重新排，直到不再变化。对齐的是数据区本身：同一列的坐标框左右边完全对齐，同一行的上下边对齐，权重相同的格子
+数据区一样大；只放图像的列按行高和图像比例定宽，图像正好填满格子。放不下时报错并说明标签需要多少空间。
+示例见 `examples/figures/panels.ts` 和 `micrograph.ts`。
+
 ### 显微图像与照片
 
 图示里可以放位图（PNG、JPEG、TIFF，包括 16 位和浮点）：

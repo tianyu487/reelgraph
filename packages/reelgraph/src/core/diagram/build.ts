@@ -11,6 +11,7 @@
  */
 import {
   compileModel,
+  constantQuantity,
   describeDims,
   dimsEqual,
   formatTemplate,
@@ -33,6 +34,7 @@ import { decimalsFor, linearTicks, logTicks, niceStep } from './ticks';
 import { COLORMAPS, colourAt } from './colormaps';
 import { contourLines } from './contour';
 import { boxStats } from './boxstats';
+import { applyLayout, guessMargins, type Margins } from './layout';
 import { decodeImage, fullScale, pngDataUri, renderWindow, type ChannelPlan, type DecodedImage } from './raster';
 import { textCollisions, type TextRecord } from './audit';
 import { normalQuantile, studentQuantile } from '../numeric/stats';
@@ -341,6 +343,10 @@ export interface CompiledDiagram {
   drawCache?: Map<string, { key: number[]; items: Item[]; textSizes: number[]; panelLabels: NonNullable<Scene['panelLabels']>; texts: TextRecord[]; anchors: [string, [number, number]][]; paths?: [number, number][][]; box: Box | null }>;
   /** Times of a strobe figure (seconds), from the values at the static time. */
   snapshotTimes?: (v: Values) => number[];
+  /** The diagram as written, when `asset` has its layout applied (frames with boxes). */
+  source?: DiagramAsset;
+  /** Grid layout: the margins it was placed with, the data area of each cell, and whether they settled. */
+  layout?: { margins: Record<string, Margins>; boxes: Record<string, Box>; done: boolean; /** Images that do not fill their cells, and the height that would. */ notes: string[] };
 }
 
 const ANCHOR = /^([\p{L}_][\p{L}\p{N}_]*)\.([\p{L}_][\p{L}\p{N}_]*)$/u;
@@ -349,7 +355,34 @@ function intersects(a: Box, b: Box) {
   return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 }
 
-export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
+/**
+ * Compiles a diagram. With a `layout`, frames written with `cell` get boxes from the grid, at first with
+ * guessed margins; prepareDiagram measures what each cell draws outside its data area and compiles again
+ * until the boxes settle (`layout.done`).
+ */
+export function compileDiagram(source: DiagramAsset, options: { margins?: Record<string, Margins> } = {}): CompiledDiagram {
+  const cellFrames = Object.entries(source.frames ?? {}).filter(([, f]) => f && 'cell' in f);
+  if (!source.layout) {
+    const c = compileAsset(source);
+    if (cellFrames.length) c.errors.push(`frames.${cellFrames[0][0]}：写了 cell，图示里要有 layout（网格）`);
+    return c;
+  }
+  const margins = options.margins ?? guessMargins(source);
+  let placed: ReturnType<typeof applyLayout>;
+  try {
+    placed = applyLayout(source, margins, (v) => constantQuantity(v).value);
+  } catch (e) {
+    const c = compileAsset({ ...source, frames: Object.fromEntries(Object.entries(source.frames ?? {}).filter(([, f]) => !(f && 'cell' in f))) });
+    c.errors.unshift(`layout：${e instanceof Error ? e.message : String(e)}`);
+    return c;
+  }
+  const c = compileAsset(placed.asset);
+  c.source = source;
+  c.layout = { margins, boxes: placed.boxes, done: !cellFrames.length, notes: placed.notes };
+  return c;
+}
+
+function compileAsset(asset: DiagramAsset): CompiledDiagram {
   const errors: string[] = [];
   const err = (path: string, message: string) => errors.push(`${path}：${message}`);
   const texts: string[] = [];
@@ -1948,9 +1981,27 @@ export function compileDiagram(asset: DiagramAsset): CompiledDiagram {
           out.extend(corners(R), (st.width ?? 0) / 2);
           out.anchor('region', [(R.x0 + R.x1) / 2, (R.y0 + R.y1) / 2]);
           if (o.lines === 'none') return;
-          // the two edges of the convex hull of both rectangles that join a corner of one to a corner of
-          // the other: the lines enclose the region and the inset, crossing neither (none if they overlap)
           if (R.x1 > T.x0 && T.x1 > R.x0 && R.y1 > T.y0 && T.y1 > R.y0) return;
+          // an inset beside or below the region: lines from the side that faces it to the inset's near
+          // side (they cross neither box and leave the rest of the image clear)
+          const facing: [[number, number], [number, number]][] | null =
+            T.x0 >= R.x1
+              ? [[[R.x1, R.y0], [T.x0, T.y0]], [[R.x1, R.y1], [T.x0, T.y1]]]
+              : T.x1 <= R.x0
+                ? [[[R.x0, R.y0], [T.x1, T.y0]], [[R.x0, R.y1], [T.x1, T.y1]]]
+                : T.y0 >= R.y1
+                  ? [[[R.x0, R.y1], [T.x0, T.y0]], [[R.x1, R.y1], [T.x1, T.y0]]]
+                  : T.y1 <= R.y0
+                    ? [[[R.x0, R.y0], [T.x0, T.y1]], [[R.x1, R.y0], [T.x1, T.y1]]]
+                    : null;
+          if (facing) {
+            for (const [from, to] of facing) {
+              out.item({ ...lineSt, d: polyline([from, to]) });
+              out.extend([from, to], (st.width ?? 0) / 2);
+            }
+            return;
+          }
+          // otherwise (cannot happen for separate boxes) the hull edges joining the two rectangles
           const pts = [...corners(R).map((p) => ({ p, r: true })), ...corners(T).map((p) => ({ p, r: false }))].sort((u, w) => u.p[0] - w.p[0] || u.p[1] - w.p[1]);
           const cross = (o2: number[], a2: number[], b2: number[]) => (a2[0] - o2[0]) * (b2[1] - o2[1]) - (a2[1] - o2[1]) * (b2[0] - o2[0]);
           const half = (list: typeof pts) => {

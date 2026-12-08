@@ -172,11 +172,19 @@ figures with your own SVG or components: the diagram engine checks units and geo
   colormap })` or `heatmap({ data, x, y, z, range })` (a regular grid; values outside `range` are an error),
   `colorbar({ of: 'map', box, ticks, title })` and `contour({ fn, levels })`. Colour maps: `viridis`
   (default), `cividis`, `magma`, `coolwarm` (diverging, for values around 0), `gray`.
-- Multi-panel figures: `const P = panels({ box: [l, t, w, h], rows: 2, cols: 2, gap: [gx, gy] })` gives
-  boxes whose shared edges line up exactly; `frame({ box: P[2], x: { same: 'a' }, … })` reuses another
-  frame's axis; `axes({ …, x: { labels: false } })` hides the numbers and title of an inner panel;
-  `panelLabels({ of: ['axA', 'axB', …] })` writes a, b, c (8 pt bold, Nature's rule; `format: '(a)'`
-  or `'A'` for other journals), aligned by column and row. Do not place panel letters with `label`.
+- Multi-panel figures: a grid `layout: { cols: [2, 1], rows: [1.6, 1], gap: [6, 5], cells: { a: [0, 0], b: [0, 1],
+  c: [1, 0, 1, 2] } }` ([row, col] or [row, col, rows spanned, cols spanned]) and frames placed by `cell`
+  instead of `box`: `frame({ cell: 'a', x: …, y: … })`, `imageFrame(img, { cell: 'b', region })`. The layout
+  measures the tick labels, titles and panel letters around each panel and lines up the data areas: every
+  axes box of a column has the same left and right edge, of a row the same top and bottom, and equal weights
+  give equal boxes; a column holding only images is as wide as the images need at their rows' height, so
+  they fill their cells. Place legends and labels in a panel's frame (`legend({ frame: 'a', at: [...] })`) so
+  they move with it; anything on the page frame is not laid out. If the page is too small the error says how
+  much room the labels need; if an image cannot fill its cell, the export suggests the page height that fits.
+  `frame({ …, x: { same: 'a' } })` reuses another frame's axis; `axes({ …, x: { labels: false } })` hides the
+  numbers and title of an inner panel; `panelLabels({ of: ['axA', 'axB', …] })` writes a, b, c (8 pt bold,
+  Nature's rule; `format: '(a)'` or `'A'` for other journals), aligned by column and row. Do not place panel
+  letters with `label`. (`panels({ box, rows, cols, gap })` still gives fixed boxes for hand placement.)
 - Fit confidence band: `band({ fit: 'damp', level: 0.95 })` (Student t with the fit's degrees of
   freedom when no σ column was given, the normal quantile when it was) or `sigma: 1` (±1σ).
   Say in the figure or caption which one it is.

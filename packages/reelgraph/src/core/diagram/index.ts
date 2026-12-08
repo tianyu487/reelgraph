@@ -3,8 +3,9 @@
  *
  *   const osc = diagram({ size: { width: 120, height: 60, unit: 'mm' }, params: {...}, objects: {...} });
  */
-import { type BoxFrameSpec, FIT_METHOD_TEXT, constantQuantity, dimsEqual, describeDims, parseUnit, toSI, param, type DerivedSpec, type FitSpec, type FrameSpec, type OdeSpec, type ParamSpec } from '../expr';
-import { compileDiagram, type CompiledDiagram } from './build';
+import { type BoxFrameSpec, type CellFrameSpec, FIT_METHOD_TEXT, constantQuantity, dimsEqual, describeDims, parseUnit, toSI, param, type DerivedSpec, type FitSpec, type FrameSpec, type OdeSpec, type ParamSpec } from '../expr';
+import { buildFigure, compileDiagram, type CompiledDiagram } from './build';
+import { measureMargins, sameMargins } from './layout';
 import { loadMath, mathReady } from './math';
 import { browserFaceSources } from './fonts-browser';
 import { loadText, setFaceSources, textReady } from './text';
@@ -103,10 +104,12 @@ export function pixelSizeOf(img: ImageSpec): { x: number; y: number; unit: strin
  * the other side following the image's proportions, y running down the image. `region`: [x0, y0, x1, y1]
  * in the image's units (lengths with pixelSize, else pixels), default the whole image.
  */
+export function imageFrame(img: ImageSpec, options: { at: readonly [number, number]; width?: number; height?: number; region?: readonly [Expr, Expr, Expr, Expr] }): BoxFrameSpec;
+export function imageFrame(img: ImageSpec, options: { cell: string; region?: readonly [Expr, Expr, Expr, Expr] }): CellFrameSpec;
 export function imageFrame(
   img: ImageSpec,
-  options: { at: readonly [number, number]; width?: number; height?: number; region?: readonly [Expr, Expr, Expr, Expr] },
-): BoxFrameSpec {
+  options: { at: readonly [number, number]; width?: number; height?: number; region?: readonly [Expr, Expr, Expr, Expr] } | { cell: string; region?: readonly [Expr, Expr, Expr, Expr] },
+): BoxFrameSpec | CellFrameSpec {
   const d = decodeImage(img.src, img.page ?? 0);
   const ps = pixelSizeOf(img);
   const unit = ps?.unit ?? '';
@@ -120,6 +123,9 @@ export function imageFrame(
   };
   const [x0, y0, x1, y1] = options.region ? options.region.map(val) : [0, 0, W, H];
   if (!(x1 > x0 && y1 > y0)) throw new Error('imageFrame：region 应是 [x0, y0, x1, y1]，x1 > x0、y1 > y0');
+  const q0 = (v: number) => (unit ? `${v} ${unit}` : v);
+  // in a layout cell: as large as the cell allows, in the image's proportions
+  if ('cell' in options) return { cell: options.cell, fit: 'contain', x: { range: [q0(x0), q0(x1)] }, y: { range: [q0(y0), q0(y1)], reverse: true } };
   let { width, height } = options;
   if (width === undefined && height === undefined) throw new Error('imageFrame：要给 width 或 height（mm）');
   if (width === undefined) width = (height! * (x1 - x0)) / (y1 - y0);
@@ -183,11 +189,36 @@ export async function prepareDiagram(c: CompiledDiagram): Promise<void> {
   ensureFaceSources();
   const { chars, families } = needs(c);
   await Promise.all([...families.map((f) => loadText(f, chars)), c.hasMath ? loadMath() : Promise.resolve()]);
+  settleLayout(c);
+}
+
+/**
+ * Grid layout: draw, measure what every cell draws outside its data area, place the cells again with
+ * those margins, until nothing moves by more than 0.01 mm (tick labels do not depend on the box size,
+ * so this settles in one or two rounds). The compiled diagram is replaced in place.
+ */
+function settleLayout(c: CompiledDiagram) {
+  if (!c.layout || c.layout.done || c.errors.length || !c.source) return;
+  const source = c.source;
+  for (let round = 0; round < 6; round++) {
+    const scene = buildFigure(c);
+    const margins = measureMargins(source, c.layout!.boxes, scene);
+    if (sameMargins(margins, c.layout!.margins)) break;
+    const next = compileDiagram(source, { margins });
+    if (next.errors.length) {
+      // e.g. no room left: report it on this diagram
+      c.errors.push(...next.errors);
+      break;
+    }
+    for (const k of Object.keys(c)) delete (c as unknown as Record<string, unknown>)[k];
+    Object.assign(c, next);
+  }
+  if (c.layout) c.layout.done = true;
 }
 
 /** Whether a diagram can be drawn right away: its fonts (and the formula engine) are already loaded. */
 export function isPrepared(c: CompiledDiagram): boolean {
-  if (c.errors.length || (c.hasMath && !mathReady())) return false;
+  if (c.errors.length || (c.hasMath && !mathReady()) || (c.layout && !c.layout.done)) return false;
   const { chars, families } = needs(c);
   try {
     return families.every((f) => textReady(f, chars));

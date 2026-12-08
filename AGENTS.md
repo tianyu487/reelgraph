@@ -63,4 +63,7 @@ Raster images in diagrams (`images`, `picture`, `scaleBar`, `zoom`, `imageFrame`
 coloured in `src/core/diagram/raster.ts` (fast-png, jpeg-js, utif2) and placed in `build.ts`; `tests/diagram-image.test.ts`
 checks every pixel against `tests/images/make.py`, and the visual test measures the micrograph's scale bar in the PNG and
 checks the PDF keeps each image at its own pixel count (`pdfimages`).
+Grid layout (`layout`, frames with `cell`) is in `src/core/diagram/layout.ts`: compileDiagram places cells with guessed
+margins, prepareDiagram measures what each cell draws outside its data area and compiles again until the margins
+settle (`c.layout.done`); `tests/diagram-layout.test.ts` checks alignment and that nothing of one cell reaches another.
 Both package versions move together (see the `version` fields).

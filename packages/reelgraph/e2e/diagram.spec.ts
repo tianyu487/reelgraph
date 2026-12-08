@@ -376,7 +376,7 @@ test('a micrograph: 16-bit TIFFs decoded in the browser, coloured, cropped, with
   // three pictures: nested viewports in image pixels holding PNG data
   const views = group(page, 'merged').locator('svg');
   await expect(views).toHaveAttribute('viewBox', '0 0 1000 750');
-  await expect(group(page, 'actinZoom').locator('svg')).toHaveAttribute('viewBox', '600 300 270 202.5');
+  await expect(group(page, 'actinZoom').locator('svg')).toHaveAttribute('viewBox', '560 250 350 262.5');
   const href = await group(page, 'merged').locator('image').getAttribute('href');
   expect(href).toMatch(/^data:image\/png;base64,/);
   // the picture really has pixels: drawn into a canvas, its centre is not empty

@@ -11,7 +11,6 @@ import {
   legend,
   noOverlap,
   panelLabels,
-  panels,
   plot,
   points,
 } from 'reelgraph/diagram';
@@ -22,10 +21,10 @@ import osc from './data/oscillation.csv?raw';
 /**
  * A two-column figure of four panels: (a) a fit with its 95 % confidence band and (c) its
  * residuals on the same time axis; (b) box plots of three groups; (d) bars on a broken y axis.
- * The panel boxes come from one grid, so shared edges line up exactly; the letters align by
- * column and row.
+ * The layout places the axes boxes: it measures the tick labels, titles and letters around each
+ * panel, gives every column and row the room its widest panel needs, and makes the boxes of a
+ * column (and of a row) line up exactly. Residuals get a lower row than the fit.
  */
-const P = panels({ box: [17, 8, 158, 92], rows: 2, cols: 2, gap: [18, 13] });
 
 export const multipanel = diagram({
   label: '组图示例',
@@ -47,18 +46,19 @@ export const multipanel = diagram({
       params: { A: '2 cm', gamma: '0.5 s^-1', omega: '4 rad/s', phi: '0 rad' },
     }),
   },
+  layout: { cols: [1, 1], rows: [1.6, 1], gap: [7, 5], cells: { a: [0, 0], b: [0, 1], c: [1, 0], d: [1, 1] } },
   frames: {
-    a: frame({ box: P[0], x: { range: ['0 s', '4.2 s'] }, y: { range: ['-2 cm', '3 cm'] } }),
-    b: frame({ box: P[1], x: { range: [0.4, 3.6] }, y: { range: ['0 mg', '30 mg'] } }),
-    c: frame({ box: P[2], x: { same: 'a' }, y: { range: ['-0.15 cm', '0.15 cm'] } }),
-    d: frame({ box: P[3], x: { range: [0.3, 6.7] }, y: { range: [0, 100], breaks: [[15, 80]] } }),
+    a: frame({ cell: 'a', x: { range: ['0 s', '4.2 s'] }, y: { range: ['-2 cm', '3 cm'] } }),
+    b: frame({ cell: 'b', x: { range: [0.4, 3.6] }, y: { range: ['0 mg', '30 mg'] } }),
+    c: frame({ cell: 'c', x: { same: 'a' }, y: { range: ['-0.15 cm', '0.15 cm'] } }),
+    d: frame({ cell: 'd', x: { range: [0.3, 6.7] }, y: { range: [0, 100], breaks: [[15, 80]] } }),
   },
   objects: {
     fitBand: band({ frame: 'a', fit: 'damp', level: 0.95, fill: 'blue' }),
     fitCurve: plot({ frame: 'a', fit: 'damp', stroke: 'blue', width: 0.7 }),
     data: points({ frame: 'a', data: 'run', x: 't', y: 'x', size: 2 }),
     axA: axes({ frame: 'a', x: { unit: 's', ticks: '1 s', labels: false }, y: { unit: 'cm', ticks: '1 cm', title: '$x$ / cm' } }),
-    key: legend({ at: ['64 mm', '10 mm'], size: 6.5, entries: [{ of: 'data', text: '测量' }, { of: 'fitCurve', text: '拟合' }, { of: 'fitBand', text: '95% 置信带' }] }),
+    key: legend({ frame: 'a', at: ['2.75 s', '2.85 cm'], size: 6.5, entries: [{ of: 'data', text: '测量' }, { of: 'fitCurve', text: '拟合' }, { of: 'fitBand', text: '95% 置信带' }] }),
 
     residuals: points({ frame: 'c', data: 'run', x: 't', y: 'x', residual: 'damp', size: 2 }),
     axC: axes({ frame: 'c', x: { unit: 's', ticks: '1 s', title: '$t$ / s' }, y: { unit: 'cm', ticks: '0.1 cm', title: '残差 / cm' } }),

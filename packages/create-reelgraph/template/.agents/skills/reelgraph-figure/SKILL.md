@@ -27,7 +27,8 @@ panels). Read it first. This skill is the workflow around it.
    measured values or fitted results into code or labels; write `{gamma in 1/s:u}` and the fit fills
    it in. If there is no real data and the user wants an illustration, write that in `source` and in
    the figure.
-4. **Build it**: plot frames with `box` for data, `panels()` for multi-panel layouts, `axes`,
+4. **Build it**: a `layout` grid with frames placed by `cell` for any figure of more than one panel
+   (it lines up the axes boxes and images for you), plot frames for data, `axes`,
    `legend`, `panelLabels` (never panel letters with `label`). Write objects out; use `repeat`
    instead of loops. Add `checks` for every physical assumption the drawing makes.
 5. **Run the check and read every line**: `npx reelgraph check` (add `--json` to parse it). Fix

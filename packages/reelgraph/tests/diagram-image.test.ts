@@ -219,8 +219,8 @@ describe('scale bars and zoom insets', () => {
     expect(errors).toEqual([]);
     expect(scene!.anchors['z.region']).toEqual([5 + 12, 10 + 7]);
     const lines = scene!.items.filter((i) => i.id === 'z').map((i) => i.d!);
-    // the outline (8–16 µm × 4–10 µm → 13–21 mm × 14–20 mm), then the two hull edges joining it to the inset
+    // the outline (8–16 µm × 4–10 µm → 13–21 mm × 14–20 mm), then lines from its right side (facing the inset) to the inset's left corners
     expect(lines[0]).toBe('M13 14L21 14L21 20L13 20Z');
-    expect(lines.slice(1).sort()).toEqual(['M13 14L45 10', 'M13 20L45 28']);
+    expect(lines.slice(1)).toEqual(['M21 14L45 10', 'M21 20L45 28']);
   });
 });

@@ -108,7 +108,19 @@ export interface SameAxis {
   same: string;
 }
 
-export type FrameSpec = ScaleFrameSpec | BoxFrameSpec;
+/**
+ * A plot frame placed by the figure's `layout`: `cell` names a grid cell, and the box is worked out so
+ * that data areas line up (see diagram/layout.ts). `fit: 'contain'` keeps the proportions of the ranges
+ * (images: one unit is as long across as down).
+ */
+export interface CellFrameSpec {
+  cell: string;
+  fit?: 'contain';
+  x: AxisRange | SameAxis;
+  y: AxisRange | SameAxis;
+}
+
+export type FrameSpec = ScaleFrameSpec | BoxFrameSpec | CellFrameSpec;
 
 export interface Frame {
   x: Scale;
@@ -299,6 +311,7 @@ function makeBoxFrame(spec: BoxFrameSpec): Frame {
 }
 
 export function makeFrame(spec: FrameSpec): Frame {
+  if ('cell' in spec) throw new FrameError(`cell: '${spec.cell}' 要在图示里写 layout（网格），才能算出这个坐标系的位置`);
   if ('box' in spec) return makeBoxFrame(spec);
   const xs = typeof spec.scale === 'string' ? spec.scale : spec.scale.x;
   const ys = typeof spec.scale === 'string' ? spec.scale : spec.scale.y;

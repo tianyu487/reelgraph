@@ -36,7 +36,7 @@ Caption facts:    what the figure cannot say itself
   not weaken the argument, merge it, move it to supplementary material or drop it.
 - Usual order: the system or method, the main effect, the mechanism or explanation, controls and
   robustness. Letters follow reading order (left to right, then down).
-- Give the hero panel more area (`panels()` with a wider column, or a separate frame spanning two
+- Give the hero panel more area (a larger `cols`/`rows` weight in the `layout`, or a cell spanning two
   cells) and quieter colours to controls (gray, thinner lines).
 - Panels that compare the same quantity share an axis: `x: { same: 'a' }`, and inner panels hide
   repeated numbers with `labels: false`.

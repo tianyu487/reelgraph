@@ -263,6 +263,20 @@ export type Check =
   | { kind: 'inside'; objects: string[]; message?: string }
   | { kind: 'noOverlap'; objects: string[]; message?: string };
 
+/**
+ * The figure as a grid: `cols` and `rows` are relative sizes of the data areas (axes boxes, images),
+ * `gap` [x, y] mm between cells, `margin` [left, top, right, bottom] mm around the figure, and `cells`
+ * names the grid positions: `a: [0, 0]`, `b: [0, 1, 2, 1]` ([row, col, rows spanned, cols spanned]).
+ * Frames use `cell: 'a'` instead of `box`.
+ */
+export interface LayoutSpec {
+  cols?: number[];
+  rows?: number[];
+  gap?: readonly [number, number];
+  margin?: readonly [number, number, number, number];
+  cells: Record<string, readonly [number, number] | readonly [number, number, number, number]>;
+}
+
 export interface DiagramAsset {
   type: 'diagram';
   schema: 1;
@@ -276,6 +290,8 @@ export interface DiagramAsset {
   /** Least-squares fits to `data`; the fitted parameters become quantities. */
   fits?: Record<string, FitSpec>;
   frames?: Record<string, FrameSpec>;
+  /** Places frames written with `cell` (grid layout; see LayoutSpec). */
+  layout?: LayoutSpec;
   data?: Record<string, DataTable>;
   /** Raster images: `image(src, { pixelSize })`. */
   images?: Record<string, ImageSpec>;

@@ -133,7 +133,7 @@ export async function renderFigures(options: {
       svgText: scene ? sceneToSvg(scene, { ...meta, text: 'font', head: await fontFaceRules(scene), fontName: staticName }) : '',
       errors,
       warnings,
-      suggestions: scene ? [...imageAudit(scene), ...colourAudit(scene, kindsOf(asset))] : [],
+      suggestions: scene ? [...(compiled.layout?.notes ?? []), ...imageAudit(scene), ...colourAudit(scene, kindsOf(asset))] : [],
       checks: scene?.checks ?? [],
     });
   }

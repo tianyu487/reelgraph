@@ -1989,6 +1989,291 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
         };
         break;
       }
+      case 'node': {
+        const rel = (['after', 'before', 'below', 'above'] as const).filter((k) => o[k] !== undefined);
+        if ((o.at === undefined ? 0 : 1) + rel.length !== 1) {
+          err(path, "写 at（位置），或 after / before / below / above 其中一个（紧挨另一个框）");
+          break;
+        }
+        const at = o.at !== undefined ? point(`${path}.at`, o.at, f, deps) : null;
+        const next = rel.length ? (o[rel[0]] as string) : null;
+        if (next !== null) {
+          const t = asset.objects[next] as DiagramObject | undefined;
+          if (!t || t.type !== 'node') err(`${path}.${rel[0]}`, `${next} 不是框（node）`);
+          else deps.push(next);
+        }
+        const text = textOf(`${path}.text`, o.text);
+        if (text === null) err(`${path}.text`, '缺少文字');
+        const [px, py] = o.padding ?? [2, 1.2];
+        const gap = o.gap ?? 6;
+        const shape = o.shape ?? 'round';
+        if (!['rect', 'round', 'ellipse', 'pill'].includes(shape)) err(`${path}.shape`, "shape 写 'rect'、'round'、'ellipse' 或 'pill'");
+        const nst = { ...st, fill: colour(o.fill) ?? '#FFFFFF' };
+        if ((at || next) && text !== null)
+          draw = (v, an, out) => {
+            const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
+            const lines = text.split('\n');
+            const lineGap = (o.size !== undefined ? o.size * PT : textSize) * 1.25;
+            const boxes = lines.map((l) => drawText(l, v, [0, 0], o, quiet, { anchor: 'middle', baseline: 'middle' }));
+            const tw = Math.max(...boxes.map((b) => b.x1 - b.x0));
+            const th = boxes.reduce((sum, b) => sum + (b.y1 - b.y0), 0) + (lines.length - 1) * (lineGap - (boxes[0].y1 - boxes[0].y0));
+            const k = shape === 'ellipse' ? Math.SQRT2 : 1;
+            const W = o.width ?? (tw + 2 * px) * k + (shape === 'pill' ? th : 0);
+            const H = o.height ?? (th + 2 * py) * k;
+            if (W < tw || H < th) throw new Error(`${path}：文字（${n(tw)} × ${n(th)} mm）放不进 ${n(W)} × ${n(H)} mm 的框`);
+            let cx: number;
+            let cy: number;
+            if (at) [cx, cy] = at(v, an);
+            else {
+              const c = an[`${next}.center`];
+              const L = an[`${next}.left`];
+              const R = an[`${next}.right`];
+              const T = an[`${next}.top`];
+              const B = an[`${next}.bottom`];
+              if (!c) throw new Error(`${path}：${next} 还没画出来`);
+              if (rel[0] === 'after') [cx, cy] = [R[0] + gap + W / 2, c[1]];
+              else if (rel[0] === 'before') [cx, cy] = [L[0] - gap - W / 2, c[1]];
+              else if (rel[0] === 'below') [cx, cy] = [c[0], B[1] + gap + H / 2];
+              else [cx, cy] = [c[0], T[1] - gap - H / 2];
+            }
+            const r = shape === 'rect' ? 0 : shape === 'round' ? Math.min(1.2, W / 2, H / 2) : shape === 'pill' ? H / 2 : 0;
+            let d: string;
+            if (shape === 'ellipse') {
+              const a = W / 2;
+              const b = H / 2;
+              d = `M${n(cx - a)} ${n(cy)}A${n(a)} ${n(b)} 0 1 0 ${n(cx + a)} ${n(cy)}A${n(a)} ${n(b)} 0 1 0 ${n(cx - a)} ${n(cy)}Z`;
+            } else {
+              const x0 = cx - W / 2;
+              const y0 = cy - H / 2;
+              d = r > 0
+                ? `M${n(x0 + r)} ${n(y0)}H${n(x0 + W - r)}A${n(r)} ${n(r)} 0 0 1 ${n(x0 + W)} ${n(y0 + r)}V${n(y0 + H - r)}A${n(r)} ${n(r)} 0 0 1 ${n(x0 + W - r)} ${n(y0 + H)}H${n(x0 + r)}A${n(r)} ${n(r)} 0 0 1 ${n(x0)} ${n(y0 + H - r)}V${n(y0 + r)}A${n(r)} ${n(r)} 0 0 1 ${n(x0 + r)} ${n(y0)}Z`
+                : `M${n(x0)} ${n(y0)}H${n(x0 + W)}V${n(y0 + H)}H${n(x0)}Z`;
+            }
+            out.item({ ...nst, d });
+            const corners: [number, number][] = [[cx - W / 2, cy - H / 2], [cx + W / 2, cy - H / 2], [cx + W / 2, cy + H / 2], [cx - W / 2, cy + H / 2]];
+            out.extend(corners, (st.width ?? 0) / 2);
+            out.path([...corners, corners[0]]);
+            // the lines, centred as a block
+            let y = cy - th / 2;
+            lines.forEach((l, i) => {
+              const h = boxes[i].y1 - boxes[i].y0;
+              drawText(l, v, [cx, y + h / 2], o, out, { anchor: 'middle', baseline: 'middle' });
+              y += i < lines.length - 1 ? lineGap : h;
+            });
+            out.anchor('center', [cx, cy]);
+            out.anchor('left', [cx - W / 2, cy]);
+            out.anchor('right', [cx + W / 2, cy]);
+            out.anchor('top', [cx, cy - H / 2]);
+            out.anchor('bottom', [cx, cy + H / 2]);
+            out.anchor('topLeft', corners[0]);
+            out.anchor('topRight', corners[1]);
+            out.anchor('bottomRight', corners[2]);
+            out.anchor('bottomLeft', corners[3]);
+          };
+        break;
+      }
+      case 'connector': {
+        // an end: a node (cut at its outline) or a point
+        const end = (key: 'from' | 'to') => {
+          const e = o[key];
+          if (typeof e === 'string' && !e.includes('.')) {
+            const t = asset.objects[e] as DiagramObject | undefined;
+            if (!t || t.type !== 'node') {
+              err(`${path}.${key}`, `${e} 不是框（node）；连到一个点请写坐标或锚点（如 'a.right'）`);
+              return null;
+            }
+            deps.push(e);
+            return { node: e, shape: t.shape ?? 'round' };
+          }
+          const p = point(`${path}.${key}`, e as Point, f, deps);
+          return p ? { p } : null;
+        };
+        const A = end('from');
+        const B = end('to');
+        const route = o.route ?? 'straight';
+        if (route !== 'straight' && route !== 'elbow' && route !== 'corner') err(`${path}.route`, "route 写 'straight'、'elbow' 或 'corner'");
+        const label = o.text === undefined ? null : textOf(`${path}.text`, o.text);
+        const arrow = o.arrow ?? 'end';
+        const cst = { ...st, fill: 'none' };
+        if (A && B)
+          draw = (v, an, out) => {
+            type End = NonNullable<typeof A>;
+            const geo = (e: End) => {
+              if ('p' in e) return { c: e.p!(v, an), box: null as Box | null, shape: '' };
+              const tl = an[`${e.node}.topLeft`];
+              const br = an[`${e.node}.bottomRight`];
+              const c = an[`${e.node}.center`];
+              if (!tl || !br || !c) throw new Error(`${path}：${e.node} 还没画出来`);
+              return { c, box: { x0: tl[0], y0: tl[1], x1: br[0], y1: br[1] } as Box | null, shape: e.shape as string };
+            };
+            const a = geo(A);
+            const b = geo(B);
+            // where the ray from the centre towards `to` leaves the outline
+            const cut = (g: ReturnType<typeof geo>, toward: [number, number]): [number, number] => {
+              if (!g.box) return g.c;
+              const [cx, cy] = g.c;
+              const dx = toward[0] - cx;
+              const dy = toward[1] - cy;
+              const hw = (g.box.x1 - g.box.x0) / 2;
+              const hh = (g.box.y1 - g.box.y0) / 2;
+              if (dx === 0 && dy === 0) return g.c;
+              let t: number;
+              if (g.shape === 'ellipse') t = 1 / Math.sqrt((dx * dx) / (hw * hw) + (dy * dy) / (hh * hh));
+              else t = Math.min(dx !== 0 ? hw / Math.abs(dx) : Infinity, dy !== 0 ? hh / Math.abs(dy) : Infinity);
+              return [cx + dx * t, cy + dy * t];
+            };
+            let pts: [number, number][];
+            if (route === 'straight') pts = [cut(a, b.c), cut(b, a.c)];
+            else if (route === 'corner') {
+              // one bend: out of the source's side facing the target, into the target's top or bottom
+              const dx = b.c[0] - a.c[0];
+              const dy = b.c[1] - a.c[1];
+              const s0 = cut(a, [a.c[0] + Math.sign(dx || 1), a.c[1]]);
+              const e0 = cut(b, [b.c[0], b.c[1] - Math.sign(dy || 1)]);
+              if (b.box && (s0[0] - b.box.x0) * (s0[0] - b.box.x1) <= 0) throw new Error(`${path}：route: 'corner' 的起点在终点框的正上下方，改用 'elbow' 或 'straight'`);
+              if (a.box && (e0[1] - a.box.y0) * (e0[1] - a.box.y1) <= 0) throw new Error(`${path}：route: 'corner' 的终点在起点框的正左右方，改用 'elbow' 或 'straight'`);
+              pts = [s0, [e0[0], s0[1]], e0];
+            } else {
+              const dx = b.c[0] - a.c[0];
+              const dy = b.c[1] - a.c[1];
+              if (Math.abs(dx) >= Math.abs(dy)) {
+                // out of the facing sides, horizontally; turn at the middle
+                const s = cut(a, [a.c[0] + Math.sign(dx || 1), a.c[1]]);
+                const e = cut(b, [b.c[0] - Math.sign(dx || 1), b.c[1]]);
+                const mx = (s[0] + e[0]) / 2;
+                pts = Math.abs(s[1] - e[1]) < 1e-9 ? [s, e] : [s, [mx, s[1]], [mx, e[1]], e];
+              } else {
+                const s = cut(a, [a.c[0], a.c[1] + Math.sign(dy || 1)]);
+                const e = cut(b, [b.c[0], b.c[1] - Math.sign(dy || 1)]);
+                const my = (s[1] + e[1]) / 2;
+                pts = Math.abs(s[0] - e[0]) < 1e-9 ? [s, e] : [s, [s[0], my], [e[0], my], e];
+              }
+            }
+            const w = cst.width ?? 0.5 * PT;
+            // arrow heads on the first/last segment, the line stopping at their base
+            const line = pts.map((p) => [...p] as [number, number]);
+            if (arrow === 'end' || arrow === 'both') line[line.length - 1] = arrowHead(pts[pts.length - 1], pts[pts.length - 2], w, out, cst.stroke!);
+            if (arrow === 'start' || arrow === 'both') line[0] = arrowHead(pts[0], pts[1], w, out, cst.stroke!);
+            out.item({ ...cst, d: polyline(line) });
+            out.extend(pts, w / 2);
+            out.path(pts);
+            out.anchor('start', pts[0]);
+            out.anchor('end', pts[pts.length - 1]);
+            // the label beside the middle of the longest segment
+            let best = 0;
+            for (let i = 1; i < pts.length - 1; i++) if (Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) > Math.hypot(pts[best + 1][0] - pts[best][0], pts[best + 1][1] - pts[best][1])) best = i;
+            const p = pts[best];
+            const q = pts[best + 1];
+            const mid: [number, number] = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+            out.anchor('middle', mid);
+            if (label) {
+              const horizontal = Math.abs(q[0] - p[0]) >= Math.abs(q[1] - p[1]);
+              if (horizontal) {
+                // the ink (descenders included) 0.8 mm clear of the line
+                const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
+                const probe = drawText(label, v, [0, 0], o, quiet, { anchor: 'middle', baseline: 'bottom' });
+                drawText(label, v, [mid[0], mid[1] - 0.8 - probe.y1], o, out, { anchor: 'middle', baseline: 'bottom' });
+              }
+              else drawText(label, v, [mid[0] + 1, mid[1]], o, out, { anchor: 'start', baseline: 'middle' });
+            }
+          };
+        break;
+      }
+      case 'events':
+      case 'intervals': {
+        if (!f.box || !f.xRange || !f.yRange || f.pieces) {
+          err(`${path}.frame`, '时间轴要画在数据坐标系里（x 是时间）');
+          break;
+        }
+        const items0 = Array.isArray(o.items) ? o.items : [];
+        if (!items0.length) err(`${path}.items`, '至少要有一项');
+        const time = (p: string, e: Expr) => scalar(p, e, f.x.dims, undefined, 'd');
+        const yv = o.y === undefined ? null : scalar(`${path}.y`, o.y, f.y.dims);
+        const B = f.box;
+        const yPage = (v: Values) => (yv ? f.toPage([f.xRange![0], yv(v)])[1] : o.type === 'events' ? B.y1 : (B.y0 + B.y1) / 2);
+        const inRange = (p: string, t: number) => {
+          const [lo, hi] = f.xRange!;
+          if (t < lo - 1e-9 * Math.abs(hi - lo) || t > hi + 1e-9 * Math.abs(hi - lo)) throw new Error(`${p} 在时间轴的范围之外`);
+        };
+        if (o.type === 'events') {
+          const items = items0 as { at: Expr; text: string }[];
+          const ats = items.map((it, k) => time(`${path}.items[${k}].at`, it.at));
+          const texts = items.map((it, k) => textOf(`${path}.items[${k}].text`, it.text));
+          const marker = o.marker ?? 'triangle';
+          if (ats.every(Boolean) && texts.every((t) => t !== null))
+            draw = (v, _an, out) => {
+              const y0 = yPage(v);
+              const size = 1.8;
+              const fillC = colour(o.fill) ?? colour(o.stroke) ?? colour(style.stroke) ?? '#000000';
+              const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
+              // labels in rows: each goes into the lowest row where it overlaps nothing already there
+              const rows: Box[][] = [];
+              const order = ats.map((a, k) => ({ k, t: a!(v) })).sort((p, q) => p.t - q.t);
+              for (const { k, t } of order) {
+                inRange(`${path}.items[${k}].at`, t);
+                const x = f.toPage([t, f.yRange![0]])[0];
+                const tip: [number, number] = [x, y0];
+                if (marker === 'triangle') {
+                  const tri: [number, number][] = [tip, [x - size / 2, y0 - size], [x + size / 2, y0 - size]];
+                  out.item({ d: polyline(tri, true), fill: fillC, stroke: 'none' });
+                  out.extend(tri);
+                } else if (marker === 'arrow') arrowHead(tip, [x, y0 - size * 2], (st.width ?? 0.5 * PT), out, fillC), out.item({ ...st, fill: 'none', d: polyline([[x, y0 - size * 2], [x, y0 - size * 0.8]]) });
+                else out.item({ ...st, fill: 'none', d: polyline([[x, y0], [x, y0 - size]]) });
+                out.anchor(`e${k + 1}`, tip);
+                const probe = drawText(texts[k]!, v, [x, 0], o, quiet, { anchor: 'middle', baseline: 'bottom' });
+                const h = probe.y1 - probe.y0;
+                let row = 0;
+                const top = (r: number) => y0 - size - 0.6 - r * (h + 0.5);
+                const boxAt = (r: number): Box => ({ x0: probe.x0, x1: probe.x1, y0: top(r) - h, y1: top(r) });
+                while ((rows[row] ?? []).some((b) => b.x0 < boxAt(row).x1 + 0.6 && boxAt(row).x0 < b.x1 + 0.6)) row++;
+                (rows[row] ??= []).push(boxAt(row));
+                if (row > 0) out.item({ ...st, fill: 'none', width: 0.35 * PT, stroke: PALETTE.gray, d: polyline([[x, y0 - size - 0.3], [x, top(row) + 0.2]]) });
+                drawText(texts[k]!, v, [x, top(row) - probe.y1], o, out, { anchor: 'middle', baseline: 'bottom' });
+              }
+            };
+        } else {
+          const items = items0 as { from: Expr; to: Expr; text?: string; fill?: string }[];
+          const spans = items.map((it, k) => [time(`${path}.items[${k}].from`, it.from), time(`${path}.items[${k}].to`, it.to)] as const);
+          const texts = items.map((it, k) => (it.text === undefined ? null : textOf(`${path}.items[${k}].text`, it.text)));
+          const height = o.height ?? 4;
+          if (spans.every(([a, b]) => a && b))
+            draw = (v, _an, out) => {
+              const yc = yPage(v);
+              const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
+              spans.forEach(([a, b], k) => {
+                const t0 = a!(v);
+                const t1 = b!(v);
+                inRange(`${path}.items[${k}].from`, t0);
+                inRange(`${path}.items[${k}].to`, t1);
+                if (!(t1 > t0)) throw new Error(`${path}.items[${k}]：to 要晚于 from`);
+                const x0 = f.toPage([t0, f.yRange![0]])[0];
+                const x1 = f.toPage([t1, f.yRange![0]])[0];
+                const fill = colour(items[k].fill) ?? colour(o.fill) ?? PALETTE.sky;
+                const r: [number, number][] = [[x0, yc - height / 2], [x1, yc - height / 2], [x1, yc + height / 2], [x0, yc + height / 2]];
+                out.item({ ...st, fill, d: polyline(r, true) });
+                out.extend(r, (st.width ?? 0) / 2);
+                out.anchor(`i${k + 1}`, [(x0 + x1) / 2, yc]);
+                const t = texts[k];
+                if (!t) return;
+                const probe = drawText(t, v, [0, 0], o, quiet, { anchor: 'middle', baseline: 'middle' });
+                const fits = probe.x1 - probe.x0 + 1 <= x1 - x0 && probe.y1 - probe.y0 + 0.4 <= height;
+                // inside in a colour readable on the fill, else above the bar
+                const lum = (() => {
+                  const m = /^#([0-9a-f]{6})$/i.exec(fill);
+                  if (!m) return 1;
+                  const c = parseInt(m[1], 16);
+                  return (0.2126 * ((c >> 16) & 255) + 0.7152 * ((c >> 8) & 255) + 0.0722 * (c & 255)) / 255;
+                })();
+                if (fits) drawText(t, v, [(x0 + x1) / 2, yc], { ...o, color: o.color ?? (lum < 0.5 ? '#FFFFFF' : '#000000') }, out, { anchor: 'middle', baseline: 'middle' });
+                else {
+                  const low = drawText(t, v, [0, 0], o, quiet, { anchor: 'middle', baseline: 'bottom' }).y1;
+                  drawText(t, v, [(x0 + x1) / 2, yc - height / 2 - 0.6 - low], o, out, { anchor: 'middle', baseline: 'bottom' });
+                }
+              });
+            };
+        }
+        break;
+      }
       case 'directLabels': {
         const entries = Array.isArray(o.entries) ? o.entries : [];
         if (!entries.length) err(`${path}.entries`, "要列出曲线和名字，例如 entries: [{ of: 'fast', text: '快' }]");

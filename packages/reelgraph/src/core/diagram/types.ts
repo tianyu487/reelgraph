@@ -233,6 +233,49 @@ export type Shape =
       dir?: 'auto' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
       length?: number;
     } & TextStyle)
+  /**
+   * A box with text (flowcharts, pipelines, cartoons): sized to its text plus `padding` unless `width`/`height`
+   * (mm) are given. Placed at `at`, or next to another node: `after` (to its right), `before`, `below`, `above`,
+   * `gap` mm apart (default 6), centred on it. Lines in `text` are separated by '\n'.
+   */
+  | (Base & {
+      type: 'node';
+      text: string;
+      at?: Point;
+      after?: string;
+      before?: string;
+      below?: string;
+      above?: string;
+      gap?: number;
+      width?: number;
+      height?: number;
+      padding?: readonly [number, number];
+      shape?: 'rect' | 'round' | 'ellipse' | 'pill';
+    } & TextStyle)
+  /**
+   * An arrow between two nodes (or points), from outline to outline. `route: 'elbow'` goes horizontally and
+   * vertically only (out of the facing sides); `route: 'corner'` bends once, leaving the source's side and
+   * entering the target's top or bottom; `text` is written beside its middle.
+   */
+  | (Base & {
+      type: 'connector';
+      from: string | Point;
+      to: string | Point;
+      route?: 'straight' | 'elbow' | 'corner';
+      arrow?: 'end' | 'start' | 'both' | 'none';
+      text?: string;
+    } & TextStyle)
+  /**
+   * Moments on a time axis (a timeline: dosing, sampling, surgery): a marker at each `at` (in the frame's x
+   * unit, e.g. '7 d') standing on height `y` (frame y, default its lower end) with its text above. Texts that
+   * would overlap go up a row.
+   */
+  | (Base & { type: 'events'; items: { at: Expr; text: string }[]; y?: Expr; marker?: 'triangle' | 'arrow' | 'tick' } & TextStyle)
+  /**
+   * Periods on a time axis: a bar from `from` to `to` at height `y` (frame y, default the middle), `height` mm
+   * tall (default 4), its text inside when it fits, else above.
+   */
+  | (Base & { type: 'intervals'; items: { from: Expr; to: Expr; text?: string; fill?: string }[]; y?: Expr; height?: number } & TextStyle)
   | (Base & { type: 'zoom'; to: string | string[]; /** Connecting lines: 'auto' (default) or 'none'. */ lines?: 'auto' | 'none' });
 
 /** One channel of a picture: a grayscale image (or one sample of a multi-sample image), its colour and display range. */

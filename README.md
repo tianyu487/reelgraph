@@ -485,6 +485,13 @@ ReelGraph 先按估计的边距排一次，字体加载后量出每个格子画�
 `callout` 画一段带箭头的说明，默认在八个方向（不够再加长箭头）里找第一个不压线、不压字的位置。
 示例见 `examples/figures/kinetics.ts`。
 
+### 示意图：流程图与时间线
+
+`node` 是一个按文字大小生成的框（圆角、直角、椭圆或胶囊形），可以用 `after` / `below` 等紧接在另一个框旁边；
+`connector` 从框的轮廓连到另一个框的轮廓，可走直线、`elbow`（两次直角转弯）或 `corner`（一次转弯，从顶部或底部进入）。
+时间线画在 x 轴为时间的坐标系里（单位可用 `d`、`week` 等）：`intervals` 画处理阶段，`events` 标出给药、取材等时刻，
+重叠的标注自动错开一行；超出时间轴的时间会报错。示例见 `examples/figures/protocol.ts`。
+
 ### 显著性标记
 
 `significance` 用图上同一批数据做两两检验（Welch / Student / 配对 t 检验、Mann–Whitney U），可做 Bonferroni、

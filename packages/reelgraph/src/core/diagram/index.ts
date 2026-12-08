@@ -83,6 +83,10 @@ export const scaleBar = make('scaleBar');
 export const zoom = make('zoom');
 export const directLabels = make('directLabels');
 export const callout = make('callout');
+export const node = make('node');
+export const connector = make('connector');
+export const events = make('events');
+export const intervals = make('intervals');
 
 /** A raster image for `images`: image(pic, { pixelSize: '0.325 um', source: '…' }), pic from import pic from './x.tif?inline'. */
 export function image(src: string, options: Omit<ImageSpec, 'type' | 'src'> = {}): ImageSpec {

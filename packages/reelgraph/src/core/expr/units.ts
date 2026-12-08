@@ -85,6 +85,9 @@ export const UNITS: Readonly<Record<string, UnitDef>> = {
   ns: { mul: 1, div: 1e9, dims: TIME },
   min: { mul: 60, div: 1, dims: TIME },
   h: { mul: 3600, div: 1, dims: TIME },
+  // calendar units for timelines: exact multiples of the second (no years or months: their length varies)
+  d: { mul: 86400, div: 1, dims: TIME },
+  week: { mul: 604800, div: 1, dims: TIME },
   Hz: { mul: 1, div: 1, dims: d(0, 0, -1) },
   kHz: { mul: 1e3, div: 1, dims: d(0, 0, -1) },
   MHz: { mul: 1e6, div: 1, dims: d(0, 0, -1) },

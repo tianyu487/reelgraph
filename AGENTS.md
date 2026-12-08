@@ -72,3 +72,6 @@ built through `bindScene`) are in `build.ts`, tested in `tests/diagram-annotate.
 the brackets in `src/core/diagram/significance.ts`; `tests/significance.test.ts` compares P values with scipy
 (`tests/numeric/significance.py` regenerates `significance.json`) and measures the bracket placement.
 Both package versions move together (see the `version` fields).
+Schematic parts (`node`, `connector`, `events`, `intervals`) are in `build.ts`; `tests/diagram-schematic.test.ts` checks
+box sizes and gaps, outline cuts (rectangle and ellipse), elbow and corner routes and timeline positions against
+values worked out from the geometry. Calendar units `d` and `week` are in `src/core/expr/units.ts`.

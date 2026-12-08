@@ -193,6 +193,14 @@ figures with your own SVG or components: the diagram engine checks units and geo
   `callout({ frame, to: [x, y] or an anchor, text: '…' })` draws the note with an arrow; `dir: 'auto'` (default)
   takes the first of eight directions (and then longer arrows) where note and arrow cross no line or text drawn
   before it, so declare callouts after the curves and labels they must avoid. Give `dir: 'ne'` etc. to fix it.
+- Schematics: flowcharts are `node({ at: [x, y] or after/before/below/above: 'other', gap, text: 'line 1\nline 2',
+  shape: 'round' | 'rect' | 'ellipse' | 'pill' })` (sized to its text; anchors center, left, right, top, bottom, corners)
+  and `connector({ from: 'a', to: 'b', route: 'straight' | 'elbow' | 'corner', arrow, text, dash })` (outline to outline;
+  `elbow` turns twice half way, `corner` bends once into the target's top or bottom). Chain nodes with `after`
+  rather than typing coordinates. Timelines go in a frame whose x is time (`x: { range: ['0 week', '24 week'] }`;
+  units `s`, `min`, `h`, `d`, `week`, no months or years): `intervals({ frame, items: [{ from, to, text, fill }] })`
+  draws periods (text inside when it fits), `events({ frame, items: [{ at, text }] })` marks moments (labels that
+  would overlap go up a row). A time outside the axis is an error.
 - Fit confidence band: `band({ fit: 'damp', level: 0.95 })` (Student t with the fit's degrees of
   freedom when no σ column was given, the normal quantile when it was) or `sigma: 1` (±1σ).
   Say in the figure or caption which one it is.

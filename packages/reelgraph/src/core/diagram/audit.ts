@@ -307,14 +307,44 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>): string
       .filter((t) => pictures.some(([x, y, w, h]) => t.box.x0 >= x && t.box.x1 <= x + w && t.box.y0 >= y && t.box.y1 <= y + h))
       .map((t) => t.id),
   );
-  for (const i of scene.items) {
-    if (i.aux || !(i.text || i.body) || onPicture.has(i.id)) continue;
+  // opaque axis-aligned rectangles (bars, timeline periods, rect nodes) in drawing order: text lying wholly
+  // inside the last one drawn before it is read against its fill, not the page
+  const rects: { k: number; fill: string; x0: number; y0: number; x1: number; y1: number }[] = [];
+  scene.items.forEach((i, k) => {
+    if (i.text || i.body || i.image || i.transform || !i.d || !i.fill || !hex(i.fill) || (i.opacity ?? 1) < 1) return;
+    if (!/^[MLZ\d\s.,-]+$/i.test(i.d)) return;
+    const nums = (i.d.match(/-?\d*\.?\d+(?:e-?\d+)?/gi) ?? []).map(Number);
+    if (nums.length < 8 || nums.length > 10) return;
+    const xs = nums.filter((_, j) => j % 2 === 0).slice(0, 4);
+    const ys = nums.filter((_, j) => j % 2 === 1).slice(0, 4);
+    const ux = [...new Set(xs)];
+    const uy = [...new Set(ys)];
+    if (ux.length !== 2 || uy.length !== 2) return;
+    rects.push({ k, fill: i.fill.toLowerCase(), x0: Math.min(...ux), x1: Math.max(...ux), y0: Math.min(...uy), y1: Math.max(...uy) });
+  });
+  const records = scene.texts ?? [];
+  const pairs = new Map<string, [number, number, number]>();
+  scene.items.forEach((i, k) => {
+    if (i.aux || !(i.text || i.body) || onPicture.has(i.id)) return;
     const c = (i.color ?? i.fill ?? '').toLowerCase();
-    if (hex(c)) (textColours.get(c) ?? textColours.set(c, new Set()).get(c)!).add(i.id);
-  }
-  for (const [c, ids] of textColours) {
-    const r = contrast(hex(c)!, [255, 255, 255]);
-    if (r < 4.5) notes.push(`文字颜色 ${c}（${[...ids].join('、')}）与白底的对比度是 ${r.toFixed(2)}:1，低于 WCAG AA 对正文的 4.5:1，印刷后可能看不清`);
+    const rgb = hex(c);
+    if (!rgb) return;
+    const content = i.text?.content;
+    // the record this run belongs to: same object and text, and the run's origin inside its box
+    const at = /translate\(([-\d.e]+)[ ,]+([-\d.e]+)\)/.exec(i.transform ?? '');
+    const cands = records.filter((t) => t.id === i.id && (content === undefined || t.content.includes(content)));
+    const box = (at ? cands.find((t) => +at[1] >= t.box.x0 - 0.5 && +at[1] <= t.box.x1 + 0.5 && +at[2] >= t.box.y0 - 2 && +at[2] <= t.box.y1 + 2) : undefined)?.box ?? (cands.length === 1 ? cands[0].box : undefined);
+    const under = box ? [...rects].reverse().find((r) => r.k < k && box.x0 >= r.x0 && box.x1 <= r.x1 && box.y0 >= r.y0 && box.y1 <= r.y1) : undefined;
+    const bg = under ? under.fill : '#ffffff';
+    const key = `${c}|${bg}`;
+    (textColours.get(key) ?? textColours.set(key, new Set()).get(key)!).add(i.id);
+    pairs.set(key, rgb);
+  });
+  for (const [key, ids] of textColours) {
+    const [c, bg] = key.split('|');
+    const r = contrast(pairs.get(key)!, hex(bg)!);
+    const on = bg === '#ffffff' ? '白底' : `底色 ${bg}`;
+    if (r < 4.5) notes.push(`文字颜色 ${c}（${[...ids].join('、')}）与${on}的对比度是 ${r.toFixed(2)}:1，低于 WCAG AA 对正文的 4.5:1，印刷后可能看不清`);
   }
   // one colour per data object (its stroke, else its fill), and how else it is told apart: the kind
   // of mark (line, marker, area, bar) and the dash. Two objects that differ there need no colour.

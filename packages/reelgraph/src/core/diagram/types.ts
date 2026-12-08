@@ -138,6 +138,28 @@ export type Shape =
       whisker?: number | 'range';
       size?: number;
     })
+  /**
+   * Significance brackets between groups (as boxplot: `data`, `column`, `by`, `groups` at x = 1, 2, … or
+   * `at`). The tests run on the data (default Welch's t; `paired` names the column that pairs rows for
+   * test 'paired'); with several pairs `adjust` is required. `show`: 'p' (P = 0.003, P < 0.001) or 'stars'.
+   * Brackets sit above what the objects listed before it in the same frame draw (or `above`), stacked.
+   * Templates: {id:method}, {id:method_en}, {id:p1}, {id:stars1}, …
+   */
+  | (Base & {
+      type: 'significance';
+      data: string;
+      column: string;
+      by: string;
+      groups: string[];
+      at?: readonly Expr[];
+      pairs: readonly (readonly [string, string])[];
+      test?: 'welch' | 'student' | 'paired' | 'mannwhitney';
+      alternative?: 'two-sided' | 'less' | 'greater';
+      adjust?: 'none' | 'bonferroni' | 'holm' | 'bh';
+      show?: 'p' | 'stars';
+      paired?: string;
+      above?: string[];
+    } & TextStyle)
   | (Base & { type: 'panelLabels'; of: string[]; format?: string; start?: number } & TextStyle)
   /** A function of `var` (default x) over `range`; or, with `fit`, a fit's curve (default range: its data). */
   | (Base & { type: 'plot'; fn?: string; fit?: string; var?: string; range?: readonly [Expr, Expr] })
@@ -193,6 +215,24 @@ export type Shape =
    * a magnified inset. Both frames must use the same units; `to`'s ranges must lie inside this frame's.
    * Several frames showing the same region (one per channel) are joined as one block: `to: ['b', 'c']`.
    */
+  /**
+   * Names written at the ends of curves instead of a legend, in each curve's colour. Labels that would
+   * collide are spread apart (order kept, as little movement as possible), with a thin leader line when
+   * one moved more than 0.8 mm.
+   */
+  | (Base & { type: 'directLabels'; entries: { of: string; text: string }[]; at?: 'end' | 'start'; /** mm from the curve end. Default 1. */ gap?: number } & TextStyle)
+  /**
+   * A note with an arrow pointing at `to`. `dir: 'auto'` (default) tries eight directions and takes the first
+   * where the note and its arrow cross no line, text or box edge drawn before it (put callouts after what
+   * they must avoid); or give a direction. `length`: arrow length in mm (default 5).
+   */
+  | (Base & {
+      type: 'callout';
+      to: Point;
+      text: string;
+      dir?: 'auto' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
+      length?: number;
+    } & TextStyle)
   | (Base & { type: 'zoom'; to: string | string[]; /** Connecting lines: 'auto' (default) or 'none'. */ lines?: 'auto' | 'none' });
 
 /** One channel of a picture: a grayscale image (or one sample of a multi-sample image), its colour and display range. */
@@ -246,6 +286,11 @@ export interface AxisSpec {
   /** '.1f' etc. */
   format?: string;
   title?: string;
+  /**
+   * Plot frames: distance (mm) from the box edge to the title, at least; the layout sets it so the titles
+   * of a column (or row) line up. Never closer than the tick numbers allow.
+   */
+  titleOffset?: number;
 }
 
 /** Data from a CSV file. Values as written, with the unit of each column. */

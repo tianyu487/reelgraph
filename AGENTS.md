@@ -65,5 +65,10 @@ checks every pixel against `tests/images/make.py`, and the visual test measures 
 checks the PDF keeps each image at its own pixel count (`pdfimages`).
 Grid layout (`layout`, frames with `cell`) is in `src/core/diagram/layout.ts`: compileDiagram places cells with guessed
 margins, prepareDiagram measures what each cell draws outside its data area and compiles again until the margins
-settle (`c.layout.done`); `tests/diagram-layout.test.ts` checks alignment and that nothing of one cell reaches another.
+settle (`c.layout.done`), axis titles of a column/row included (`titleOffset`); `tests/diagram-layout.test.ts` checks
+alignment and that nothing of one cell reaches another. `directLabels` and `callout` (which looks at the scene being
+built through `bindScene`) are in `build.ts`, tested in `tests/diagram-annotate.test.ts`. Significance tests
+(Welch, Student, paired t, Mann–Whitney exact/asymptotic, Bonferroni/Holm/BH) are in `src/core/numeric/tests.ts` and
+the brackets in `src/core/diagram/significance.ts`; `tests/significance.test.ts` compares P values with scipy
+(`tests/numeric/significance.py` regenerates `significance.json`) and measures the bracket placement.
 Both package versions move together (see the `version` fields).

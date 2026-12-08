@@ -29,7 +29,9 @@ panels). Read it first. This skill is the workflow around it.
    the figure.
 4. **Build it**: a `layout` grid with frames placed by `cell` for any figure of more than one panel
    (it lines up the axes boxes and images for you), plot frames for data, `axes`,
-   `legend`, `panelLabels` (never panel letters with `label`). Write objects out; use `repeat`
+   `directLabels` (curves named at their ends; better than a legend when they end apart) or `legend`,
+   `callout` for arrows to features, `significance` for P values between groups (computed from the
+   data; never typed), `panelLabels` (never panel letters with `label`). Write objects out; use `repeat`
    instead of loops. Add `checks` for every physical assumption the drawing makes.
 5. **Run the check and read every line**: `npx reelgraph check` (add `--json` to parse it). Fix
    what fails by changing the figure or the parameter ranges, never by deleting a check, setting

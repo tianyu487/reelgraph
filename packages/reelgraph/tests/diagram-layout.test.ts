@@ -94,6 +94,13 @@ describe('grid layout', () => {
     // the letters of the lower row sit below everything of the upper row
     const upper = reach(['axA', 'axB']);
     expect(Math.min(...letters.slice(2).map((t) => t.box.y0))).toBeGreaterThanOrEqual(upper.y1 - 1e-6);
+    // axis titles line up: 'Signal' (a) and the untitled c share nothing, but b's 'Counts' (wide numbers)
+    // and d's 'Voltage (V)' sit at one distance from their (aligned) boxes; c's and d's x titles share a row
+    const an = scene!.anchors;
+    expect(an['axB.leftTitle'][0]).toBeCloseTo(an['axD.leftTitle'][0], 9);
+    expect(an['axC.bottomTitle'][1]).toBeCloseTo(an['axD.bottomTitle'][1], 9);
+    // the wider tick numbers of b decide: d's title moved out to b's distance, not the other way
+    expect(B.x0 - an['axB.leftTitle'][0]).toBeGreaterThan(D.x0 - an['axD.leftTitle'][0] - 1e-9);
     // and the collision check is satisfied
     expect(scene!.checks.filter((k) => !k.ok)).toEqual([]);
   });

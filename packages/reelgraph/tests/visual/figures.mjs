@@ -78,6 +78,28 @@ function compare(a, b) {
  */
 const RENDERER_MAX_SHARE = 0.5;
 
+/**
+ * Ink pixels (darker than mid-grey) of one image with no ink within one pixel in the other, both ways.
+ * Glyphs that a rasteriser placed a pixel off cost nothing; a misplacement of two pixels or more counts.
+ */
+function inkMisses(a, b) {
+  const w = Math.min(a.width, b.width), h = Math.min(a.height, b.height);
+  const ink = (p, x, y) => {
+    const k = (y * p.width + x) * 4;
+    return 0.299 * p.data[k] + 0.587 * p.data[k + 1] + 0.114 * p.data[k + 2] < 128;
+  };
+  let misses = 0;
+  for (const [p, q] of [[a, b], [b, a]])
+    for (let y = 1; y < h - 1; y++)
+      for (let x = 1; x < w - 1; x++) {
+        if (!ink(p, x, y)) continue;
+        let near = false;
+        for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1 && !near; dx++) near = ink(q, x + dx, y + dy);
+        if (!near) misses++;
+      }
+  return misses;
+}
+
 function compareRenderers(a, b) {
   const w = Math.min(a.width, b.width) - 2, h = Math.min(a.height, b.height) - 2;
   const cut = (p, dx, dy) => {
@@ -208,9 +230,28 @@ export async function checkFigures({ update = false } = {}) {
         if (missing.length) problems.push(`PDF 里提取不到文字：${missing.join('、')}`);
         const base = path.join(out, `${f.id}-pdf`);
         execFileSync('pdftoppm', ['-r', String(DPI), '-png', '-singlefile', pdfFile, base]);
-        const { bad, limit, diff } = compareRenderers(PNG.sync.read(fs.readFileSync(`${base}.png`)), png);
+        const pdfPng = PNG.sync.read(fs.readFileSync(`${base}.png`));
+        const { bad, limit, diff } = compareRenderers(pdfPng, png);
         console.log(`    PDF 栅格与 PNG 比较：不同的像素 ${bad}（上限 ${limit}：错开 1 像素时最少 ${limit * 2} 的一半）`);
+        // a pixel off at 300 dpi may be the rasteriser rounding glyph positions (poppler snaps baselines,
+        // glyph by glyph): then every ink pixel still has ink within one pixel, at 300 dpi and at twice
+        // that. Measured on stats at 600 dpi: as placed 104 missing ink pixels, moved 1 px (0.042 mm) 8421,
+        // 2 px 48065; the limit (half the 1-px-shift count at 300 dpi, 2688 there) catches both.
+        let rounding = false;
         if (bad > limit) {
+          const m1 = inkMisses(pdfPng, png);
+          let m2 = Infinity;
+          if (m1 <= limit) {
+            const hi = path.join(out, 'hi');
+            fs.mkdirSync(hi, { recursive: true });
+            await writeFigures([f], { outDir: hi, formats: ['png'], dpi: 2 * DPI });
+            execFileSync('pdftoppm', ['-r', String(2 * DPI), '-png', '-singlefile', pdfFile, path.join(hi, `${f.id}-pdf`)]);
+            m2 = inkMisses(PNG.sync.read(fs.readFileSync(path.join(hi, `${f.id}-pdf.png`))), PNG.sync.read(fs.readFileSync(path.join(hi, `${f.id}.png`))));
+          }
+          rounding = m1 <= limit && m2 <= limit;
+          console.log(`    逐像素有差别；允许 1 像素取整后：${DPI} dpi 缺 ${m1} 个墨点，${2 * DPI} dpi 缺 ${Number.isFinite(m2) ? m2 : '—'} 个${rounding ? '：是栅格化取整，不是位置偏差' : ''}`);
+        }
+        if (bad > limit && !rounding) {
           fs.mkdirSync(resultDir, { recursive: true });
           fs.writeFileSync(path.join(resultDir, `figure-${f.id}-pdf-vs-png.png`), PNG.sync.write(diff));
           problems.push(`PDF 和 PNG 不一致（${bad} 个像素）：文字位置或字形不同`);

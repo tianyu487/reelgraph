@@ -34,9 +34,10 @@ import { decimalsFor, linearTicks, logTicks, niceStep } from './ticks';
 import { COLORMAPS, colourAt } from './colormaps';
 import { contourLines } from './contour';
 import { boxStats } from './boxstats';
-import { applyLayout, guessMargins, type Margins } from './layout';
+import { compileSignificance, fillSignificance } from './significance';
+import { applyLayout, guessMargins, withTitles, type Margins, type TitleOffsets } from './layout';
 import { decodeImage, fullScale, pngDataUri, renderWindow, type ChannelPlan, type DecodedImage } from './raster';
-import { textCollisions, type TextRecord } from './audit';
+import { segmentHitsBox, segmentsCross, segmentsOf, textCollisions, type TextRecord } from './audit';
 import { normalQuantile, studentQuantile } from '../numeric/stats';
 import type { FitResult } from '../numeric/fit';
 import { n, polyline } from './svgpath';
@@ -337,6 +338,8 @@ export interface CompiledDiagram {
   checkInfo: CheckInfo[];
   /** Internal: where pointOn reads outlines while a scene is built. */
   bindPaths(paths: Record<string, [number, number][][]>): void;
+  /** Internal: the scene being built, for objects that place themselves around what is already drawn (callout). */
+  bindScene(scene: Scene | null): void;
   /** Internal: objects the checks look at (filled on first use). */
   checkObjects?: Set<string>;
   /** Internal: the last drawing of each object that does not change with time, with the parameter values it was drawn for. */
@@ -346,7 +349,7 @@ export interface CompiledDiagram {
   /** The diagram as written, when `asset` has its layout applied (frames with boxes). */
   source?: DiagramAsset;
   /** Grid layout: the margins it was placed with, the data area of each cell, and whether they settled. */
-  layout?: { margins: Record<string, Margins>; boxes: Record<string, Box>; done: boolean; /** Images that do not fill their cells, and the height that would. */ notes: string[] };
+  layout?: { margins: Record<string, Margins>; titles: TitleOffsets; boxes: Record<string, Box>; done: boolean; /** Images that do not fill their cells, and the height that would. */ notes: string[] };
 }
 
 const ANCHOR = /^([\p{L}_][\p{L}\p{N}_]*)\.([\p{L}_][\p{L}\p{N}_]*)$/u;
@@ -360,7 +363,7 @@ function intersects(a: Box, b: Box) {
  * guessed margins; prepareDiagram measures what each cell draws outside its data area and compiles again
  * until the boxes settle (`layout.done`).
  */
-export function compileDiagram(source: DiagramAsset, options: { margins?: Record<string, Margins> } = {}): CompiledDiagram {
+export function compileDiagram(source: DiagramAsset, options: { margins?: Record<string, Margins>; titles?: TitleOffsets } = {}): CompiledDiagram {
   const cellFrames = Object.entries(source.frames ?? {}).filter(([, f]) => f && 'cell' in f);
   if (!source.layout) {
     const c = compileAsset(source);
@@ -370,7 +373,7 @@ export function compileDiagram(source: DiagramAsset, options: { margins?: Record
   const margins = options.margins ?? guessMargins(source);
   let placed: ReturnType<typeof applyLayout>;
   try {
-    placed = applyLayout(source, margins, (v) => constantQuantity(v).value);
+    placed = applyLayout(withTitles(source, options.titles ?? {}), margins, (v) => constantQuantity(v).value);
   } catch (e) {
     const c = compileAsset({ ...source, frames: Object.fromEntries(Object.entries(source.frames ?? {}).filter(([, f]) => !(f && 'cell' in f))) });
     c.errors.unshift(`layout：${e instanceof Error ? e.message : String(e)}`);
@@ -378,7 +381,7 @@ export function compileDiagram(source: DiagramAsset, options: { margins?: Record
   }
   const c = compileAsset(placed.asset);
   c.source = source;
-  c.layout = { margins, boxes: placed.boxes, done: !cellFrames.length, notes: placed.notes };
+  c.layout = { margins, titles: options.titles ?? {}, boxes: placed.boxes, done: !cellFrames.length, notes: placed.notes };
   return c;
 }
 
@@ -386,6 +389,8 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
   const errors: string[] = [];
   const err = (path: string, message: string) => errors.push(`${path}：${message}`);
   const texts: string[] = [];
+  /** Placeholders of significance objects ({sig:method}, {sig:p1}, …), filled when they compile. */
+  const sigRegistry = new Map<string, Record<string, string>>();
   let hasMath = false;
 
   if (asset.schema !== 1) err('schema', `不认识的格式版本 ${JSON.stringify(asset.schema)}，当前版本是 1`);
@@ -440,6 +445,8 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
   let collect: Set<string> | null = null;
   /** Outlines of the scene being built, for pointOn. */
   let livePaths: Record<string, [number, number][][]> = {};
+  /** The scene being built (callouts look at what is drawn before them). */
+  let liveScene: Scene | null = null;
   const scalar = (path: string, e: Expr | undefined, dims: Dims, fallback?: number, unitHint = 'cm'): Num | null => {
     if (e === undefined) {
       if (fallback !== undefined) return () => fallback;
@@ -563,7 +570,7 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
     // placeholders (outside formulas) are checked against the model now, filled in when drawing
     for (const m of parts.filter((_, i) => i % 2 === 0).join(' ').matchAll(/\{([^{}]*)\}/g)) {
       const name = /^\s*([\p{L}_][\p{L}\p{N}_]*)/u.exec(m[1])?.[1];
-      if (name && !model.quantities.has(name) && !model.fits.has(name)) err(path, `占位符 {${m[1]}} 里的 ${name} 不存在`);
+      if (name && !model.quantities.has(name) && !model.fits.has(name) && (asset.objects?.[name] as { type?: string } | undefined)?.type !== 'significance') err(path, `占位符 {${m[1]}} 里的 ${name} 不存在`);
       else if (name) collect?.add(name);
     }
     return template;
@@ -582,7 +589,7 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
     const weight = ts.weight ?? 400;
     const color = colour(ts.color) ?? colour(style.stroke) ?? '#000000';
     // placeholders are filled in plain text only: inside $…$ braces belong to TeX
-    const segments = splitMath(template).map((seg, i) => (i % 2 === 0 ? formatTemplate(seg, model, v) : seg));
+    const segments = splitMath(template).map((seg, i) => (i % 2 === 0 ? formatTemplate(fillSignificance(seg, sigRegistry), model, v) : seg));
     const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; inkUp?: number; inkDown?: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[] }[] = [];
     out.textSize(size / PT);
     segments.forEach((seg, i) => {
@@ -945,8 +952,11 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
               : outward > 0 ? Math.max(...boxes.map((b) => b.x1)) : Math.min(...boxes.map((b) => b.x0))
             : edge + outward * labelGap;
           const gap = 1.0 * outward;
-          if (horizontal) drawText(title, v, [(B.x0 + B.x1) / 2, reach + gap], { ...o, size: tickSize }, out, { anchor: 'middle', baseline: outward > 0 ? 'top' : 'bottom' });
-          else drawText(title, v, [reach + gap, (B.y0 + B.y1) / 2], { ...o, size: tickSize }, out, { anchor: 'middle', baseline: outward > 0 ? 'top' : 'bottom', rotate: -90 });
+          // the layout may ask for a larger distance from the box edge, so titles of a column (row) line up
+          const at = spec.titleOffset !== undefined && Math.abs(spec.titleOffset) > Math.abs(reach + gap - edge) ? edge + outward * Math.abs(spec.titleOffset) : reach + gap;
+          if (horizontal) drawText(title, v, [(B.x0 + B.x1) / 2, at], { ...o, size: tickSize }, out, { anchor: 'middle', baseline: outward > 0 ? 'top' : 'bottom' });
+          else drawText(title, v, [at, (B.y0 + B.y1) / 2], { ...o, size: tickSize }, out, { anchor: 'middle', baseline: outward > 0 ? 'top' : 'bottom', rotate: -90 });
+          out.anchor(`${side}Title`, horizontal ? [(B.x0 + B.x1) / 2, at] : [at, (B.y0 + B.y1) / 2]);
         }
       }
       out.anchor('bottomLeft', [B.x0, B.y1]);
@@ -1709,6 +1719,30 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
         }
         break;
       }
+      case 'significance': {
+        // tests and bracket placement: significance.ts
+        const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
+        const sig = compileSignificance({
+          id: path.replace(/^objects\./, ''),
+          path,
+          o,
+          f,
+          deps,
+          st,
+          asset,
+          tables,
+          err,
+          column: (p, table, col) => column(p, table, col, f.y.dims),
+          xValue: (p, e) => scalar(p, e, f.x.dims),
+          drawText: (text, v, at, ts, out, d) => drawText(text.replace(/[{}]/g, (ch) => ch + ch), v, at, ts, out as Out, d),
+          measureText: (text, v, ts) => drawText(text.replace(/[{}]/g, (ch) => ch + ch), v, [0, 0], ts, quiet, { anchor: 'middle', baseline: 'bottom' }),
+          drawn: () => liveScene && { items: liveScene.items, texts: liveScene.texts ?? [] },
+          texts,
+          registry: sigRegistry,
+        });
+        if (sig) draw = sig as Draw;
+        break;
+      }
       case 'heatmap': {
         if (!f.box) {
           err(path, '热图要画在数据坐标系（frame({ box, x, y })）里');
@@ -1935,6 +1969,156 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
           out.anchor('center', [x0 + L / 2, y0 + thick / 2]);
           if (text) drawText(text.replace(/[{}]/g, (c) => c + c), v, [x0 + L / 2, bottom ? y0 - 0.6 : y0 + thick + 0.6], { size: o.size, color: o.color ?? 'white', weight: 400 }, out, { anchor: 'middle', baseline: bottom ? 'bottom' : 'top' });
         };
+        break;
+      }
+      case 'directLabels': {
+        const entries = Array.isArray(o.entries) ? o.entries : [];
+        if (!entries.length) err(`${path}.entries`, "要列出曲线和名字，例如 entries: [{ of: 'fast', text: '快' }]");
+        const end = o.at ?? 'end';
+        const ok = entries.every((e, k) => {
+          const t = asset.objects[e.of] as DiagramObject | undefined;
+          if (!t) err(`${path}.entries[${k}].of`, `没有对象 ${e.of}`);
+          else if (!['plot', 'dataLine', 'line', 'polyline', 'arc'].includes(t.type)) err(`${path}.entries[${k}].of`, `${e.of} 不是曲线（plot、dataLine、line…）`);
+          else {
+            deps.push(e.of);
+            return true;
+          }
+          return false;
+        });
+        const texts = entries.map((e, k) => textOf(`${path}.entries[${k}].text`, e.text));
+        const gap = o.gap ?? 1;
+        if (ok && texts.every((t) => t !== null))
+          draw = (v, an, out) => {
+            const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
+            const sign = end === 'end' ? 1 : -1;
+            // where each name wants to be, and how tall it is
+            const wants = entries.map((e, k) => {
+              const p = an[`${e.of}.${end}`];
+              if (!p) throw new Error(`${path}：${e.of} 没有${end === 'end' ? '终' : '起'}点`);
+              const target = asset.objects[e.of] as Style;
+              const colourOf = colour(o.color) ?? colour(target.stroke) ?? colour(style.stroke) ?? '#000000';
+              const b = drawText(texts[k]!, v, [0, 0], { ...o, color: colourOf }, quiet, { anchor: 'start', baseline: 'middle' });
+              return { k, p, h: b.y1 - b.y0, colour: colourOf };
+            });
+            // 1-D placement: keep the order of the curve ends, push apart overlapping names by the least
+            // total squared movement (pool adjacent violators over the cumulative spacing)
+            const order = [...wants].sort((a, b) => a.p[1] - b.p[1]);
+            const space = 0.3;
+            const offs: number[] = [0];
+            for (let i = 1; i < order.length; i++) offs.push(offs[i - 1] + (order[i - 1].h + order[i].h) / 2 + space);
+            const blocks: { sum: number; n: number; from: number }[] = [];
+            order.forEach((w, i) => {
+              blocks.push({ sum: w.p[1] - offs[i], n: 1, from: i });
+              while (blocks.length > 1 && blocks[blocks.length - 2].sum / blocks[blocks.length - 2].n > blocks[blocks.length - 1].sum / blocks[blocks.length - 1].n) {
+                const b = blocks.pop()!;
+                blocks[blocks.length - 1].sum += b.sum;
+                blocks[blocks.length - 1].n += b.n;
+              }
+            });
+            const ys: number[] = [];
+            for (const b of blocks) for (let j = 0; j < b.n; j++) ys.push(b.sum / b.n + offs[b.from + j]);
+            order.forEach((w, i) => {
+              const y = ys[i];
+              const x = w.p[0] + sign * gap;
+              const moved = Math.abs(y - w.p[1]) > 0.8;
+              // a moved name gets a leader from near the curve end
+              const tx = moved ? x + sign * 1.2 : x;
+              if (moved) out.item({ ...strokeStyle(o, { stroke: w.colour, width: 0.5 * PT }), dash: undefined, fill: 'none', d: polyline([[w.p[0] + sign * 0.4, w.p[1]], [tx - sign * 0.3, y]]) });
+              const b = drawText(texts[w.k]!, v, [tx, y], { ...o, color: w.colour }, out, { anchor: end === 'end' ? 'start' : 'end', baseline: 'middle' });
+              out.anchor(`label${w.k + 1}`, [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]);
+            });
+          };
+        break;
+      }
+      case 'callout': {
+        const to = point(`${path}.to`, o.to, f, deps);
+        const text = textOf(`${path}.text`, o.text);
+        if (text === null) err(`${path}.text`, '缺少文字');
+        const DIRS = { ne: [1, -1], nw: [-1, -1], e: [1, 0], w: [-1, 0], n: [0, -1], se: [1, 1], sw: [-1, 1], s: [0, 1] } as const;
+        const dir = o.dir ?? 'auto';
+        if (dir !== 'auto' && !(dir in DIRS)) err(`${path}.dir`, `dir 写 'auto' 或 ${Object.keys(DIRS).join('、')}`);
+        const baseLength = o.length ?? 5;
+        // it avoids what is drawn before it: depend on those objects (they draw first, and their parameters key the cache)
+        const self = path.replace(/^objects\./, '');
+        for (const [other, ob] of Object.entries(asset.objects ?? {})) {
+          if (other === self) break;
+          if (ob && ob.type !== 'panelLabels') deps.push(other);
+        }
+        if (to && text !== null)
+          draw = (v, an, out) => {
+            const target = to(v, an);
+            const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
+            const probe = drawText(text, v, [0, 0], o, quiet, { anchor: 'start', baseline: 'top' });
+            const tw = probe.x1 - probe.x0;
+            const th = probe.y1 - probe.y0;
+            // a candidate: the arrow from its tail to 0.6 mm short of the target, the text beyond the tail
+            const place = (d: readonly [number, number], length = baseLength) => {
+              const n = Math.hypot(d[0], d[1]);
+              const ux = d[0] / n;
+              const uy = d[1] / n;
+              const tail: [number, number] = [target[0] + ux * length, target[1] + uy * length];
+              const head: [number, number] = [target[0] + ux * 0.6, target[1] + uy * 0.6];
+              const x0 = ux > 0.3 ? tail[0] + 0.5 : ux < -0.3 ? tail[0] - 0.5 - tw : tail[0] - tw / 2;
+              const y0 = uy > 0.3 ? tail[1] + 0.5 : uy < -0.3 ? tail[1] - 0.5 - th : tail[1] - th / 2;
+              return { tail, head, box: { x0, y0, x1: x0 + tw, y1: y0 + th } };
+            };
+            const bounds = f.box ?? { x0: 0, y0: 0, x1: size.width, y1: size.height };
+            const cost = (cand: ReturnType<typeof place>) => {
+              const b = cand.box;
+              let k = 0;
+              if (b.x0 < bounds.x0 || b.y0 < bounds.y0 || b.x1 > bounds.x1 || b.y1 > bounds.y1) k += 100;
+              const sc = liveScene;
+              if (!sc) return k;
+              const grow = { x0: b.x0 - 0.3, y0: b.y0 - 0.3, x1: b.x1 + 0.3, y1: b.y1 + 0.3 };
+              for (const t of sc.texts ?? []) if (t.box.x0 < grow.x1 && grow.x0 < t.box.x1 && t.box.y0 < grow.y1 && grow.y0 < t.box.y1) k += 10;
+              for (const i of sc.items) {
+                if (i.aux || !i.d || i.text || i.body || i.image) continue;
+                if (i.transform && !/^translate\(/.test(i.transform)) continue;
+                const m = i.transform ? /^translate\((-?[\d.]+) (-?[\d.]+)\)$/.exec(i.transform) : null;
+                const dx = m ? Number(m[1]) : 0;
+                const dy = m ? Number(m[2]) : 0;
+                for (const [a, b2, c2, d2] of segmentsOf(i.d)) {
+                  const sgm: [number, number, number, number] = [a + dx, b2 + dy, c2 + dx, d2 + dy];
+                  if (segmentHitsBox(sgm, grow)) k += 1;
+                  if (segmentsCross(sgm, [cand.tail[0], cand.tail[1], cand.head[0], cand.head[1]])) k += 1;
+                  // the arrow's tail must not touch a line either
+                  if (pointToSegment(cand.tail, sgm) < 0.8) k += 1;
+                }
+              }
+              return k;
+            };
+            let best = place(DIRS[(dir === 'auto' ? 'ne' : dir) as keyof typeof DIRS]);
+            if (dir === 'auto') {
+              // eight directions at the given length, then farther out, until one crosses nothing
+              let bestCost = Infinity;
+              search: for (const factor of [1, 1.6, 2.3])
+                for (const d of Object.values(DIRS)) {
+                  const cand = place(d, baseLength * factor);
+                  const k = cost(cand);
+                  if (k < bestCost) {
+                    bestCost = k;
+                    best = cand;
+                    if (k === 0) break search;
+                  }
+                }
+            }
+            const st = { ...strokeStyle(o), fill: 'none' };
+            out.item({ ...st, d: polyline([best.tail, best.head]) });
+            // arrow head
+            const ang = Math.atan2(best.head[1] - best.tail[1], best.head[0] - best.tail[0]);
+            const L = 1.1;
+            const W = 0.45;
+            const hd: [number, number][] = [
+              best.head,
+              [best.head[0] - L * Math.cos(ang) + W * Math.sin(ang), best.head[1] - L * Math.sin(ang) - W * Math.cos(ang)],
+              [best.head[0] - L * Math.cos(ang) - W * Math.sin(ang), best.head[1] - L * Math.sin(ang) + W * Math.cos(ang)],
+            ];
+            out.item({ d: polyline(hd, true), fill: st.stroke, stroke: 'none' });
+            out.extend([best.tail, best.head], 0.3);
+            drawText(text, v, [best.box.x0, best.box.y0], o, out, { anchor: 'start', baseline: 'top' });
+            out.anchor('tail', best.tail);
+            out.anchor('head', best.head);
+          };
         break;
       }
       case 'zoom': {
@@ -2829,7 +3013,18 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
     bindPaths: (p) => {
       livePaths = p;
     },
+    bindScene: (sc) => {
+      liveScene = sc;
+    },
   };
+}
+
+function pointToSegment([px, py]: readonly [number, number], [x0, y0, x1, y1]: readonly [number, number, number, number]) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const L = dx * dx + dy * dy;
+  const t = L > 0 ? Math.min(1, Math.max(0, ((px - x0) * dx + (py - y0) * dy) / L)) : 0;
+  return Math.hypot(px - x0 - t * dx, py - y0 - t * dy);
 }
 
 /** Text and formulas, alternating: "a $x$ b" → ["a ", "x", " b"]. A literal dollar is written \$. */
@@ -2885,6 +3080,7 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
     return scene;
   }
   c.bindPaths(scene.paths);
+  c.bindScene(scene);
   const only = options.forChecks ? (c.checkObjects ??= new Set(c.checkInfo.flatMap((i) => i.objects))) : options.only;
   const cache = (c.drawCache ??= new Map() as NonNullable<CompiledDiagram['drawCache']>);
   for (const o of c.objects) {

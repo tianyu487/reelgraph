@@ -79,7 +79,17 @@ export function segmentsOf(d: string): Seg[] {
 }
 
 /** Whether a segment passes through the inside of a rectangle (Liang–Barsky). */
-function segmentHitsBox([x0, y0, x1, y1]: Seg, b: Box): boolean {
+/** Whether two segments cross (touching ends do not count). */
+export function segmentsCross([a, b, c, d]: Seg, [e, f, g, h]: Seg): boolean {
+  const o = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) => (qx - px) * (ry - py) - (qy - py) * (rx - px);
+  const d1 = o(e, f, g, h, a, b);
+  const d2 = o(e, f, g, h, c, d);
+  const d3 = o(a, b, c, d, e, f);
+  const d4 = o(a, b, c, d, g, h);
+  return ((d1 > 1e-12 && d2 < -1e-12) || (d1 < -1e-12 && d2 > 1e-12)) && ((d3 > 1e-12 && d4 < -1e-12) || (d3 < -1e-12 && d4 > 1e-12));
+}
+
+export function segmentHitsBox([x0, y0, x1, y1]: Seg, b: Box): boolean {
   let t0 = 0;
   let t1 = 1;
   const dx = x1 - x0;

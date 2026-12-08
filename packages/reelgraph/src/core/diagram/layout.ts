@@ -253,7 +253,68 @@ export function measureMargins(
   return out;
 }
 
-export function sameMargins(a: Record<string, Margins>, b: Record<string, Margins>, tol = 0.01) {
+/** Distances (mm) from each axes object's box edge to its titles, by side. */
+export type TitleOffsets = Record<string, Partial<Record<'left' | 'right' | 'top' | 'bottom', number>>>;
+
+/**
+ * Axis titles that should line up: for each column, the left (right) titles of the axes whose cells start
+ * (end) there get the largest distance any of them needs; for each row, the bottom (top) titles likewise.
+ * Only where at least two titles share the line.
+ */
+export function measureTitles(asset: DiagramAsset, compiled: DiagramAsset, anchors: Record<string, [number, number]>): TitleOffsets {
+  const cells = cellsOf(asset.layout!);
+  const groups = new Map<string, { id: string; side: 'left' | 'right' | 'top' | 'bottom'; d: number }[]>();
+  for (const [id, o] of Object.entries(asset.objects ?? {})) {
+    if (!o || o.type !== 'axes' || !o.frame) continue;
+    const spec = asset.frames?.[o.frame];
+    const placed = compiled.frames?.[o.frame];
+    if (!spec || !('cell' in spec) || !placed || !('box' in placed)) continue;
+    const p = cells[spec.cell];
+    if (!p) continue;
+    const [bx, by, bw, bh] = placed.box;
+    for (const side of ['left', 'right', 'top', 'bottom'] as const) {
+      const a = anchors[`${id}.${side}Title`];
+      if (!a) continue;
+      const d = side === 'left' ? bx - a[0] : side === 'right' ? a[0] - (bx + bw) : side === 'top' ? by - a[1] : a[1] - (by + bh);
+      const key = side === 'left' ? `c${p.c0}L` : side === 'right' ? `c${p.c1}R` : side === 'top' ? `r${p.r0}T` : `r${p.r1}B`;
+      (groups.get(key) ?? groups.set(key, []).get(key)!).push({ id, side, d });
+    }
+  }
+  const out: TitleOffsets = {};
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const d = Math.max(...list.map((t) => t.d));
+    for (const t of list) (out[t.id] ??= {})[t.side] = d;
+  }
+  return out;
+}
+
+export function sameTitles(a: TitleOffsets, b: TitleOffsets, tol = 1e-6) {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys)
+    for (const side of ['left', 'right', 'top', 'bottom'] as const) {
+      const p = a[k]?.[side];
+      const q = b[k]?.[side];
+      if ((p === undefined) !== (q === undefined) || (p !== undefined && Math.abs(p - q!) > tol)) return false;
+    }
+  return true;
+}
+
+/** The objects with the title distances written into their axes. */
+export function withTitles(asset: DiagramAsset, titles: TitleOffsets): DiagramAsset {
+  if (!Object.keys(titles).length) return asset;
+  const objects = { ...asset.objects };
+  for (const [id, sides] of Object.entries(titles)) {
+    const o = objects[id];
+    if (!o || o.type !== 'axes') continue;
+    const x = o.x && (sides.bottom ?? sides.top) !== undefined ? { ...o.x, titleOffset: sides.bottom ?? sides.top } : o.x;
+    const y = o.y && (sides.left ?? sides.right) !== undefined ? { ...o.y, titleOffset: sides.left ?? sides.right } : o.y;
+    objects[id] = { ...o, x, y };
+  }
+  return { ...asset, objects };
+}
+
+export function sameMargins(a: Record<string, Margins>, b: Record<string, Margins>, tol = 1e-6) {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const k of keys) {
     const p = a[k] ?? { l: 0, t: 0, r: 0, b: 0 };

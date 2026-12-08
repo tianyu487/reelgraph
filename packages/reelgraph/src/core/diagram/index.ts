@@ -5,7 +5,7 @@
  */
 import { type BoxFrameSpec, type CellFrameSpec, FIT_METHOD_TEXT, constantQuantity, dimsEqual, describeDims, parseUnit, toSI, param, type DerivedSpec, type FitSpec, type FrameSpec, type OdeSpec, type ParamSpec } from '../expr';
 import { buildFigure, compileDiagram, type CompiledDiagram } from './build';
-import { measureMargins, sameMargins } from './layout';
+import { measureMargins, measureTitles, sameMargins, sameTitles } from './layout';
 import { loadMath, mathReady } from './math';
 import { browserFaceSources } from './fonts-browser';
 import { loadText, setFaceSources, textReady } from './text';
@@ -68,6 +68,8 @@ export const band = make('band');
 export const bars = make('bars');
 export const histogram = make('histogram');
 export const boxplot = make('boxplot');
+/** Brackets with P values (or stars) between groups, from tests run on the data. */
+export const significance = make('significance');
 export const heatmap = make('heatmap');
 export const colorbar = make('colorbar');
 export const contour = make('contour');
@@ -79,6 +81,8 @@ export const repeat = make('repeat');
 export const picture = make('picture');
 export const scaleBar = make('scaleBar');
 export const zoom = make('zoom');
+export const directLabels = make('directLabels');
+export const callout = make('callout');
 
 /** A raster image for `images`: image(pic, { pixelSize: '0.325 um', source: '…' }), pic from import pic from './x.tif?inline'. */
 export function image(src: string, options: Omit<ImageSpec, 'type' | 'src'> = {}): ImageSpec {
@@ -194,7 +198,7 @@ export async function prepareDiagram(c: CompiledDiagram): Promise<void> {
 
 /**
  * Grid layout: draw, measure what every cell draws outside its data area, place the cells again with
- * those margins, until nothing moves by more than 0.01 mm (tick labels do not depend on the box size,
+ * those margins, until nothing moves (tick labels do not depend on the box size,
  * so this settles in one or two rounds). The compiled diagram is replaced in place.
  */
 function settleLayout(c: CompiledDiagram) {
@@ -203,8 +207,10 @@ function settleLayout(c: CompiledDiagram) {
   for (let round = 0; round < 6; round++) {
     const scene = buildFigure(c);
     const margins = measureMargins(source, c.layout!.boxes, scene);
-    if (sameMargins(margins, c.layout!.margins)) break;
-    const next = compileDiagram(source, { margins });
+    // axis titles of a column (row) at one distance from their boxes, so they line up
+    const titles = measureTitles(source, c.asset, scene.anchors);
+    if (sameMargins(margins, c.layout!.margins) && sameTitles(titles, c.layout!.titles)) break;
+    const next = compileDiagram(source, { margins, titles });
     if (next.errors.length) {
       // e.g. no room left: report it on this diagram
       c.errors.push(...next.errors);

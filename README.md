@@ -477,7 +477,19 @@ frames: {
 ReelGraph 先按估计的边距排一次，字体加载后量出每个格子画在数据区外面的东西（刻度数字、轴标题、色标、面板字母），
 再重新排，直到不再变化。对齐的是数据区本身：同一列的坐标框左右边完全对齐，同一行的上下边对齐，权重相同的格子
 数据区一样大；只放图像的列按行高和图像比例定宽，图像正好填满格子。放不下时报错并说明标签需要多少空间。
-示例见 `examples/figures/panels.ts` 和 `micrograph.ts`。
+同一列的 y 轴标题、同一行的 x 轴标题也会对齐到同一位置。示例见 `examples/figures/panels.ts` 和 `micrograph.ts`。
+
+### 曲线旁的名字与指示箭头
+
+`directLabels` 把名字写在曲线末端（用曲线的颜色），挤在一起的名字按顺序推开并加引线，可以代替图例；
+`callout` 画一段带箭头的说明，默认在八个方向（不够再加长箭头）里找第一个不压线、不压字的位置。
+示例见 `examples/figures/kinetics.ts`。
+
+### 显著性标记
+
+`significance` 用图上同一批数据做两两检验（Welch / Student / 配对 t 检验、Mann–Whitney U），可做 Bonferroni、
+Holm、BH 校正，在数据上方画括号并写出精确 P 值（或星号）。P 值与 scipy 的结果比对，相对误差小于 1e-10。
+括号放不下时会报错并给出能放下的 y 上限；`{sig:method}` 写出所用方法。示例见 `examples/figures/stats.ts`。
 
 ### 显微图像与照片
 

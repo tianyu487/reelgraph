@@ -185,6 +185,13 @@ figures with your own SVG or components: the diagram engine checks units and geo
   numbers and title of an inner panel; `panelLabels({ of: ['axA', 'axB', …] })` writes a, b, c (8 pt bold,
   Nature's rule; `format: '(a)'` or `'A'` for other journals), aligned by column and row. Do not place panel
   letters with `label`. (`panels({ box, rows, cols, gap })` still gives fixed boxes for hand placement.)
+  Axis titles of a column (row) are put at one distance from their boxes, so they line up too.
+- Naming curves: prefer `directLabels({ frame, entries: [{ of: 'fast', text: '…' }, …] })` to a legend when
+  the curves end apart: each name sits just past its curve's end in the curve's colour; names that would
+  collide are spread apart in order, with a thin leader line. Pointing at something:
+  `callout({ frame, to: [x, y] or an anchor, text: '…' })` draws the note with an arrow; `dir: 'auto'` (default)
+  takes the first of eight directions (and then longer arrows) where note and arrow cross no line or text drawn
+  before it, so declare callouts after the curves and labels they must avoid. Give `dir: 'ne'` etc. to fix it.
 - Fit confidence band: `band({ fit: 'damp', level: 0.95 })` (Student t with the fit's degrees of
   freedom when no σ column was given, the normal quantile when it was) or `sigma: 1` (±1σ).
   Say in the figure or caption which one it is.
@@ -192,6 +199,13 @@ figures with your own SVG or components: the diagram engine checks units and geo
   `boxplot({ data, column: 'v', by: 'group', groups: ['ctrl', 'drug'], width: 0.5 })` with
   `axes({ x: { categories: ['对照', '处理'] } })` on x range [0.5, n + 0.5]. Quartiles are numpy's
   default (linear), whiskers Tukey's 1.5 IQR (`whisker: 'range'` for min–max); every group must be listed.
+- Significance between groups: `significance({ frame, data, column, by, groups, pairs: [['ctrl', 'low'], …],
+  test: 'welch' | 'student' | 'paired' (with `paired: 'subject'`) | 'mannwhitney', adjust: 'holm' | 'bonferroni' |
+  'bh' | 'none' (required for more than one pair), show: 'p' | 'stars' })` runs the tests on the same rows the
+  box plot or points show and draws brackets above the data, stacked, inside the box; if there is no room the
+  error says what y maximum would fit. Exact P values ('P = 0.013', 'P < 0.001') are the default, as Nature asks.
+  Never type P values or stars by hand. Say the method in the figure or caption with `{sig:method}`
+  ('双侧 Welch t 检验，Holm 校正'); `{sig:p1}`… give the (adjusted) P values in the order of `pairs`.
 - Broken axes: `y: { range: [0, 100], breaks: [[15, 80]] }` (linear axes only). A data value inside
   a break is an error; bars and lines crossing it are cut at both edges of the gap.
 - Images (micrographs, photographs, renderings): `import cellsTif from './images/cells.tif?inline'` (PNG, JPEG

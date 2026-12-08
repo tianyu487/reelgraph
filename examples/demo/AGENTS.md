@@ -130,7 +130,8 @@ figures with your own SVG or components: the diagram engine checks units and geo
 - Data: `data: { run: csv(raw, { columns: { t: 's', x: 'cm' }, source: '…' }) }` with
   `import raw from './data/file.csv?raw'`. Never type measured values into code by hand and never
   invent data; if data is illustrative, say so in `source` and in the figure.
-- Text: `{T in s:.2f}` inserts a value; `$…$` is TeX. Colours: `blue`, `orange`, `green`, `red`,
+- Text: `{T in s:.2f}` inserts a value (`{k in s^-1}` prints `s⁻¹`); `$…$` is TeX. Superscripts and subscripts
+  can be typed in plain text (`µm²`, `s⁻¹`, `H₂O`): they are set as smaller raised or lowered characters. Colours: `blue`, `orange`, `green`, `red`,
   `purple`, `sky`, `yellow`, `gray`, `black` (Okabe–Ito, readable with colour blindness).
 - `checks: [attached('spring.end', 'block.left'), holds('L0 - A > 1 cm', 'why'), inside([...]), noOverlap([...])]`.
   Add checks for the physical conditions the figure assumes. A failing check means the figure is

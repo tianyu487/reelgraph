@@ -88,3 +88,20 @@ describe('callouts', () => {
     expect(s.checks.filter((k) => !k.ok)).toEqual([]);
   });
 });
+
+describe('superscripts and subscripts', () => {
+  it('are set as ordinary characters, 0.7 × the size, raised 0.36 × or lowered 0.14 × the size', async () => {
+    const { label } = await import('../src/core/diagram');
+    const s = await build({ t: label({ at: ['20 mm', '30 mm'], text: 'k = 2 s⁻¹, H₂O', size: 10, anchor: 'start', baseline: 'baseline' }) });
+    const runs = s.items.filter((i) => i.id === 't' && i.text).map((i) => ({ text: i.text!.content, size: i.text!.size, y: Number(/translate\([^ ]+ ([^)]+)\)/.exec(i.transform!)![1]) }));
+    const pt = 25.4 / 72;
+    expect(runs.map((r) => r.text)).toEqual(['k = 2 s', '−1', ', H', '2', 'O']);
+    expect(runs[1].size).toBeCloseTo(7 * pt, 12);
+    expect(runs[1].y).toBeCloseTo(30 - 0.36 * 10 * pt, 4);
+    expect(runs[3].y).toBeCloseTo(30 + 0.14 * 10 * pt, 4);
+    expect(runs[0].y).toBeCloseTo(30, 9);
+    // a unit written as s^-1 in a placeholder comes out the same way
+    const { scriptRuns } = await import('../src/core/diagram/build');
+    expect(scriptRuns('min⁻¹')).toEqual([{ script: 'base', text: 'min' }, { script: 'sup', text: '−1' }]);
+  });
+});

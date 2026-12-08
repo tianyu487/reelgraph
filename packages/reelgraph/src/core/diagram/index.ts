@@ -4,7 +4,7 @@
  *   const osc = diagram({ size: { width: 120, height: 60, unit: 'mm' }, params: {...}, objects: {...} });
  */
 import { type BoxFrameSpec, type CellFrameSpec, FIT_METHOD_TEXT, constantQuantity, dimsEqual, describeDims, parseUnit, toSI, param, type DerivedSpec, type FitSpec, type FrameSpec, type OdeSpec, type ParamSpec } from '../expr';
-import { buildFigure, compileDiagram, type CompiledDiagram } from './build';
+import { buildFigure, compileDiagram, scriptRuns, type CompiledDiagram } from './build';
 import { measureMargins, measureTitles, sameMargins, sameTitles } from './layout';
 import { loadMath, mathReady } from './math';
 import { browserFaceSources } from './fonts-browser';
@@ -183,7 +183,10 @@ const ALWAYS = '0123456789.,+-−−×·°%()[]/=:;²³⁻¹ abcdefghijklmnopqrs
 function needs(c: CompiledDiagram) {
   // texts a fit can write into a label ({fit:method})
   const fitText = c.asset.fits ? Object.values(FIT_METHOD_TEXT).flatMap((m) => Object.values(m)).join('') : '';
-  const chars = ALWAYS + c.texts.join('') + fitText;
+  // superscripts and subscripts are drawn as ordinary characters (scriptRuns)
+  const chars = scriptRuns(ALWAYS + c.texts.join('') + fitText)
+    .map((r) => r.text)
+    .join('');
   const families = new Set<'sans' | 'mono'>(['sans']);
   for (const o of Object.values(c.asset.objects ?? {})) if ((o as TextStyle).family === 'mono') families.add('mono');
   return { chars, families: [...families] };

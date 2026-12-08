@@ -590,7 +590,7 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
     const color = colour(ts.color) ?? colour(style.stroke) ?? '#000000';
     // placeholders are filled in plain text only: inside $…$ braces belong to TeX
     const segments = splitMath(template).map((seg, i) => (i % 2 === 0 ? formatTemplate(fillSignificance(seg, sigRegistry), model, v) : seg));
-    const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; inkUp?: number; inkDown?: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[] }[] = [];
+    const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; inkUp?: number; inkDown?: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[]; rise?: number; size?: number }[] = [];
     out.textSize(size / PT);
     segments.forEach((seg, i) => {
       if (!seg) return;
@@ -599,8 +599,26 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
         const s = size / 1000;
         pieces.push({ kind: 'math', width: box.width * s, ascent: box.ascent * s, descent: box.descent * s, body: box.body, scale: s });
       } else {
-        const shaped = shapeText(seg, { family: ts.family ?? 'sans', weight, size });
-        pieces.push({ kind: 'text', width: shaped.width, ascent: shaped.ascent * 0.8, descent: shaped.descent * 0.7, inkUp: -shaped.inkTop, inkDown: shaped.inkBottom, d: shaped.d, content: seg, xs: shaped.xs });
+        // superscripts and subscripts (s⁻¹, m², H₂O) are set as ordinary characters, smaller and raised or
+        // lowered: the bundled fonts lack most of those code points, and the PDF keeps them as real text
+        for (const run of scriptRuns(seg)) {
+          const k = run.script === 'base' ? 1 : SCRIPT_SCALE;
+          const rise = run.script === 'sup' ? SUP_RISE * size : run.script === 'sub' ? -SUB_DROP * size : 0;
+          const shaped = shapeText(run.text, { family: ts.family ?? 'sans', weight, size: size * k });
+          pieces.push({
+            kind: 'text',
+            width: shaped.width,
+            ascent: Math.max(0, shaped.ascent * 0.8 + rise),
+            descent: Math.max(0, shaped.descent * 0.7 - rise),
+            inkUp: -shaped.inkTop + rise,
+            inkDown: shaped.inkBottom - rise,
+            d: shaped.d,
+            content: run.text,
+            xs: shaped.xs,
+            rise,
+            size: size * k,
+          });
+        }
       }
     });
     const width = pieces.reduce((s, p) => s + p.width, 0);
@@ -619,9 +637,9 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
         if (p.d) {
           out.item({
             d: p.d,
-            transform: `${turn}translate(${n(x)} ${n(by)})`,
+            transform: `${turn}translate(${n(x)} ${n(by - (p.rise ?? 0))})`,
             fill: color,
-            text: { content: p.content!, xs: p.xs!, family: familyName(ts.family ?? 'sans'), weight, size },
+            text: { content: p.content!, xs: p.xs!, family: familyName(ts.family ?? 'sans'), weight, size: p.size ?? size },
           });
         }
       } else {
@@ -3025,6 +3043,26 @@ function pointToSegment([px, py]: readonly [number, number], [x0, y0, x1, y1]: r
   const L = dx * dx + dy * dy;
   const t = L > 0 ? Math.min(1, Math.max(0, ((px - x0) * dx + (py - y0) * dy) / L)) : 0;
   return Math.hypot(px - x0 - t * dx, py - y0 - t * dy);
+}
+
+/** Superscripts and subscripts: size relative to the text, and how far they are raised or lowered (× size). */
+const SCRIPT_SCALE = 0.7;
+const SUP_RISE = 0.36;
+const SUB_DROP = 0.14;
+const SUPERS: Record<string, string> = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁺': '+', '⁻': '−', '⁼': '=', '⁽': '(', '⁾': ')', 'ⁿ': 'n', 'ⁱ': 'i' };
+const SUBS: Record<string, string> = { '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4', '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9', '₊': '+', '₋': '−', '₌': '=', '₍': '(', '₎': ')' };
+
+/** Plain text cut into runs of ordinary, superscript and subscript characters (the latter as ordinary ones). */
+export function scriptRuns(text: string): { script: 'base' | 'sup' | 'sub'; text: string }[] {
+  const runs: { script: 'base' | 'sup' | 'sub'; text: string }[] = [];
+  for (const ch of text) {
+    const script = ch in SUPERS ? 'sup' : ch in SUBS ? 'sub' : 'base';
+    const c = SUPERS[ch] ?? SUBS[ch] ?? ch;
+    const last = runs[runs.length - 1];
+    if (last && last.script === script) last.text += c;
+    else runs.push({ script, text: c });
+  }
+  return runs;
 }
 
 /** Text and formulas, alternating: "a $x$ b" → ["a ", "x", " b"]. A literal dollar is written \$. */

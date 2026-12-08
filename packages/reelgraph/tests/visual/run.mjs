@@ -22,6 +22,7 @@ import { openRenderPage } from '../../scripts/render-core.mjs';
 import { createProjectServer } from '../../scripts/vite-config.mjs';
 import { copyDemo, repoDir as repo } from '../demo-copy.mjs';
 import { checkFigures, checkVideoFrame } from './figures.mjs';
+import { checkIcons } from '../icons/check.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const goldenDir = path.join(here, 'golden');
@@ -125,6 +126,8 @@ async function main() {
   }
   console.log('\n图示（examples/figures）：');
   failures.push(...(await checkFigures({ update })));
+  console.log('\n图标（清理前后逐像素比较，crop 不裁掉画面）：');
+  failures.push(...(await checkIcons()));
   console.log('\n视频帧与静态图：');
   failures.push(...(await checkVideoFrame()));
   if (failures.length) {

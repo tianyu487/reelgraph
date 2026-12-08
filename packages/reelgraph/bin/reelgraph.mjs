@@ -19,6 +19,7 @@ const HELP = `用法：reelgraph <命令> [选项]
   bake      把画布上的手动调整写回 video.tsx
   check     检查项目：每个场景都能画出来，图示的检查在整个取值范围和时间上都通过
   build     打包成一个可以单独打开的 HTML（在线演示用）
+  icons     从 Bioicons 找矢量图标（search）并加入项目（add），记下许可证和作者
 
 通用选项：
   --project <目录>   项目文件夹（含 video.tsx），默认当前目录
@@ -33,7 +34,10 @@ figure：  [图示 id …] --format svg,pdf,png（默认 svg,pdf） --out <目�
 values：  <图示 id> --at <秒> --out <文件.json>（不写则打印）
 bake：    --dry-run   只列出会写入什么，不改文件
 check：   --json      以 JSON 输出（errors、warnings、summary）；有问题时退出码为 1
-build：   --out <目录>（默认 dist）`;
+build：   --out <目录>（默认 dist）
+icons：   search <词…> [--all 含相同方式共享许可的]
+          add <名字> [--author 作者] [--category 类别] [--as 在项目里的名字] [--share-alike]
+          [--no-crop 不裁掉图标四周的空白]`;
 
 /** Options by command: name -> kind. 'flag' takes no value. */
 const OPTIONS = {
@@ -45,6 +49,7 @@ const OPTIONS = {
   bake: { 'dry-run': 'flag' },
   check: { json: 'flag' },
   build: { out: 'string' },
+  icons: { all: 'flag', author: 'string', category: 'string', as: 'string', 'share-alike': 'flag', 'no-crop': 'flag' },
 };
 
 function parse(argv) {
@@ -55,7 +60,7 @@ function parse(argv) {
     const arg = rest[i];
     if (!arg.startsWith('--')) {
       // diagram ids are the only positional arguments
-      if (command !== 'figure' && command !== 'values') throw new Error(`看不懂的参数：${arg}`);
+      if (command !== 'figure' && command !== 'values' && command !== 'icons') throw new Error(`看不懂的参数：${arg}`);
       (opts.ids ??= []).push(arg);
       continue;
     }
@@ -85,6 +90,13 @@ async function main() {
   const { command, opts } = parse(argv);
   if (!OPTIONS[command]) throw new Error(`没有命令 ${command}。运行 reelgraph --help 查看用法。`);
   const { findProject, createConfig } = await import('../scripts/vite-config.mjs');
+  if (command === 'icons') {
+    const { runIcons } = await import('../scripts/icons.mjs');
+    // searching needs no project; adding writes into it
+    const projectDir = opts.ids?.[0] === 'add' ? findProject(opts.project).projectDir : null;
+    await runIcons({ projectDir, args: opts.ids ?? [], opts });
+    return;
+  }
   const { projectDir } = findProject(opts.project);
 
   if (command === 'dev') {

@@ -4,8 +4,9 @@
  * least-squares fit) and the data plots bode.ts (log axes, twin axis), histogram.ts,
  * decay.ts (error bands), field.ts (heat map, contours, colour bar) and panels.ts (a four-panel
  * figure: fit with confidence band, residuals, box plots, a broken axis), micrograph.ts (fluorescence
- * images with a scale bar and a magnified region) kinetics.ts (curves named at their ends, a callout) stats.ts (significance brackets with P values
- * computed from the data) and protocol.ts (a pipeline of boxes and arrows, an experimental timeline). This video shows them; `npm run figures` exports them as SVG, PDF and PNG.
+ * images with a scale bar and a magnified region), kinetics.ts (curves named at their ends, a callout), stats.ts (significance brackets with
+ * P values computed from the data), protocol.ts (a pipeline of boxes and arrows, an experimental timeline) and workflow.ts (icons from
+ * Bioicons joined by arrows, credited in the figure). This video shows them; `npm run figures` exports them as SVG, PDF and PNG.
  */
 import { defineVideo, layer, scene } from 'reelgraph';
 import { bode } from './bode';
@@ -20,6 +21,7 @@ import { micrograph } from './micrograph';
 import { multipanel } from './panels';
 import { pendulum } from './pendulum';
 import { protocol } from './protocol';
+import { workflow } from './workflow';
 import { stats } from './stats';
 import { oscillator } from './spring';
 import { track } from './track';
@@ -33,7 +35,7 @@ export default defineVideo({
   width: 1280,
   height: 720,
   fps: FPS,
-  assets: { oscillator, damped, incline, track, pendulum, fitting, bode, histogram, decay, field, multipanel, micrograph, kinetics, stats, protocol },
+  assets: { oscillator, damped, incline, track, pendulum, fitting, bode, histogram, decay, field, multipanel, micrograph, kinetics, stats, protocol, workflow },
   scenes: {
     // half speed; the amplitude grows from 0 to 3 cm over the first 2 seconds (60 frames)
     spring: scene({

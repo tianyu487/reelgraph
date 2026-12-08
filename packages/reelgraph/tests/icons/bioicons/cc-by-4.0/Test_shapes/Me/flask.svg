@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="60" height="90" viewBox="0 0 60 90">
+  <title>flask</title>
+  <g transform="translate(30 0)" style="mix-blend-mode:multiply">
+    <path d="M-8 5H8V35L25 80H-25L-8 35Z" fill="#F0E442" stroke="#000" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M-20 70H20" stroke="#000" stroke-width="1.5" stroke-dasharray="3 2"/>
+    <ellipse cx="0" cy="60" rx="10" ry="4" fill="#CC79A7" opacity="0.7"/>
+  </g>
+</svg>

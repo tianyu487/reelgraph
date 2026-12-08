@@ -13,7 +13,7 @@ import { checkPreset, PRESETS } from '../core/diagram/presets';
 import { run as runScan, scanRange } from '../core/diagram/scan';
 import type { DiagramAsset } from '../core/diagram/types';
 import { staticSubset } from './static-font';
-import { colourAudit, imageAudit } from '../core/diagram/audit';
+import { colourAudit, iconAudit, imageAudit } from '../core/diagram/audit';
 
 /** Object id → type, for the colour audit. */
 export const kindsOf = (asset: DiagramAsset) => Object.fromEntries(Object.entries(asset.objects ?? {}).map(([k, o]) => [k, (o as { type: string }).type]));
@@ -123,6 +123,9 @@ export async function renderFigures(options: {
         else warnings.push(...checkPreset(asset.preset, scene, 'font'));
       }
     }
+    // icons: the credit the licence asks for (a suggestion: it may well be in the legend), share-alike (a warning)
+    const iconNotes = scene && compiled.icons?.length ? iconAudit(compiled.icons, (scene.texts ?? []).map((t) => t.content).join('\n')) : [];
+    warnings.push(...iconNotes.filter((x) => x.includes('相同方式共享')));
     const meta = { title: asset.label ?? id, desc: asset.alt };
     out.push({
       id,
@@ -133,7 +136,7 @@ export async function renderFigures(options: {
       svgText: scene ? sceneToSvg(scene, { ...meta, text: 'font', head: await fontFaceRules(scene), fontName: staticName }) : '',
       errors,
       warnings,
-      suggestions: scene ? [...(compiled.layout?.notes ?? []), ...imageAudit(scene), ...colourAudit(scene, kindsOf(asset))] : [],
+      suggestions: scene ? [...(compiled.layout?.notes ?? []), ...imageAudit(scene), ...colourAudit(scene, kindsOf(asset)), ...iconNotes.filter((x) => !x.includes('相同方式共享'))] : [],
       checks: scene?.checks ?? [],
     });
   }

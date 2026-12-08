@@ -196,11 +196,21 @@ figures with your own SVG or components: the diagram engine checks units and geo
 - Schematics: flowcharts are `node({ at: [x, y] or after/before/below/above: 'other', gap, text: 'line 1\nline 2',
   shape: 'round' | 'rect' | 'ellipse' | 'pill' })` (sized to its text; anchors center, left, right, top, bottom, corners)
   and `connector({ from: 'a', to: 'b', route: 'straight' | 'elbow' | 'corner', arrow, text, dash })` (outline to outline;
-  `elbow` turns twice half way, `corner` bends once into the target's top or bottom). Chain nodes with `after`
+  `elbow` runs level where the boxes share some height, else turns twice half way; `corner` bends once into the
+  target's top or bottom). Chain nodes with `after`
   rather than typing coordinates. Timelines go in a frame whose x is time (`x: { range: ['0 week', '24 week'] }`;
   units `s`, `min`, `h`, `d`, `week`, no months or years): `intervals({ frame, items: [{ from, to, text, fill }] })`
   draws periods (text inside when it fits), `events({ frame, items: [{ at, text }] })` marks moments (labels that
   would overlap go up a row). A time outside the axis is an error.
+- Icons (mice, organs, lab equipment, cells) come from Bioicons: `npx reelgraph icons search mouse`, then
+  `npx reelgraph icons add Mouse --author Ben-Murrell` saves `icons/mouse.svg`, records its licence, author,
+  source and the inked area (`crop`) in `icons/icons.json`, and prints the declaration:
+  `import mouseSvg from './icons/mouse.svg?raw'`, `icons: { mouse: svgIcon(mouseSvg, { title, license, author,
+  source, crop }) }`. Draw it with `icon({ icon: 'mouse', at: [x, y], origin: 'bottomLeft', width: 20, text: 'name' })`
+  (or `after: 'other', gap, align: 'bottom'` to chain; `text` goes under it). `connector` joins icons like nodes.
+  Never draw an icon yourself, copy SVG from elsewhere, or change `license`/`author`: they are what the credit says.
+  An icon with text, bitmaps or filters is refused (choose another). CC BY, MIT and BSD icons need a credit:
+  `{icons:credit}` in a label writes it (or put the line `reelgraph figure` suggests in the legend); prefer CC0.
 - Fit confidence band: `band({ fit: 'damp', level: 0.95 })` (Student t with the fit's degrees of
   freedom when no σ column was given, the normal quantile when it was) or `sigma: 1` (±1σ).
   Say in the figure or caption which one it is.

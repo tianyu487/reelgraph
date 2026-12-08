@@ -253,8 +253,35 @@ export type Shape =
       shape?: 'rect' | 'round' | 'ellipse' | 'pill';
     } & TextStyle)
   /**
-   * An arrow between two nodes (or points), from outline to outline. `route: 'elbow'` goes horizontally and
-   * vertically only (out of the facing sides); `route: 'corner'` bends once, leaving the source's side and
+   * A vector icon from `icons`, `width` or `height` mm (the other side follows its proportions). `at` is
+   * where its `origin` point goes (default the centre); or `after`/`before`/`below`/`above` another node or
+   * icon with `gap` mm, centred on it. Anchors: center, left, right, top, bottom and the four corners.
+   */
+  | (Base & {
+      type: 'icon';
+      icon: string;
+      width?: number;
+      height?: number;
+      at?: Point;
+      /** Which point of the icon's box goes to `at`. */
+      origin?: 'center' | 'left' | 'right' | 'top' | 'bottom' | 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
+      after?: string;
+      before?: string;
+      below?: string;
+      above?: string;
+      gap?: number;
+      /** With after/before: line up the icons' bottoms or tops instead of centres (with below/above: left or right edges). */
+      align?: 'center' | 'top' | 'bottom' | 'left' | 'right';
+      /** Mirror left–right. */
+      flip?: boolean;
+      /** A name under the icon (lines separated by '\n'), 1.2 mm below its box; `textAt: 'above'` puts it over. */
+      text?: string;
+      textAt?: 'below' | 'above';
+    } & TextStyle)
+  /**
+   * An arrow between two nodes or icons (or points), from outline to outline (an icon's outline is its box). `route: 'elbow'` goes horizontally and
+   * vertically only: one level line where the boxes share some height (or width), else out of the facing sides
+   * turning half way; `route: 'corner'` bends once, leaving the source's side and
    * entering the target's top or bottom; `text` is written beside its middle.
    */
   | (Base & {
@@ -302,6 +329,26 @@ export interface ImageSpec {
   page?: number;
   /** Where it came from (file, instrument, acquisition settings). */
   source?: string;
+}
+
+/** A vector icon (Bioicons and the like): its SVG text and where it may be used from. */
+export interface IconSpec {
+  type: 'icon';
+  /** The SVG file's text (`import x from './icons/mouse.svg?raw'`). */
+  svg: string;
+  /** 'CC0', 'CC BY 3.0', 'CC BY 4.0', 'CC BY-SA 3.0', 'CC BY-SA 4.0', 'MIT', 'BSD' or 'own'. */
+  license: string;
+  /** The icon's name in the credit line ("<title> icon by …"); default the key in `icons`. */
+  title?: string;
+  author?: string;
+  authorUrl?: string;
+  /** Where it came from (Bioicons page or file). */
+  source?: string;
+  /**
+   * The part shown, [x, y, width, height] in the icon's own units (inside its viewBox): `reelgraph icons add`
+   * measures the inked area so empty page around the drawing does not take room in the figure.
+   */
+  crop?: readonly [number, number, number, number];
 }
 
 export type DiagramObject =
@@ -383,6 +430,8 @@ export interface DiagramAsset {
   data?: Record<string, DataTable>;
   /** Raster images: `image(src, { pixelSize })`. */
   images?: Record<string, ImageSpec>;
+  /** Vector icons (`svgIcon(raw, { license, author, … })`), drawn with the `icon` object. */
+  icons?: Record<string, IconSpec>;
   objects: Record<string, DiagramObject>;
   checks?: Check[];
   /** Defaults for every object. */

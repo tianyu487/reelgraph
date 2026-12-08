@@ -54,6 +54,7 @@ function ItemView({ item }: { item: Item }) {
     opacity: item.opacity,
   };
   if (item.image) return <ImageItemView image={item.image} opacity={common.opacity} />;
+  if (item.icon) return <g dangerouslySetInnerHTML={{ __html: item.body ?? '' }} />;
   if (item.body !== undefined) return <g {...common} color={item.color} dangerouslySetInnerHTML={{ __html: item.body }} />;
   return <path d={item.d} {...common} />;
 }

@@ -9,7 +9,7 @@ import { measureMargins, measureTitles, sameMargins, sameTitles } from './layout
 import { loadMath, mathReady } from './math';
 import { browserFaceSources } from './fonts-browser';
 import { loadText, setFaceSources, textReady } from './text';
-import type { AxisSpec, Check, DataTable, DiagramAsset, DiagramObject, Expr, ImageSpec, PictureChannel, Point, PointOn, Shape, Style, TextStyle } from './types';
+import type { AxisSpec, Check, DataTable, DiagramAsset, DiagramObject, Expr, IconSpec, ImageSpec, PictureChannel, Point, PointOn, Shape, Style, TextStyle } from './types';
 
 const LENGTH_DIMS = parseUnit('m').dims;
 
@@ -39,7 +39,7 @@ export { sampleCurve, maxDeviation } from './sample';
 export { sceneToSvg } from './svg';
 export { setFaceSources, FontError, type FaceSource } from './text';
 export { TexError } from './math';
-export type { DiagramAsset, DiagramObject, Shape, Expr, Point, PointOn, Style, TextStyle, AxisSpec, Check, DataTable, OdeSpec, FitSpec, ImageSpec, PictureChannel };
+export type { DiagramAsset, DiagramObject, Shape, Expr, Point, PointOn, Style, TextStyle, AxisSpec, Check, DataTable, OdeSpec, FitSpec, IconSpec, ImageSpec, PictureChannel };
 
 type Spec<T extends DiagramObject['type']> = Omit<Extract<DiagramObject, { type: T }>, 'type'>;
 const make =
@@ -85,10 +85,19 @@ export const directLabels = make('directLabels');
 export const callout = make('callout');
 export const node = make('node');
 export const connector = make('connector');
+export const icon = make('icon');
 export const events = make('events');
 export const intervals = make('intervals');
 
 /** A raster image for `images`: image(pic, { pixelSize: '0.325 um', source: '…' }), pic from import pic from './x.tif?inline'. */
+/**
+ * A vector icon for `icons: { … }`: the SVG text (import it with `?raw`) and its licence. CC BY, MIT and BSD
+ * icons need a credit: write `{icons:credit}` in the figure or put the line `reelgraph figure` prints in the legend.
+ */
+export function svgIcon(svg: string, options: Omit<IconSpec, 'type' | 'svg'>): IconSpec {
+  return { type: 'icon', svg, ...options };
+}
+
 export function image(src: string, options: Omit<ImageSpec, 'type' | 'src'> = {}): ImageSpec {
   return { type: 'image', src, ...options };
 }

@@ -1,0 +1,7 @@
+[
+  { "name": "dot", "category": "Test_shapes", "license": "cc-0", "author": "Me" },
+  { "name": "dot", "category": "Test_shapes", "license": "cc-0", "author": "Other" },
+  { "name": "flask", "category": "Test_shapes", "license": "cc-by-4.0", "author": "Me" },
+  { "name": "ring", "category": "Test_shapes", "license": "cc-by-sa-4.0", "author": "Me" },
+  { "name": "labelled", "category": "Test_shapes", "license": "cc-0", "author": "Me" }
+]

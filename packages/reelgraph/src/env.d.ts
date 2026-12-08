@@ -11,3 +11,4 @@ declare module 'virtual:reelgraph/project' {
 
 /** fontkit ships no types; src/core/diagram/text.ts declares the part it uses. */
 declare module 'fontkit';
+declare module 'pngjs';

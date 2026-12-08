@@ -488,9 +488,19 @@ ReelGraph 先按估计的边距排一次，字体加载后量出每个格子画�
 ### 示意图：流程图与时间线
 
 `node` 是一个按文字大小生成的框（圆角、直角、椭圆或胶囊形），可以用 `after` / `below` 等紧接在另一个框旁边；
-`connector` 从框的轮廓连到另一个框的轮廓，可走直线、`elbow`（两次直角转弯）或 `corner`（一次转弯，从顶部或底部进入）。
+`connector` 从框的轮廓连到另一个框的轮廓，可走直线、`elbow`（并排时一条水平线，否则两次直角转弯）或 `corner`（一次转弯，从顶部或底部进入）。
 时间线画在 x 轴为时间的坐标系里（单位可用 `d`、`week` 等）：`intervals` 画处理阶段，`events` 标出给药、取材等时刻，
 重叠的标注自动错开一行；超出时间轴的时间会报错。示例见 `examples/figures/protocol.ts`。
+
+### 图标（Bioicons）
+
+`npx reelgraph icons search mouse` 在 [Bioicons](https://bioicons.com) 里找图标，`npx reelgraph icons add <名字>`
+把 SVG 存到项目的 `icons/`，在 `icons/icons.json` 里记下许可证、作者、来源和有颜色部分的范围（`crop`，裁掉四周空白），
+并打印声明代码。图上用 `icon({ icon, at, width, text })` 放置，可以用 `after` 接在另一个图标或框后面，用 `connector` 相连。
+图标在使用前会按白名单重写：样式表并入元素、id 改名、引用只能指向图标内部；含文字、位图、滤镜或外部链接的图标会被拒绝。
+对 Bioicons 里 CC0 / CC BY / MIT / BSD 的 2503 个图标，可以使用的 2132 个在 Chrome 里清理前后逐像素比较：2131 个完全相同，1 个最大相差 1/255。
+CC BY、MIT、BSD 图标需要署名：`{icons:credit}` 按 Bioicons 要求的格式写出署名，导出时没写会提示；相同方式共享（CC BY-SA）的图标默认不加入。
+示例见 `examples/figures/workflow.ts`。
 
 ### 显著性标记
 

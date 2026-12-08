@@ -196,6 +196,7 @@ function ItemView({ item, red, faint }: { item: Item; red?: boolean; faint?: boo
     opacity: faint ? 0.45 : item.opacity,
   };
   if (item.image) return <ImageItemView image={item.image} opacity={common.opacity} />;
+  if (item.icon) return <g dangerouslySetInnerHTML={{ __html: item.body ?? '' }} />;
   if (item.body !== undefined) return <g {...common} color={red ? '#D55E00' : item.color} dangerouslySetInnerHTML={{ __html: item.body }} />;
   return <path d={item.d} {...common} />;
 }

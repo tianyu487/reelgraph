@@ -1,0 +1,71 @@
+{
+  "mouse": {
+    "title": "Mouse",
+    "license": "CC0",
+    "author": "Ben-Murrell",
+    "source": "https://raw.githubusercontent.com/duerrsimon/bioicons/main/static/icons/cc-0/Animals/Ben-Murrell/Mouse.svg",
+    "crop": [
+      15.1469,
+      12.9195,
+      168.2506,
+      78.408
+    ],
+    "sha256": "6b2f72e787f1947d0bbeaed0bbe3574aef29d7cf1911de61e5fafb10e98454ea"
+  },
+  "healthy_liver": {
+    "title": "healthy_liver",
+    "license": "CC0",
+    "author": "Jan-Clusmann",
+    "authorUrl": "https://www.linkedin.com/in/jan-clusmann/",
+    "source": "https://raw.githubusercontent.com/duerrsimon/bioicons/main/static/icons/cc-0/Human_physiology/Jan-Clusmann/healthy_liver.svg",
+    "crop": [
+      22.575,
+      22.26,
+      172.4101,
+      125.16
+    ],
+    "sha256": "ef460961abd03b4cbb72d82299736d0d2696c571f990b2be2b3b1db3a7e9012b"
+  },
+  "centrifuge": {
+    "title": "centrifuge",
+    "license": "CC BY 3.0",
+    "author": "Servier",
+    "authorUrl": "https://smart.servier.com/",
+    "source": "https://raw.githubusercontent.com/duerrsimon/bioicons/main/static/icons/cc-by-3.0/Lab_apparatus/Servier/centrifuge.svg",
+    "crop": [
+      0,
+      0,
+      276.4002,
+      364.819
+    ],
+    "sha256": "9bf00067cb086ee76991fd16503f2707cfe6fe377bf8cf6c8bb6e12b2975b28c"
+  },
+  "sequencer": {
+    "title": "img_sequencer_long_read01",
+    "license": "CC0",
+    "author": "PacBio",
+    "authorUrl": "https://pacb.com",
+    "source": "https://raw.githubusercontent.com/duerrsimon/bioicons/main/static/icons/cc-0/Genetics/PacBio/img_sequencer_long_read01.svg",
+    "crop": [
+      0,
+      0,
+      88.1788,
+      166.0156
+    ],
+    "sha256": "1b64f8fdda28a4fe2e45a2a60a9586207ee5de412d5d4fb51783a1c42d9f943f"
+  },
+  "umap": {
+    "title": "SingleCell_Clustering_DataReduction_UMAP",
+    "license": "CC0",
+    "author": "James-Lloyd",
+    "authorUrl": "https://www.badgrammargoodsyntax.com/",
+    "source": "https://raw.githubusercontent.com/duerrsimon/bioicons/main/static/icons/cc-0/Scientific_graphs/James-Lloyd/SingleCell_Clustering_DataReduction_UMAP.svg",
+    "crop": [
+      50.058,
+      28.4813,
+      514.1021,
+      426.6443
+    ],
+    "sha256": "25b9d1f4f7b9d611dc96d58340e123d65b731f4f3ef186878ba54cf4fde44a8b"
+  }
+}

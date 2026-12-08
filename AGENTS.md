@@ -75,3 +75,11 @@ Both package versions move together (see the `version` fields).
 Schematic parts (`node`, `connector`, `events`, `intervals`) are in `build.ts`; `tests/diagram-schematic.test.ts` checks
 box sizes and gaps, outline cuts (rectangle and ellipse), elbow and corner routes and timeline positions against
 values worked out from the geometry. Calendar units `d` and `week` are in `src/core/expr/units.ts`.
+Vector icons are in `src/core/diagram/icons.ts`: `sanitizeIcon` re-writes an SVG from a whitelist (style sheets resolved
+into style attributes, ids renamed, references kept inside the icon) and refuses what would not look the same (text,
+bitmaps, filters, outside links); the `icon` object and `{icons:credit}` are in `build.ts`, the credit and share-alike
+notes in `audit.ts` (`iconAudit`). `reelgraph icons search/add` is `scripts/icons.mjs` (Bioicons from GitHub, or
+`REELGRAPH_BIOICONS=<folder>`; `tests/icons/bioicons` is a stand-in). `tests/diagram-icons.test.ts` covers the sanitiser,
+placement, credits and the command; the visual test (`tests/icons/check.mjs`) draws every example icon before and after
+sanitising in Chrome and requires identical pixels, and checks the measured `crop` cuts off no ink.
+`tests/icons/run-compare.ts <list.json | files>` (with `npx vite-node`) runs the same comparison over any set of icons.

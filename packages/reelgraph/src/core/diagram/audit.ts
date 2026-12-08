@@ -12,6 +12,7 @@
  *
  * Both work on the scene ReelGraph drew, so they see exactly what is exported.
  */
+import { creditLine, LICENCES } from './icons';
 import { decode as decodePng } from 'fast-png';
 import type { Box, Item, Scene } from './build';
 
@@ -166,10 +167,10 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
         !c.segs.some((g) => segmentHitsBox(g, b)),
     );
   const pictures = scene.items
-    .filter((i) => i.image && !i.aux && !exempt.has(i.id))
+    .filter((i) => (i.image || i.icon) && !i.aux && !exempt.has(i.id))
     .map((i) => {
-      const [x, y, w, h] = i.image!.box;
-      return { id: i.id, box: { x0: x, y0: y, x1: x + w, y1: y + h } };
+      const [x, y, w, h] = (i.image ?? i.icon)!.box;
+      return { id: i.id, box: { x0: x, y0: y, x1: x + w, y1: y + h }, kind: i.icon ? '图标' : '图像' };
     });
   for (const t of texts) {
     const b = shrink(t.box, 0.1);
@@ -184,11 +185,11 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
       if (s.segs.some((g) => segmentHitsBox(g, b)) && !hiddenUnder(s.order, b)) crossing.add(s.id);
     }
     if (crossing.size) found.push(`${name(t)} 被 ${[...crossing].join('、')} 的线条穿过`);
-    // text written on a picture lies wholly inside it; text sticking over its edge is half on the image
+    // text written on a picture (or icon) lies wholly inside it; text sticking over its edge is half on it
     for (const p of pictures) {
       if (p.id === t.id || !overlaps(p.box, b)) continue;
       const inside = b.x0 >= p.box.x0 && b.x1 <= p.box.x1 && b.y0 >= p.box.y0 && b.y1 <= p.box.y1;
-      if (!inside) found.push(`${name(t)} 压在图像 ${p.id} 的边上`);
+      if (!inside) found.push(`${name(t)} 压在${p.kind} ${p.id} 的边上`);
     }
   }
   for (let i = 0; i < texts.length; i++)
@@ -256,7 +257,7 @@ const DATA = new Set(['plot', 'points', 'dataLine', 'band', 'bars', 'histogram',
 export function imageAudit(scene: Scene): string[] {
   const notes: string[] = [];
   const colourOf = new Map<string, string>();
-  for (const i of scene.items) if ((i.text || i.body) && !colourOf.has(i.id)) colourOf.set(i.id, (i.color ?? i.fill ?? '').toLowerCase());
+  for (const i of scene.items) if ((i.text || (i.body && !i.icon)) && !colourOf.has(i.id)) colourOf.set(i.id, (i.color ?? i.fill ?? '').toLowerCase());
   const decoded = new Map<string, ReturnType<typeof decodePng>>();
   for (const t of scene.texts ?? []) {
     const c = hex(colourOf.get(t.id) ?? '');
@@ -300,8 +301,8 @@ const n2 = (v: number) => Number(v.toFixed(1)).toString();
 export function colourAudit(scene: Scene, kinds: Record<string, string>): string[] {
   const notes: string[] = [];
   const textColours = new Map<string, Set<string>>();
-  // text on a picture is read against the image, not the white page: left to the eye
-  const pictures = scene.items.filter((i) => i.image).map((i) => i.image!.box);
+  // text on a picture or an icon is read against it, not the white page: left to the eye
+  const pictures = scene.items.filter((i) => i.image || i.icon).map((i) => (i.image ?? i.icon)!.box);
   const onPicture = new Set(
     (scene.texts ?? [])
       .filter((t) => pictures.some(([x, y, w, h]) => t.box.x0 >= x && t.box.x1 <= x + w && t.box.y0 >= y && t.box.y1 <= y + h))
@@ -325,7 +326,7 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>): string
   const records = scene.texts ?? [];
   const pairs = new Map<string, [number, number, number]>();
   scene.items.forEach((i, k) => {
-    if (i.aux || !(i.text || i.body) || onPicture.has(i.id)) return;
+    if (i.aux || i.icon || !(i.text || i.body) || onPicture.has(i.id)) return;
     const c = (i.color ?? i.fill ?? '').toLowerCase();
     const rgb = hex(c);
     if (!rgb) return;
@@ -372,5 +373,21 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>): string
       const dd = dE(deutanLab(a), deutanLab(b));
       if (dd < 10) notes.push(`${who} 对红绿色盲读者几乎是同一种颜色（模拟后 ΔE = ${dd.toFixed(1)}）；可换色或加不同的标记、线型`);
     }
+  return notes;
+}
+
+/**
+ * Icons that need a credit (CC BY, MIT, BSD), and share-alike icons whose licence passes on to the figure:
+ * suggestions for the export. `figureText` is all text the figure shows (a credit there counts as given).
+ */
+export function iconAudit(icons: { name: string; title: string; license: string; author?: string; authorUrl?: string }[], figureText: string): string[] {
+  const notes: string[] = [];
+  const needs = icons.filter((i) => LICENCES[i.license]?.credit);
+  if (needs.length) {
+    const line = creditLine(needs);
+    if (!figureText.includes(line)) notes.push(`图标需要署名：在图注（或图里用 {icons:credit}）写上 “${line}”`);
+  }
+  const sa = icons.filter((i) => LICENCES[i.license]?.shareAlike);
+  if (sa.length) notes.push(`图标 ${sa.map((i) => i.name).join('、')} 是 ${[...new Set(sa.map((i) => i.license))].join('、')}（相同方式共享）：用了它的图也要以同样的许可发布，多数期刊的 CC BY 图做不到；换一个 CC0 或 CC BY 的图标`);
   return notes;
 }

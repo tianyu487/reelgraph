@@ -9,6 +9,7 @@
  * the anchors of every object, bounding boxes, and the result of every check.
  * Text and formulas are glyph outlines too, so the result needs no fonts.
  */
+import { creditLine, iconSvg, IconError, LICENCES, sanitizeIcon, type CleanIcon, type IconCredit } from './icons';
 import {
   compileModel,
   constantQuantity,
@@ -212,6 +213,8 @@ export interface Item {
   opacity?: number;
   /** A raster image (picture): see `imageSvg`. */
   image?: ImageItem;
+  /** A vector icon: `body` holds it as a nested viewport filling `box` (page mm), drawn without the item's paint. */
+  icon?: { name: string; box: [number, number, number, number] };
 }
 
 /**
@@ -348,6 +351,8 @@ export interface CompiledDiagram {
   snapshotTimes?: (v: Values) => number[];
   /** The diagram as written, when `asset` has its layout applied (frames with boxes). */
   source?: DiagramAsset;
+  /** Icons drawn, with what their credit needs (licence, author). */
+  icons?: (IconCredit & { name: string })[];
   /** Grid layout: the margins it was placed with, the data area of each cell, and whether they settled. */
   layout?: { margins: Record<string, Margins>; titles: TitleOffsets; boxes: Record<string, Box>; done: boolean; /** Images that do not fill their cells, and the height that would. */ notes: string[] };
 }
@@ -570,6 +575,10 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
     // placeholders (outside formulas) are checked against the model now, filled in when drawing
     for (const m of parts.filter((_, i) => i % 2 === 0).join(' ').matchAll(/\{([^{}]*)\}/g)) {
       const name = /^\s*([\p{L}_][\p{L}\p{N}_]*)/u.exec(m[1])?.[1];
+      if (name === 'icons' && !model.quantities.has('icons')) {
+        if (m[1].trim() !== 'icons:credit') err(path, `占位符 {${m[1]}}：图标只有 {icons:credit}（图标署名）`);
+        continue;
+      }
       if (name && !model.quantities.has(name) && !model.fits.has(name) && (asset.objects?.[name] as { type?: string } | undefined)?.type !== 'significance') err(path, `占位符 {${m[1]}} 里的 ${name} 不存在`);
       else if (name) collect?.add(name);
     }
@@ -589,7 +598,7 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
     const weight = ts.weight ?? 400;
     const color = colour(ts.color) ?? colour(style.stroke) ?? '#000000';
     // placeholders are filled in plain text only: inside $…$ braces belong to TeX
-    const segments = splitMath(template).map((seg, i) => (i % 2 === 0 ? formatTemplate(fillSignificance(seg, sigRegistry), model, v) : seg));
+    const segments = splitMath(template).map((seg, i) => (i % 2 === 0 ? formatTemplate(fillSignificance(seg.includes('{icons:credit}') ? seg.split('{icons:credit}').join(iconCredit()) : seg, sigRegistry), model, v) : seg));
     const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; inkUp?: number; inkDown?: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[]; rise?: number; size?: number }[] = [];
     out.textSize(size / PT);
     segments.forEach((seg, i) => {
@@ -1015,6 +1024,43 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
     }
     return c.values.map((x) => toSI(x, u));
   };
+
+  // ---- vector icons ---------------------------------------------------------------
+  const iconCache = new Map<string, CleanIcon | null>();
+  const usedIcons: (IconCredit & { name: string })[] = [];
+  const iconOf = (path: string, name: unknown): CleanIcon | null => {
+    if (typeof name !== 'string' || !name) {
+      err(path, '缺少图标名（icons 里的名字）');
+      return null;
+    }
+    if (iconCache.has(name)) return iconCache.get(name)!;
+    const spec = asset.icons?.[name];
+    let r: CleanIcon | null = null;
+    if (!spec || spec.type !== 'icon') err(path, `没有名为 ${name} 的图标（icons 里有：${Object.keys(asset.icons ?? {}).join('、') || '无'}）`);
+    else if (!LICENCES[spec.license]) err(`icons.${name}.license`, `许可证写 ${Object.keys(LICENCES).map((k) => `'${k}'`).join('、')} 之一（看图标来源页上写的）`);
+    else if (LICENCES[spec.license].credit && !spec.author) err(`icons.${name}.author`, `${spec.license} 要求署名：写上作者（author）`);
+    else
+      try {
+        r = sanitizeIcon(spec.svg);
+        if (spec.crop !== undefined) {
+          const c = spec.crop;
+          const [vx, vy, vw, vh] = r.viewBox;
+          const tol = 1e-9 * Math.max(vw, vh);
+          if (!Array.isArray(c) || c.length !== 4 || !c.every((x) => typeof x === 'number' && Number.isFinite(x)) || !(c[2] > 0 && c[3] > 0))
+            throw new IconError('crop 写 [x, y, 宽, 高]（图标自己的单位）');
+          if (c[0] < vx - tol || c[1] < vy - tol || c[0] + c[2] > vx + vw + tol || c[1] + c[3] > vy + vh + tol)
+            throw new IconError(`crop ${c.join(' ')} 超出了图标的 viewBox ${r.viewBox.join(' ')}`);
+          r = { ...r, view: [c[0], c[1], c[2], c[3]] };
+        }
+        usedIcons.push({ name, title: spec.title ?? name, license: spec.license, author: spec.author, authorUrl: spec.authorUrl });
+      } catch (e) {
+        err(`icons.${name}`, e instanceof IconError ? e.message : `图标读不出来：${e instanceof Error ? e.message : e}`);
+      }
+    iconCache.set(name, r);
+    return r;
+  };
+  // {icons:credit} in any text: the credit line of every icon the figure draws (filled once all compiled)
+  const iconCredit = () => creditLine(usedIcons).replace(/[{}]/g, (ch) => ch + ch);
 
   // ---- raster images -------------------------------------------------------------
   type Img = { d: DecodedImage; ps: [number, number] | null };
@@ -1989,6 +2035,101 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
         };
         break;
       }
+      case 'icon': {
+        const clean = iconOf(`${path}.icon`, o.icon);
+        const rel = (['after', 'before', 'below', 'above'] as const).filter((k) => o[k] !== undefined);
+        if ((o.at === undefined ? 0 : 1) + rel.length !== 1) {
+          err(path, '写 at（位置），或 after / before / below / above 其中一个（紧挨另一个框或图标）');
+          break;
+        }
+        if ((o.width === undefined) === (o.height === undefined)) {
+          err(path, '写 width 或 height（mm）其中一个，另一边按图标的比例');
+          break;
+        }
+        const size = (o.width ?? o.height) as number;
+        if (!(typeof size === 'number' && size > 0)) err(`${path}.${o.width !== undefined ? 'width' : 'height'}`, '应是正数（mm）');
+        const at = o.at !== undefined ? point(`${path}.at`, o.at, f, deps) : null;
+        const next = rel.length ? (o[rel[0]] as string) : null;
+        if (next !== null) {
+          const t = asset.objects[next] as DiagramObject | undefined;
+          if (!t || (t.type !== 'node' && t.type !== 'icon')) err(`${path}.${rel[0]}`, `${next} 不是框（node）或图标（icon）`);
+          else deps.push(next);
+        }
+        const anchorName = o.origin ?? 'center';
+        const ANCH: Record<string, [number, number]> = {
+          center: [0.5, 0.5], left: [0, 0.5], right: [1, 0.5], top: [0.5, 0], bottom: [0.5, 1],
+          topLeft: [0, 0], topRight: [1, 0], bottomLeft: [0, 1], bottomRight: [1, 1],
+        };
+        if (!ANCH[anchorName]) err(`${path}.origin`, `origin 写 ${Object.keys(ANCH).join('、')} 之一`);
+        if (o.origin !== undefined && next !== null) err(`${path}.origin`, 'origin 只和 at 一起用');
+        const align = o.align ?? 'center';
+        const sideways = rel[0] === 'after' || rel[0] === 'before';
+        if (!(align === 'center' || (sideways ? align === 'top' || align === 'bottom' : rel.length && (align === 'left' || align === 'right'))))
+          err(`${path}.align`, sideways ? "after/before 时 align 写 'center'、'top' 或 'bottom'" : "below/above 时 align 写 'center'、'left' 或 'right'（只和 after/before/below/above 一起用）");
+        const caption = o.text === undefined ? null : textOf(`${path}.text`, o.text);
+        const textAt = o.textAt ?? 'below';
+        if (textAt !== 'below' && textAt !== 'above') err(`${path}.textAt`, "textAt 写 'below' 或 'above'");
+        const gap = o.gap ?? 6;
+        const id = path.replace(/^objects\./, "").replace(/[^A-Za-z0-9_]/g, '-');
+        if (clean && (at || next) && ANCH[anchorName])
+          draw = (v, an, out) => {
+            const view = clean.view ?? clean.viewBox;
+            const [, , vw, vh] = view;
+            const W = o.width !== undefined ? o.width : (o.height! * vw) / vh;
+            const H = o.height !== undefined ? o.height : (o.width! * vh) / vw;
+            let x0: number;
+            let y0: number;
+            if (at) {
+              const [ax, ay] = at(v, an);
+              const [fx, fy] = ANCH[anchorName];
+              x0 = ax - fx * W;
+              y0 = ay - fy * H;
+            } else {
+              const c = an[`${next}.center`];
+              if (!c) throw new Error(`${path}：${next} 还没画出来`);
+              const L = an[`${next}.left`];
+              const R = an[`${next}.right`];
+              const T = an[`${next}.top`];
+              const B = an[`${next}.bottom`];
+              const yAt = align === 'top' ? T[1] : align === 'bottom' ? B[1] - H : c[1] - H / 2;
+              const xAt = align === 'left' ? L[0] : align === 'right' ? R[0] - W : c[0] - W / 2;
+              if (rel[0] === 'after') [x0, y0] = [R[0] + gap, yAt];
+              else if (rel[0] === 'before') [x0, y0] = [L[0] - gap - W, yAt];
+              else if (rel[0] === 'below') [x0, y0] = [xAt, B[1] + gap];
+              else [x0, y0] = [xAt, T[1] - gap - H];
+            }
+            const box: [number, number, number, number] = [x0, y0, W, H];
+            let body = iconSvg(clean, box, `rg-${id}-`, n, view);
+            if (o.flip) body = `<g transform="matrix(-1 0 0 1 ${n(2 * x0 + W)} 0)">${body}</g>`;
+            out.item({ body, icon: { name: o.icon as string, box } });
+            const corners: [number, number][] = [[x0, y0], [x0 + W, y0], [x0 + W, y0 + H], [x0, y0 + H]];
+            out.extend(corners);
+            out.box({ x0, y0, x1: x0 + W, y1: y0 + H });
+            for (const [k, [fx, fy]] of Object.entries(ANCH)) out.anchor(k, [x0 + fx * W, y0 + fy * H]);
+            if (caption !== null) {
+              // lines stacked from the box outwards, the ink 1.2 mm clear of it
+              const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
+              const lines = caption.split('\n');
+              const lineGap = (o.size !== undefined ? o.size * PT : textSize) * 1.25;
+              const probes = lines.map((l) => drawText(l, v, [0, 0], o, quiet, { anchor: 'middle', baseline: 'baseline' }));
+              const cx = x0 + W / 2;
+              if (textAt === 'below') {
+                let base = y0 + H + 1.2 - probes[0].y0;
+                lines.forEach((l, k) => {
+                  drawText(l, v, [cx, base], o, out, { anchor: 'middle', baseline: 'baseline' });
+                  base += lineGap;
+                });
+              } else {
+                let base = y0 - 1.2 - probes[lines.length - 1].y1;
+                for (let k = lines.length - 1; k >= 0; k--) {
+                  drawText(lines[k], v, [cx, base], o, out, { anchor: 'middle', baseline: 'baseline' });
+                  base -= lineGap;
+                }
+              }
+            }
+          };
+        break;
+      }
       case 'node': {
         const rel = (['after', 'before', 'below', 'above'] as const).filter((k) => o[k] !== undefined);
         if ((o.at === undefined ? 0 : 1) + rel.length !== 1) {
@@ -1999,7 +2140,7 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
         const next = rel.length ? (o[rel[0]] as string) : null;
         if (next !== null) {
           const t = asset.objects[next] as DiagramObject | undefined;
-          if (!t || t.type !== 'node') err(`${path}.${rel[0]}`, `${next} 不是框（node）`);
+          if (!t || (t.type !== 'node' && t.type !== 'icon')) err(`${path}.${rel[0]}`, `${next} 不是框（node）或图标（icon）`);
           else deps.push(next);
         }
         const text = textOf(`${path}.text`, o.text);
@@ -2078,12 +2219,12 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
           const e = o[key];
           if (typeof e === 'string' && !e.includes('.')) {
             const t = asset.objects[e] as DiagramObject | undefined;
-            if (!t || t.type !== 'node') {
-              err(`${path}.${key}`, `${e} 不是框（node）；连到一个点请写坐标或锚点（如 'a.right'）`);
+            if (!t || (t.type !== 'node' && t.type !== 'icon')) {
+              err(`${path}.${key}`, `${e} 不是框（node）或图标（icon）；连到一个点请写坐标或锚点（如 'a.right'）`);
               return null;
             }
             deps.push(e);
-            return { node: e, shape: t.shape ?? 'round' };
+            return { node: e, shape: t.type === 'icon' ? 'rect' : (t.shape ?? 'round') };
           }
           const p = point(`${path}.${key}`, e as Point, f, deps);
           return p ? { p } : null;
@@ -2136,7 +2277,44 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
             } else {
               const dx = b.c[0] - a.c[0];
               const dy = b.c[1] - a.c[1];
-              if (Math.abs(dx) >= Math.abs(dy)) {
+              const span = (g: ReturnType<typeof geo>, k: 0 | 1): [number, number] => (g.box ? (k === 0 ? [g.box.x0, g.box.x1] : [g.box.y0, g.box.y1]) : [g.c[k], g.c[k]]);
+              const [ay0, ay1] = span(a, 1);
+              const [by0, by1] = span(b, 1);
+              const [ax0, ax1] = span(a, 0);
+              const [bx0, bx1] = span(b, 0);
+              const sideBySide = a.box && b.box && Math.max(ay0, by0) < Math.min(ay1, by1) && (ax1 <= bx0 || bx1 <= ax0);
+              const stacked = a.box && b.box && Math.max(ax0, bx0) < Math.min(ax1, bx1) && (ay1 <= by0 || by1 <= ay0);
+              /**
+               * Where the line at `at` across `axis` (0: a horizontal line at y = at; 1: vertical at x = at) meets
+               * the outline on side `dir` (+1 right/down, -1 left/up): rounded corners, pill ends and ellipses included.
+               */
+              const edge = (g: ReturnType<typeof geo>, axis: 0 | 1, at: number, dir: 1 | -1): number => {
+                const B = g.box!;
+                const [lo, hi] = axis === 0 ? [B.x0, B.x1] : [B.y0, B.y1];
+                const [clo, chi] = axis === 0 ? [B.y0, B.y1] : [B.x0, B.x1];
+                const half = (hi - lo) / 2;
+                const mid = (lo + hi) / 2;
+                const cross = (chi - clo) / 2;
+                const t = at - (clo + chi) / 2; // offset across, from the centre line
+                if (g.shape === 'ellipse') return mid + dir * half * Math.sqrt(Math.max(0, 1 - (t / cross) ** 2));
+                const W = B.x1 - B.x0;
+                const H = B.y1 - B.y0;
+                const r = g.shape === 'round' ? Math.min(1.2, W / 2, H / 2) : g.shape === 'pill' ? H / 2 : 0;
+                // corners are quarter circles of radius r (pill ends are two of them each)
+                const rr = r;
+                const inset = Math.abs(t) > cross - rr ? rr - Math.sqrt(Math.max(0, rr * rr - (Math.abs(t) - (cross - rr)) ** 2)) : 0;
+                return mid + dir * (half - inset);
+              };
+              if (sideBySide) {
+                // boxes beside each other: one level line across the middle of the height they share
+                const y = (Math.max(ay0, by0) + Math.min(ay1, by1)) / 2;
+                const right = ax1 <= bx0 ? 1 : -1;
+                pts = [[edge(a, 0, y, right), y], [edge(b, 0, y, right === 1 ? -1 : 1), y]];
+              } else if (stacked) {
+                const x = (Math.max(ax0, bx0) + Math.min(ax1, bx1)) / 2;
+                const down = ay1 <= by0 ? 1 : -1;
+                pts = [[x, edge(a, 1, x, down)], [x, edge(b, 1, x, down === 1 ? -1 : 1)]];
+              } else if (Math.abs(dx) >= Math.abs(dy)) {
                 // out of the facing sides, horizontally; turn at the middle
                 const s = cut(a, [a.c[0] + Math.sign(dx || 1), a.c[1]]);
                 const e = cut(b, [b.c[0] - Math.sign(dx || 1), b.c[1]]);
@@ -3302,6 +3480,8 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
     });
   }
 
+  // the credit line's characters must be loaded like any other text
+  if (texts.some((t) => t.includes('{icons:credit}'))) texts.push(creditLine(usedIcons));
   return {
     asset,
     errors,
@@ -3313,6 +3493,7 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
     info,
     checkInfo,
     snapshotTimes,
+    icons: usedIcons,
     bindPaths: (p) => {
       livePaths = p;
     },

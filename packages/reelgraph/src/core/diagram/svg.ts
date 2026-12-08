@@ -28,6 +28,8 @@ export function imageSvg(im: NonNullable<Item['image']>, opacity?: number): stri
 
 export function itemToSvg(i: Item, textMode: TextMode = 'outline', fontName?: FontName): string {
   if (i.image) return imageSvg(i.image, i.opacity);
+  // an icon carries its own paint: nothing of the item's may be inherited by it
+  if (i.icon) return i.body ?? '';
   const attrs = [
     i.transform ? `transform="${i.transform}"` : '',
     i.stroke && i.stroke !== 'none' ? `stroke="${esc(i.stroke)}" stroke-width="${n(i.width ?? 0)}" stroke-linecap="round" stroke-linejoin="round"` : '',

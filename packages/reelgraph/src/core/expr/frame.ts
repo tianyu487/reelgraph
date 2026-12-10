@@ -120,7 +120,20 @@ export interface CellFrameSpec {
   y: AxisRange | SameAxis;
 }
 
-export type FrameSpec = ScaleFrameSpec | BoxFrameSpec | CellFrameSpec;
+/**
+ * A plot frame inside another one (an inset): `box` is [left, top, width, height] as fractions of the
+ * parent's box, from its top-left corner (0.6, 0.05, 0.35, 0.4: the upper-right corner). With
+ * `fit: 'contain'` (images) the height may be left out: it follows the proportions of the ranges.
+ * Not a grid cell: it moves with its parent.
+ */
+export interface InsetFrameSpec {
+  inset: { in: string; box: readonly [number, number, number] | readonly [number, number, number, number] };
+  fit?: 'contain';
+  x: AxisRange | SameAxis;
+  y: AxisRange | SameAxis;
+}
+
+export type FrameSpec = ScaleFrameSpec | BoxFrameSpec | CellFrameSpec | InsetFrameSpec;
 
 export interface Frame {
   x: Scale;
@@ -312,6 +325,7 @@ function makeBoxFrame(spec: BoxFrameSpec): Frame {
 
 export function makeFrame(spec: FrameSpec): Frame {
   if ('cell' in spec) throw new FrameError(`cell: '${spec.cell}' 要在图示里写 layout（网格），才能算出这个坐标系的位置`);
+  if ('inset' in spec) throw new FrameError('inset 的位置要在图示里由它所在的坐标系算出');
   if ('box' in spec) return makeBoxFrame(spec);
   const xs = typeof spec.scale === 'string' ? spec.scale : spec.scale.x;
   const ys = typeof spec.scale === 'string' ? spec.scale : spec.scale.y;

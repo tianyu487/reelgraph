@@ -91,3 +91,8 @@ read a view of their table (keeping the rows' line numbers for messages) and obj
 group (`name·group`); `tests/diagram-where.test.ts` checks the rows, colours, legends and a fit on a selection against least
 squares. Markers (`markerPath`: equal-area shapes, outlines), `colorBy`, box-plot colours per group, multi-line axis titles,
 hidden axes and legend titles are tested in `tests/diagram-markers.test.ts`.
+Italic runs (`<i>…</i>`, Arimo's italic files) and the fallback to the next font file for a character a subset lacks
+(`lacks` in `text.ts`), thousands separators (`format.ts`), turned tick labels and category brackets, inset frames
+(`resolveInsets` in `layout.ts`, run after the layout places the cells), `panelLabels` `letters` and a colour bar
+beside its frame are tested in `tests/diagram-text.test.ts`.
+

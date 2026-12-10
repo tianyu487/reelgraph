@@ -244,7 +244,7 @@ x = []
 k = 0
 for gi, (g, levels) in enumerate(cats):
     for li, _ in enumerate(levels):
-        x.append(1 + k + gi * 0.8)
+        x.append(1 + k)  # category positions 1…10 (the brackets under the axis show the school types)
         k += 1
 for wave, gap in (('t1', 0.0), ('t2', 0.08), ('t3', 0.24)):
     boys = np.array(base) + gap / 2 + rng.normal(0, 0.012, len(base)) + (0.1 if wave == 't3' else 0)

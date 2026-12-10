@@ -36,6 +36,7 @@ export function browserFaceSources(): FaceSource[] {
       const href = new URL(url, sheet.href ?? location.href).href;
       out.push({
         family,
+        italic: /italic|oblique/.test(rule.style.getPropertyValue('font-style')),
         ranges: range ? parseRanges(range) : [[0, 0x10ffff]],
         load: async () => {
           const res = await fetch(href);

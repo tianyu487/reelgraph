@@ -1,4 +1,4 @@
-import { axes, csv, diagram, frame, label, legend, line, panelLabels, points, type DiagramAsset } from 'reelgraph/diagram';
+import { axes, csv, histogram, diagram, frame, label, legend, line, panelLabels, points, type DiagramAsset } from 'reelgraph/diagram';
 import peruCsv from './data/r06_peru.csv?raw';
 import kenyaCsv from './data/r06_kenya.csv?raw';
 
@@ -18,6 +18,9 @@ function panel(k: string, region: string): DiagramAsset['objects'] {
     [`${k}Pts`]: points({ frame: k, data: region, x: 'elev', y: 'temp', by: 'coma', groups: ORDER, colors: COLOURS, size: 2.2 }),
     [`${k}Melt`]: line({ frame: k, from: ['0 m', 43], to: ['4200 m', 43], stroke: '#D7301F', dash: '1.6 1', width: 0.8 }),
     [`${k}Ax`]: axes({ frame: k, x: { unit: 'm', ticks: '1000 m', title: 'Elevation (masl)' }, y: { ticks: 10, title: 'Temperature (°C)' }, box: false }),
+    // inset: the density of the temperatures (an inset frame, placed in fractions of the panel's box)
+    [`${k}Dens`]: histogram({ frame: `${k}In`, data: region, column: 'temp', bins: { from: 0, to: 60, width: 4 }, density: true, fill: '#BBBBBB', stroke: 'none' }),
+    [`${k}InAx`]: axes({ frame: `${k}In`, x: { ticks: 20, title: 'Temp. (°C)' }, y: { ticks: 0.05, format: '.2f', title: 'Density' }, box: false, size: 5 }),
   };
 }
 
@@ -30,16 +33,18 @@ export const insects = diagram({
   data: { peru: csv(peruCsv, { columns: cols, source: src }), kenya: csv(kenyaCsv, { columns: cols, source: src }) },
   layout: { cols: [1, 1], rows: [1], gap: [10, 0], cells: { a: [0, 0], b: [0, 1] } },
   frames: {
-    a: frame({ cell: 'a', x: { range: ['0 m', '4200 m'] }, y: { range: [0, 60] } }),
-    b: frame({ cell: 'b', x: { same: 'a' }, y: { range: [0, 60] } }),
+    a: frame({ cell: 'a', x: { range: ['0 m', '4200 m'] }, y: { range: [0, 80] } }),
+    b: frame({ cell: 'b', x: { same: 'a' }, y: { range: [0, 80] } }),
+    aIn: frame({ inset: { in: 'a', box: [0.38, 0.03, 0.28, 0.2] }, x: { range: [0, 60] }, y: { range: [0, 0.1] } }),
+    bIn: frame({ inset: { in: 'b', box: [0.38, 0.03, 0.28, 0.2] }, x: { range: [0, 60] }, y: { range: [0, 0.1] } }),
   },
   objects: {
     ...panel('a', 'peru'),
     ...panel('b', 'kenya'),
     meltText: label({ frame: 'a', at: ['1200 m', 44], text: 'Protein melting temperature', color: '#D7301F', anchor: 'start', baseline: 'bottom' }),
-    present: label({ frame: 'a', at: ['4100 m', 59], text: 'Present · Peru', anchor: 'end', baseline: 'top' }),
-    kenya: label({ frame: 'b', at: ['100 m', 59], text: 'Present · Kenya', anchor: 'start', baseline: 'top' }),
-    key: legend({ frame: 'b', at: ['3100 m', 59], size: 5.5, title: 'Heat coma time', entries: [
+    present: label({ frame: 'a', at: ['4100 m', 79], text: 'Present · Peru', anchor: 'end', baseline: 'top' }),
+    kenya: label({ frame: 'b', at: ['100 m', 79], text: 'Present · Kenya', anchor: 'start', baseline: 'top' }),
+    key: legend({ frame: 'b', at: ['3100 m', 79], size: 5.5, title: 'Heat coma time', entries: [
       { of: 'bPts', group: 'c1', text: '<1 min' }, { of: 'bPts', group: 'c10', text: '<10 min' }, { of: 'bPts', group: 'c60', text: '<60 min' }, { of: 'bPts', group: 'c480', text: '<480 min' }, { of: 'bPts', group: 'bg', text: '>480 min' },
     ] }),
     letters: panelLabels({ of: ['aAx', 'bAx'] }),

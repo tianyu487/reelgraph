@@ -8,15 +8,15 @@ physics panels are made-up functions. Export them with `npm run figures` (or `np
 | file | original | field | panels redrawn | how close |
 |---|---|---|---|---|
 | `r01_vaccine.ts` | Nature 2025, herpes zoster vaccination and dementia, Fig. 1 | medicine (regression discontinuity) | a–f | very close; only the CI text missing |
-| `r02_solar.ts` | Nature 2025, triple-junction solar cells, Fig. 2 | materials / energy | a–f of a–j | close; parameter table, inset photo, EQE gain number missing |
+| `r02_solar.ts` | Nature 2025, triple-junction solar cells, Fig. 2 | materials / energy | a–f of a–j | close; parameter table and EQE gain number missing (inset photo done) |
 | `r03_hydrogen.ts` | Nature 2025, Standard Model test with atomic hydrogen, Fig. 3 | atomic physics | a–d | very close |
 | `r04_blackhole.ts` | Nature 2025, black hole at cosmic dawn, Fig. 2 | astronomy | a, b | close; step spectrum missing |
-| `r05_arabia.ts` | Nature 2025, humid phases in Arabia over 8 Myr, Fig. 1 | palaeoclimate | a–c, f, g (no d, e) | partial; ‰, x error bars, twin axis, letters f, g missing |
-| `r06_insects.ts` | Nature 2025, thermal tolerance of tropical insects, Fig. 3 | ecology | a, b of a–h | partial; insets, map silhouettes, colour by value missing |
+| `r05_arabia.ts` | Nature 2025, humid phases in Arabia over 8 Myr, Fig. 1 | palaeoclimate | a–c, f, g (no d, e) | partial; x error bars and twin axis missing (‰, italic names, letters f, g, 8,000 done) |
+| `r06_insects.ts` | Nature 2025, thermal tolerance of tropical insects, Fig. 3 | ecology | a, b of a–h | partial; map silhouettes missing (density insets, colour by group done) |
 | `r07_myelin.ts` | Science 2025, myelin sheaths remodel, Fig. 2 | neuroscience / cell biology | A–D of A–H | close; mean ± SD bars, side braces, letter for the timeline missing |
 | `r08_training.ts` | Nature 2025, DeepSeek-R1, Fig. 1 | computer science / ML | a, b | very close |
-| `r09_gendergap.ts` | Nature 2025, maths gender gap in first grade, Fig. 1 | social science | a–c | close; rotated category labels and group brackets missing |
-| `r10_iodine.ts` | Nature 2025, aqueous iodine batteries, Fig. 3 | electrochemistry | a–c, e–i (no d) | close; jet colour map and colour bar missing |
+| `r09_gendergap.ts` | Nature 2025, maths gender gap in first grade, Fig. 1 | social science | a–c | close (45° category labels, school-type brackets and 20,000 done) |
+| `r10_iodine.ts` | Nature 2025, aqueous iodine batteries, Fig. 3 | electrochemistry | a–c, e–i (no d) | close; jet colour map missing (colour bar beside i, letters e–i done) |
 
 What carried over without trouble: the grid layout (aligned boxes, measured margins, letters),
 stacked panels on a shared axis, twin and broken axes, fits drawn from the data with value(uncertainty),
@@ -45,14 +45,14 @@ timelines and the geological time scale as `intervals`, heat maps from functions
 **Still open: legends** — combined entries (a line with markers).
 
 **Text (r01 r04 r05 r07 r09 r10)**
-- No italic in plain text (species names); `$…$` switches to the TeX serif instead of the sans italic.
-- No thousands separators in tick numbers ("8,000"); the font has no ‰.
-- No rotated tick labels, no group brackets under a categorical axis, no side braces.
+- ~~No italic in plain text~~ (done: `<i>…</i>`); `$…$` still switches to the TeX serif instead of the sans italic.
+- ~~No thousands separators, no ‰~~ (done: `format: ','`; ‰ from the next font file).
+- ~~No rotated tick labels, no group brackets~~ (done: axis `rotate`, `groups`); no side braces.
 
 **Layout (r02 r05 r06 r07 r09 r10)**
-- No insets (a photo or density plot inside a panel).
-- Panel letters cannot skip (a, b, c, f, g) and only label axes or pictures (not a timeline).
-- Page objects and colour bars are outside the layout; repeated panels need a TypeScript helper
+- ~~No insets~~ (done: `inset` frames).
+- ~~Panel letters cannot skip~~ (done: `letters`); a timeline gets its letter through a plot frame with hidden axes.
+- Page objects are outside the layout (colour bars beside a frame are in it now); repeated panels need a TypeScript helper
   (which the editor cannot write back into): a panel template / facet is missing.
 
 **Statistics and numbers (r01 r02 r05 r07)**

@@ -40,7 +40,7 @@ export interface Figure {
 }
 
 /** The family name a static subset is installed under: one per bundled family and weight. */
-const staticName = (family: string, weight: number) => `ReelGraph ${family.includes('Mono') ? 'Mono' : 'Sans'} ${weight}`;
+const staticName = (family: string, weight: number, italic = false) => `ReelGraph ${family.includes('Mono') ? 'Mono' : 'Sans'} ${weight}${italic ? ' Italic' : ''}`;
 
 /**
  * @font-face rules for the text of a scene: for every font file and weight used,
@@ -50,7 +50,7 @@ async function fontFaceRules(scene: Scene): Promise<string> {
   const used = new Map<string, Set<string>>(); // "family|weight" → characters
   for (const i of scene.items) {
     if (!i.text || i.aux) continue;
-    const key = `${i.text.family}|${i.text.weight}`;
+    const key = `${i.text.family}|${i.text.weight}|${i.text.italic ? 'i' : ''}`;
     const set = used.get(key) ?? new Set<string>();
     for (const ch of i.text.content) if (!/\s/.test(ch)) set.add(ch);
     used.set(key, set);
@@ -58,20 +58,21 @@ async function fontFaceRules(scene: Scene): Promise<string> {
   const fontkit = (await import('fontkit')) as { create(data: Uint8Array): unknown };
   const rules: string[] = [];
   for (const [key, chars] of used) {
-    const [family, w] = key.split('|');
+    const [family, w, it] = key.split('|');
     const weight = Number(w);
+    const italic = it === 'i';
     // every character from the file it was shaped with (Latin from Arimo, Chinese from Noto Sans SC)
     const byFace = new Map<FaceSource, string[]>();
     for (const ch of chars) {
-      const face = faceOf(familyOf(family), ch.codePointAt(0)!);
+      const face = faceOf(familyOf(family), ch.codePointAt(0)!, italic);
       if (face) byFace.set(face, [...(byFace.get(face) ?? []), ch]);
     }
     for (const [source, mine] of byFace) {
       const raw = await source.load();
       const font = fontkit.create(raw instanceof Uint8Array ? raw : new Uint8Array(raw));
-      const ttf = staticSubset(font as Parameters<typeof staticSubset>[0], weight, mine, staticName(family, weight));
+      const ttf = staticSubset(font as Parameters<typeof staticSubset>[0], weight, mine, staticName(family, weight, italic));
       const range = mine.map((ch) => `U+${ch.codePointAt(0)!.toString(16)}`).join(',');
-      rules.push(`@font-face{font-family:'${staticName(family, weight)}';src:url(data:font/ttf;base64,${Buffer.from(ttf).toString('base64')}) format('truetype');unicode-range:${range};}`);
+      rules.push(`@font-face{font-family:'${staticName(family, weight, italic)}';src:url(data:font/ttf;base64,${Buffer.from(ttf).toString('base64')}) format('truetype');unicode-range:${range};}`);
     }
   }
   return rules.length ? `  <style>${rules.join('')}</style>` : '';

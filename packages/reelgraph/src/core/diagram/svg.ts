@@ -10,7 +10,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 export type TextMode = 'outline' | 'font';
 
 /** The font family a text item is written in, in 'font' mode. Defaults to the bundled family. */
-export type FontName = (family: string, weight: number) => string;
+export type FontName = (family: string, weight: number, italic?: boolean) => string;
 
 /**
  * A raster image as SVG: a nested viewport in image-pixel coordinates (it clips to the box), with the
@@ -46,7 +46,7 @@ export function itemToSvg(i: Item, textMode: TextMode = 'outline', fontName?: Fo
     const t = i.text;
     // every character has its own x, so spaces are simply left out (no font needed for them)
     const keep = [...t.content].map((ch, k) => [ch, t.xs[k]] as const).filter(([ch]) => !/\s/u.test(ch));
-    return `<text ${attrs} x="${keep.map(([, x]) => n(x)).join(' ')}" y="0" font-family="'${esc(fontName ? fontName(t.family, t.weight) : t.family)}'" font-size="${n(t.size)}" font-weight="${t.weight}" xml:space="preserve">${esc(keep.map(([ch]) => ch).join(''))}</text>`;
+    return `<text ${attrs} x="${keep.map(([, x]) => n(x)).join(' ')}" y="0" font-family="'${esc(fontName ? fontName(t.family, t.weight, !!t.italic) : t.family)}'" font-size="${n(t.size)}" font-weight="${t.weight}"${t.italic ? ' font-style="italic"' : ''} xml:space="preserve">${esc(keep.map(([ch]) => ch).join(''))}</text>`;
   }
   return `<path d="${i.d ?? ''}" ${attrs}/>`;
 }

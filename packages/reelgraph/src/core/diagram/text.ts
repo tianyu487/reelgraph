@@ -18,6 +18,8 @@ export interface FaceSource {
   family: string;
   /** Inclusive code point ranges this file covers. */
   ranges: [number, number][];
+  /** An italic face (Arimo has them; Chinese and mono text stay upright). */
+  italic?: boolean;
   /** The font file. */
   load(): Promise<ArrayBuffer | Uint8Array>;
 }
@@ -38,12 +40,19 @@ interface FkFont {
   variationAxes: Record<string, unknown>;
   getVariation(v: Record<string, number>): FkFont;
   layout(text: string, features?: Record<string, boolean>): { glyphs: FkGlyph[]; positions: { xAdvance: number; xOffset: number; yOffset: number }[] };
+  hasGlyphForCodePoint(cp: number): boolean;
 }
 
 export class FontError extends Error {}
 
 let sources: FaceSource[] = [];
 const loaded = new Map<FaceSource, FkFont>();
+/**
+ * Characters a file's unicode-range claims but its outlines lack (a subset's range is coarser than its
+ * glyphs: Arimo's latin file lists U+2000-206F without ‰). Found once the file is loaded; such a character
+ * then comes from the next file that has it.
+ */
+const lacks = new Map<FaceSource, Set<number>>();
 const pending = new Map<FaceSource, Promise<void>>();
 const instances = new Map<string, FkFont>();
 let fontkitModule: { create(data: Uint8Array): unknown } | null = null;
@@ -73,39 +82,49 @@ export const familyOf = (name: string): 'sans' | 'mono' => (name === MONO_FAMILY
 
 const WHITESPACE: Record<string, number> = { ' ': 1, ' ': 1, ' ': 0.6, ' ': 0.6 };
 
-function inFamily(family: string, cp: number): FaceSource | undefined {
-  return sources.find((s) => s.family === family && s.ranges.some(([a, b]) => cp >= a && cp <= b));
+function inFamily(family: string, cp: number, italic: boolean): FaceSource | undefined {
+  return sources.find((s) => s.family === family && !!s.italic === italic && !lacks.get(s)?.has(cp) && s.ranges.some(([a, b]) => cp >= a && cp <= b));
 }
 
-/** The file a character of a figure family is drawn from (the export embeds exactly that one). */
-export function faceOf(family: 'sans' | 'mono', cp: number): FaceSource | undefined {
+/**
+ * The file a character of a figure family is drawn from (the export embeds exactly that one). Italic text
+ * takes a family's italic file where it has one, else its upright one (Chinese has no italic).
+ */
+export function faceOf(family: 'sans' | 'mono', cp: number, italic = false): FaceSource | undefined {
   for (const name of FACE_ORDER[family]) {
-    const face = inFamily(name, cp);
+    const face = (italic && inFamily(name, cp, true)) || inFamily(name, cp, false);
     if (face) return face;
   }
   return undefined;
 }
 
 /** Whether everything needed to shape these characters is already loaded (no waiting). */
-export function textReady(family: 'sans' | 'mono', text: string): boolean {
+export function textReady(family: 'sans' | 'mono', text: string, italic = false): boolean {
   for (const ch of text) {
     if (ch in WHITESPACE) continue;
-    const face = faceOf(family, ch.codePointAt(0)!);
-    if (face && !loaded.has(face)) return false;
+    const cp = ch.codePointAt(0)!;
+    const face = faceOf(family, cp, italic);
+    // not loaded, or loaded and found to lack it (loadText then moves on to the next file)
+    if (face && (!loaded.has(face) || !loaded.get(face)!.hasGlyphForCodePoint(cp))) return false;
   }
   return true;
 }
 
 /** Loads whatever is needed to shape these characters. */
-export async function loadText(family: 'sans' | 'mono', text: string): Promise<void> {
+export async function loadText(family: 'sans' | 'mono', text: string, italic = false): Promise<void> {
+  // load, note what the loaded files lack, and load again for those characters until nothing is missing
+  for (let round = 0; round < 16; round++) if (!(await loadRound(family, text, italic))) return;
+}
+
+/** One round of loadText: whether a loaded file turned out to lack a character it was chosen for. */
+async function loadRound(family: 'sans' | 'mono', text: string, italic: boolean): Promise<boolean> {
   const need = new Set<FaceSource>();
   for (const ch of text) {
     if (ch in WHITESPACE) continue;
-    const face = faceOf(family, ch.codePointAt(0)!);
+    const face = faceOf(family, ch.codePointAt(0)!, italic);
     if (face && !loaded.has(face)) need.add(face);
   }
-  if (!need.size) return;
-  if (!fontkitModule) fontkitModule = (await import('fontkit')) as unknown as { create(data: Uint8Array): unknown };
+  if (need.size && !fontkitModule) fontkitModule = (await import('fontkit')) as unknown as { create(data: Uint8Array): unknown };
   await Promise.all(
     [...need].map((face) => {
       let p = pending.get(face);
@@ -119,10 +138,22 @@ export async function loadText(family: 'sans' | 'mono', text: string): Promise<v
       return p;
     }),
   );
+  let missing = false;
+  for (const ch of new Set(text)) {
+    if (ch in WHITESPACE) continue;
+    const cp = ch.codePointAt(0)!;
+    const face = faceOf(family, cp, italic);
+    const font = face && loaded.get(face);
+    if (font && !font.hasGlyphForCodePoint(cp)) {
+      lacks.set(face, (lacks.get(face) ?? new Set()).add(cp));
+      missing = true;
+    }
+  }
+  return missing;
 }
 
 function instance(face: FaceSource, weight: number): FkFont {
-  const key = `${face.family}|${face.ranges[0]?.[0]}|${weight}`;
+  const key = `${face.family}|${face.italic ? 'i' : ''}|${face.ranges[0]?.[0]}|${weight}`;
   let font = instances.get(key);
   if (!font) {
     const base = loaded.get(face)!;
@@ -154,8 +185,8 @@ export interface ShapedText {
 /** Shaped lines by text and style: the same label is drawn many times while scanning and dragging. */
 const shaped = new Map<string, ShapedText>();
 
-export function shapeText(text: string, opts: { family: 'sans' | 'mono'; weight: number; size: number }): ShapedText {
-  const key = `${opts.family}|${opts.weight}|${opts.size}|${text}`;
+export function shapeText(text: string, opts: { family: 'sans' | 'mono'; weight: number; size: number; italic?: boolean }): ShapedText {
+  const key = `${opts.family}|${opts.weight}|${opts.italic ? 'i' : ''}|${opts.size}|${text}`;
   const hit = shaped.get(key);
   if (hit) return hit;
   const result = shapeUncached(text, opts);
@@ -164,7 +195,8 @@ export function shapeText(text: string, opts: { family: 'sans' | 'mono'; weight:
   return result;
 }
 
-function shapeUncached(text: string, opts: { family: 'sans' | 'mono'; weight: number; size: number }): ShapedText {
+function shapeUncached(text: string, opts: { family: 'sans' | 'mono'; weight: number; size: number; italic?: boolean }): ShapedText {
+  const it = !!opts.italic;
   const parts: string[] = [];
   let x = 0;
   let ascent = 0;
@@ -184,11 +216,11 @@ function shapeUncached(text: string, opts: { family: 'sans' | 'mono'; weight: nu
       continue;
     }
     const cp = ch.codePointAt(0)!;
-    const face = faceOf(opts.family, cp);
+    const face = faceOf(opts.family, cp, it);
     if (!face) throw new FontError(`内置字体里没有字符 "${ch}"（U+${cp.toString(16).toUpperCase().padStart(4, '0')}）`);
     if (!loaded.has(face)) throw new FontError(`字符 "${ch}" 所在的字体文件还没有加载`);
     let j = i + 1;
-    while (j < chars.length && !(chars[j] in WHITESPACE) && (faceOf(opts.family, chars[j].codePointAt(0)!) ?? face) === face) j++;
+    while (j < chars.length && !(chars[j] in WHITESPACE) && (faceOf(opts.family, chars[j].codePointAt(0)!, it) ?? face) === face) j++;
     const font = instance(face, opts.weight);
     const scale = opts.size / font.unitsPerEm;
     ascent = Math.max(ascent, font.ascent * scale);

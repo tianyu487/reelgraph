@@ -37,7 +37,7 @@ import { COLORMAPS, colourAt, type ColormapName } from './colormaps';
 import { contourLines } from './contour';
 import { boxStats } from './boxstats';
 import { compileSignificance, fillSignificance } from './significance';
-import { applyLayout, guessMargins, withTitles, type Margins, type TitleOffsets } from './layout';
+import { applyLayout, guessMargins, resolveInsets, withTitles, type Margins, type TitleOffsets } from './layout';
 import { decodeImage, fullScale, pngDataUri, renderWindow, type ChannelPlan, type DecodedImage } from './raster';
 import { segmentHitsBox, segmentsCross, segmentsOf, textCollisions, type TextRecord } from './audit';
 import { normalQuantile, studentQuantile } from '../numeric/stats';
@@ -207,7 +207,7 @@ export interface Item {
   /** Text colour for formula bodies (they use currentColor). */
   color?: string;
   /** The text an outline was made from, placed character by character (exports that keep text as text). */
-  text?: { content: string; xs: number[]; family: string; weight: number; size: number };
+  text?: { content: string; xs: number[]; family: string; weight: number; size: number; italic?: boolean };
   /** Line width in mm. */
   width?: number;
   dash?: string;
@@ -446,7 +446,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   const errors: string[] = [];
   const err = (path: string, message: string) => errors.push(`${path}：${message}`);
   // rows selected with `where`, series split with `by`: views of the tables, one object per group
-  const asset = selectAndGroup(input, err);
+  // insets placed in their parent's box (after the layout has placed the cells)
+  const asset = resolveInsets(selectAndGroup(input, err), err, (v) => constantQuantity(v).value);
   const texts: string[] = [];
   /** Placeholders of significance objects ({sig:method}, {sig:p1}, …), filled when they compile. */
   const sigRegistry = new Map<string, Record<string, string>>();
@@ -626,6 +627,10 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     const parts = splitMath(template);
     if (parts.length > 1) hasMath = true;
     if (parts.length % 2 === 0) err(path, '$ 没有成对出现（文字里的 $ 请写成 \\$）');
+    {
+      const tags = parts.filter((_, i) => i % 2 === 0).join('').match(/<\/?i>/g) ?? [];
+      if (tags.length % 2 || tags.some((t, i) => t !== (i % 2 === 0 ? '<i>' : '</i>'))) err(path, '<i> 和 </i> 应成对出现（斜体，如 <i>E. coli</i>）');
+    }
     // placeholders (outside formulas) are checked against the model now, filled in when drawing
     for (const m of parts.filter((_, i) => i % 2 === 0).join(' ').matchAll(/\{([^{}]*)\}/g)) {
       const name = /^\s*([\p{L}_][\p{L}\p{N}_]*)/u.exec(m[1])?.[1];
@@ -646,14 +651,14 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     at: [number, number],
     ts: TextStyle,
     out: Out,
-    defaults: { anchor?: TextStyle['anchor']; baseline?: TextStyle['baseline']; /** -90: reads upwards (a y axis title) */ rotate?: -90 } = {},
+    defaults: { anchor?: TextStyle['anchor']; baseline?: TextStyle['baseline']; /** degrees, clockwise on the page (-90 reads upwards, a y axis title) */ rotate?: number } = {},
   ): Box => {
     const size = ts.size !== undefined ? ts.size * PT : textSize;
     const weight = ts.weight ?? 400;
     const color = colour(ts.color) ?? colour(style.stroke) ?? '#000000';
     // placeholders are filled in plain text only: inside $…$ braces belong to TeX
     const segments = splitMath(template).map((seg, i) => (i % 2 === 0 ? formatTemplate(fillSignificance(seg.includes('{icons:credit}') ? seg.split('{icons:credit}').join(iconCredit()) : seg, sigRegistry), model, v) : seg));
-    const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; inkUp?: number; inkDown?: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[]; rise?: number; size?: number }[] = [];
+    const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; inkUp?: number; inkDown?: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[]; rise?: number; size?: number; italic?: boolean }[] = [];
     out.textSize(size / PT);
     segments.forEach((seg, i) => {
       if (!seg) return;
@@ -664,10 +669,12 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       } else {
         // superscripts and subscripts (s⁻¹, m², H₂O) are set as ordinary characters, smaller and raised or
         // lowered: the bundled fonts lack most of those code points, and the PDF keeps them as real text
-        for (const run of scriptRuns(seg)) {
+        // <i>…</i>: italic (species and gene names), from the italic font files
+        for (const [run, italic] of scriptRuns(seg).flatMap((r) => italicRuns(r.text).map((t) => [{ ...r, text: t.text }, t.italic] as const))) {
+          if (!run.text) continue;
           const k = run.script === 'base' ? 1 : SCRIPT_SCALE;
           const rise = run.script === 'sup' ? SUP_RISE * size : run.script === 'sub' ? -SUB_DROP * size : 0;
-          const shaped = shapeText(run.text, { family: ts.family ?? 'sans', weight, size: size * k });
+          const shaped = shapeText(run.text, { family: ts.family ?? 'sans', weight, size: size * k, italic });
           pieces.push({
             kind: 'text',
             width: shaped.width,
@@ -680,6 +687,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             xs: shaped.xs,
             rise,
             size: size * k,
+            italic,
           });
         }
       }
@@ -702,7 +710,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             d: p.d,
             transform: `${turn}translate(${n(x)} ${n(by - (p.rise ?? 0))})`,
             fill: color,
-            text: { content: p.content!, xs: p.xs!, family: familyName(ts.family ?? 'sans'), weight, size: p.size ?? size },
+            text: { content: p.content!, xs: p.xs!, family: familyName(ts.family ?? 'sans'), weight, size: p.size ?? size, ...(p.italic ? { italic: true } : {}) },
           });
         }
       } else {
@@ -714,14 +722,23 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     const inkUp = Math.max(ascent, ...pieces.map((p) => p.inkUp ?? 0));
     const inkDown = Math.max(descent, ...pieces.map((p) => p.inkDown ?? 0));
     let box = { x0, y0: by - inkUp, x1: x0 + width, y1: by + inkDown };
-    if (defaults.rotate === -90) {
-      // (dx, dy) → (dy, −dx) about `at`
-      const rx = (yy: number) => at[0] + (yy - at[1]);
-      const ry = (xx: number) => at[1] - (xx - at[0]);
-      box = { x0: rx(box.y0), x1: rx(box.y1), y0: ry(box.x1), y1: ry(box.x0) };
+    if (defaults.rotate) {
+      // the corners turned about `at`: the box of the turned text (exact for -90; a little larger than the ink otherwise)
+      const a = (defaults.rotate * Math.PI) / 180;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      const pts = [
+        [box.x0, box.y0],
+        [box.x1, box.y0],
+        [box.x0, box.y1],
+        [box.x1, box.y1],
+      ].map(([px, py]) => [at[0] + (px - at[0]) * c - (py - at[1]) * s, at[1] + (px - at[0]) * s + (py - at[1]) * c]);
+      const xs = pts.map((q) => q[0]);
+      const ys = pts.map((q) => q[1]);
+      box = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
     }
     out.box(box);
-    out.text?.({ box, content: segments.join('') });
+    out.text?.({ box, content: segments.map((sg) => sg.replace(/<\/?i>/g, '')).join('') });
     return box;
   };
 
@@ -871,6 +888,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       title: string | null;
       step: ((v: Values) => number) | null;
       categories: (string | null)[] | null;
+      groups: { text: string; from: number; to: number }[];
     }[] = [];
     for (const which of ['x', 'y'] as const) {
       const spec = o[which];
@@ -906,7 +924,35 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       }
       if (spec.labels !== undefined && typeof spec.labels !== 'boolean') err(`${p}.labels`, 'labels 写 false 可以去掉刻度数字和标题（共用坐标轴的内侧面板）');
       if (spec.hidden !== undefined && typeof spec.hidden !== 'boolean') err(`${p}.hidden`, 'hidden 写 true 可以整根轴都不画');
-      sides.push({ which, spec, side, title: spec.labels === false ? null : textOf(`${p}.title`, spec.title), step, categories });
+      if (spec.format !== undefined && spec.format !== ',') {
+        try {
+          formatValue(1, '', spec.format);
+        } catch (e) {
+          err(`${p}.format`, e instanceof Error ? e.message : String(e));
+        }
+      }
+      if (spec.rotate !== undefined && (typeof spec.rotate !== 'number' || !(spec.rotate > 0 && spec.rotate <= 90))) err(`${p}.rotate`, 'rotate 是刻度文字逆时针转的角度，0 到 90 度之间，例如 45');
+      if (spec.rotate !== undefined && which !== 'x') err(`${p}.rotate`, '只有 x 轴的刻度文字可以转（y 轴的文字本来就是横排的）');
+      const groups: { text: string; from: number; to: number }[] = [];
+      if (spec.groups !== undefined) {
+        if (which !== 'x' || !spec.categories) err(`${p}.groups`, 'groups 是 x 轴类别下方的分组括号，要和 categories 一起用');
+        else if (!Array.isArray(spec.groups)) err(`${p}.groups`, "groups 应是列表，例如 [{ text: '处理', from: 'A', to: 'C' }]");
+        else
+          spec.groups.forEach((g, k) => {
+            const q = `${p}.groups[${k}]`;
+            const pos = (e: string | number, key: string) => {
+              const i = typeof e === 'number' ? (Number.isInteger(e) && e >= 1 && e <= spec.categories!.length ? e : -1) : spec.categories!.indexOf(e) + 1;
+              if (i < 1) err(`${q}.${key}`, `${JSON.stringify(e)} 不是这根轴的类别（${spec.categories!.join('、')}，或 1…${spec.categories!.length}）`);
+              return i;
+            };
+            const from = pos(g?.from, 'from');
+            const to = pos(g?.to, 'to');
+            const text = textOf(`${q}.text`, g?.text);
+            if (from > 0 && to > 0 && to < from) err(q, 'from 应在 to 的左边');
+            if (text !== null && from > 0 && to >= from) groups.push({ text, from, to });
+          });
+      }
+      sides.push({ which, spec, side, title: spec.labels === false ? null : textOf(`${p}.title`, spec.title), step, categories, groups });
     }
     if (!sides.length) {
       err(path, '坐标轴至少要有 x 或 y');
@@ -944,7 +990,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         }
       }
       const lbl: TextStyle = { size: tickSize, color: o.color };
-      for (const { which, spec, side, title, step, categories } of sides) {
+      for (const { which, spec, side, title, step, categories, groups } of sides) {
         // hidden: nothing drawn (a panel with no axis line, e.g. ranges or a timeline), still a panel for letters
         if (spec.hidden === true) continue;
         const u = spec.unit ? parseUnit(spec.unit) : { mul: 1, div: 1 };
@@ -997,6 +1043,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           out.item({ ...st, d: marks.join('') });
         }
         const labelGap = (dir === outward ? MAJOR : 0) + 0.8;
+        const rot = horizontal ? (spec.rotate ?? 0) : 0;
         const boxes: Box[] = [];
         for (const t of ticks) {
           const si = toSIv(t.value);
@@ -1015,22 +1062,51 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             out.item({ ...st, d: g.join(''), stroke: '#BBBBBB', width: 0.25 * PT });
           }
           if (spec.labels === false) continue;
-          const text = (t.label ?? formatValue(t.value, '', `.${decimals}f`)).replace(/[{}]/g, (c) => (t.label ? c : c + c));
+          const fmt = spec.format === undefined || spec.format === ',' ? `${spec.format ?? ''}.${decimals}f` : spec.format;
+          const text = (t.label ?? formatValue(t.value, '', fmt)).replace(/[{}]/g, (c) => (t.label ? c : c + c));
+          if (rot) {
+            // turned about its end, which sits a little out from the tick, at the middle of the line
+            const pos: [number, number] = [at, edge + outward * (labelGap + 0.35 * tickSize * PT)];
+            boxes.push(drawText(text, v, pos, lbl, out, { anchor: 'end', baseline: 'middle', rotate: outward > 0 ? -rot : rot }));
+            continue;
+          }
           const pos: [number, number] = horizontal ? [at, edge + outward * labelGap] : [edge + outward * labelGap, at];
           boxes.push(
             drawText(text, v, pos, lbl, out, horizontal ? { anchor: 'middle', baseline: outward > 0 ? 'top' : 'bottom' } : { anchor: outward > 0 ? 'start' : 'end', baseline: 'middle' }),
           );
         }
-        // tick numbers must stay apart: overlapping ones mean the step is too small
+        // tick numbers must stay apart: overlapping ones mean the step is too small. Turned labels are
+        // parallel strips: apart when the ticks' spacing across the strips is more than a line's height
+        const lineHeight = tickSize * PT * 1.15;
+        const tickAt = ticks.filter((t) => t.major).map((t) => f.toPage([toSIv(t.value), f.yRange![0]])[0]);
         for (let i = 1; i < boxes.length; i++) {
           const p = boxes[i - 1];
           const q = boxes[i];
-          if (Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0) > 0.05 && Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0) > 0.05) {
-            throw new Error(`${path}.${which}：刻度数字互相重叠，请把 ticks 设大一些（或减小字号）`);
+          const apart = rot
+            ? Math.abs(tickAt[i] - tickAt[i - 1]) * Math.sin((rot * Math.PI) / 180) >= lineHeight
+            : !(Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0) > 0.05 && Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0) > 0.05);
+          if (!apart) throw new Error(`${path}.${which}：刻度数字互相重叠，请把 ticks 设大一些（或减小字号${rot && rot < 90 ? '，或把 rotate 加大' : ''}）`);
+        }
+        // group brackets under the category labels: a line over the categories' span, the name under it
+        let reachGroups: number | null = null;
+        if (groups.length && spec.labels !== false) {
+          const from = boxes.length ? (outward > 0 ? Math.max(...boxes.map((b) => b.y1)) : Math.min(...boxes.map((b) => b.y0))) : edge + outward * labelGap;
+          const y = from + outward * 1.0;
+          const tick = 0.8;
+          let reach = y;
+          for (const g of groups) {
+            const x0 = f.toPage([g.from - 0.4, f.yRange![0]])[0];
+            const x1 = f.toPage([g.to + 0.4, f.yRange![0]])[0];
+            const line: [number, number][] = [[x0, y - outward * tick], [x0, y], [x1, y], [x1, y - outward * tick]];
+            out.item({ ...st, d: polyline(line) });
+            out.extend(line, st.width! / 2);
+            const b = drawText(g.text, v, [(x0 + x1) / 2, y + outward * 0.8], lbl, out, { anchor: 'middle', baseline: outward > 0 ? 'top' : 'bottom' });
+            reach = outward > 0 ? Math.max(reach, b.y1) : Math.min(reach, b.y0);
           }
+          reachGroups = reach;
         }
         if (title) {
-          const reach = boxes.length
+          const reach = reachGroups !== null ? reachGroups : boxes.length
             ? horizontal
               ? outward > 0 ? Math.max(...boxes.map((b) => b.y1)) : Math.min(...boxes.map((b) => b.y0))
               : outward > 0 ? Math.max(...boxes.map((b) => b.x1)) : Math.min(...boxes.map((b) => b.x0))
@@ -2801,9 +2877,22 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           break;
         }
         const zr = heatRange(found!.type === 'heatmap' ? `objects.${o.of}` : `objects.${o.of}.colorBy`, target);
-        const [bx, by, bw, bh] = o.box ?? [];
+        let [bx, by, bw, bh] = (o.box ?? [NaN, NaN, NaN, NaN]) as readonly number[];
+        if (o.box === undefined && o.frame !== undefined) {
+          // beside a plot frame: to the right of its box, as tall as it
+          const B = frames.get(o.frame)?.box;
+          const gap = o.gap ?? 2;
+          const w = o.barWidth ?? 3;
+          if (!B) {
+            err(`${path}.frame`, `${o.frame} 不是数据坐标系（有框的 frame），色标没法放在它旁边`);
+            break;
+          }
+          if (!(Number.isFinite(gap) && gap >= 0)) err(`${path}.gap`, 'gap 是色标和框的距离（mm），不小于 0');
+          if (!(Number.isFinite(w) && w > 0)) err(`${path}.barWidth`, 'barWidth 是色标的宽度（mm）');
+          [bx, by, bw, bh] = [B.x1 + gap, B.y0, w, B.y1 - B.y0];
+        } else if (o.gap !== undefined || o.barWidth !== undefined) err(`${path}.box`, 'gap 和 barWidth 用于放在坐标系旁边的色标（写 frame、不写 box）');
         if (![bx, by, bw, bh].every(Number.isFinite) || !(bw > 0 && bh > 0)) {
-          err(`${path}.box`, 'box 应是 [左, 上, 宽, 高]（mm）');
+          err(`${path}.box`, 'box 应是 [左, 上, 宽, 高]（mm），或者不写 box、写 frame（放在那个坐标系右边）');
           break;
         }
         const cmap = target.colormap ?? 'viridis';
@@ -2914,6 +3003,13 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const fmt = o.format ?? 'a';
         const m = /^([^aA]*)([aA])([^aA]*)$/.exec(fmt);
         if (!m) err(`${path}.format`, "format 写字母 a 或 A 的样子，例如 '(a)'、'a'、'A'、'a)'");
+        const letters = o.letters;
+        if (letters !== undefined) {
+          if (!Array.isArray(letters) || letters.length !== ids.length || !letters.every((l) => typeof l === 'string' && /^[\p{L}\p{N}]{1,3}$/u.test(l)))
+            err(`${path}.letters`, `letters 是每个面板的字母，和 of 一样多（${ids.length} 个），例如 ['a', 'b', 'c', 'f']`);
+          else if (new Set(letters).size !== letters.length) err(`${path}.letters`, `有重复的字母：${letters.filter((l, i) => letters.indexOf(l) !== i).join('、')}`);
+          if (o.start !== undefined) err(`${path}.start`, '写了 letters 就不要再写 start');
+        }
         // 8 pt by default (Nature's rule), larger with large text
         const size = o.size ?? Math.max(8, (style.textSize ?? 9) + 1);
         if (m && ids.length)
@@ -2927,12 +3023,14 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               const x = Math.min(...col.map((a) => a.reach[0]));
               const y = Math.min(...row.map((a) => Math.min(a.reach[1] - 0.6, a.top[1] - 1.5)));
               const code = m[2].charCodeAt(0) + (o.start ?? 0) + i;
-              const letter = `${m[1]}${String.fromCharCode(code)}${m[3]}`.replace(/[{}]/g, (c) => c + c);
+              // letters as written; uppercase when the format is ('A')
+              const own = letters?.[i] !== undefined ? (m[2] === 'A' ? letters[i].toUpperCase() : letters[i]) : String.fromCharCode(code);
+              const letter = `${m[1]}${own}${m[3]}`.replace(/[{}]/g, (c) => c + c);
               const weight = o.weight ?? 700;
               // the size is recorded as a panel letter, not as text (journals set them apart)
               const quiet: Out = { ...out, textSize: () => {} };
               drawText(letter, v, [x, y], { ...o, size, weight }, quiet, { anchor: 'start', baseline: 'bottom' });
-              out.panelLabel?.({ text: `${m[1]}${String.fromCharCode(code)}${m[3]}`, size, weight });
+              out.panelLabel?.({ text: `${m[1]}${own}${m[3]}`, size, weight });
               out.anchor(`p${i + 1}`, [x, y]);
             });
           };
@@ -3665,6 +3763,19 @@ export function scriptRuns(text: string): { script: 'base' | 'sup' | 'sub'; text
     else runs.push({ script, text: c });
   }
   return runs;
+}
+
+/** Plain text in upright and italic runs: "<i>E. coli</i> K-12" → [{italic, "E. coli"}, {upright, " K-12"}]. */
+export function italicRuns(text: string): { italic: boolean; text: string }[] {
+  return text.split(/(<\/?i>)/).reduce<{ on: boolean; runs: { italic: boolean; text: string }[] }>(
+    (acc, part) => {
+      if (part === '<i>') acc.on = true;
+      else if (part === '</i>') acc.on = false;
+      else if (part) acc.runs.push({ italic: acc.on, text: part });
+      return acc;
+    },
+    { on: false, runs: [] },
+  ).runs;
 }
 
 /** Text and formulas, alternating: "a $x$ b" → ["a ", "x", " b"]. A literal dollar is written \$. */

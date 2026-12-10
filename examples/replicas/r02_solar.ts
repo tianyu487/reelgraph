@@ -39,6 +39,8 @@ export const solar = diagram({
   frames: {
     a: frame({ cell: 'a', x: { range: ['0 V', '1.45 V'] }, y: { range: ['-15 mA/cm^2', '0 mA/cm^2'] } }),
     b: frame({ cell: 'b', x: { range: [0.4, 3.6] }, y: { range: ['0.9 V', '1.2 V'] } }),
+    // a photo of the device inside panel a (a noise texture stands in for it), in fractions of a's box
+    aPhoto: imageFrame(wide, { inset: { in: 'a', box: [0.48, 0.47, 0.28] }, region: ['0 nm', '0 nm', '1512 nm', '1200 nm'] }),
     c1: imageFrame(one, { cell: 'c1', region: ['0 nm', '0 nm', '1512 nm', '1200 nm'] }),
     c2: imageFrame(three, { cell: 'c2', region: ['0 nm', '0 nm', '1512 nm', '1200 nm'] }),
     d: frame({ cell: 'd', x: { range: ['0 V', '1.25 V'] }, y: { range: ['-25 mA/cm^2', '0 mA/cm^2'] } }),
@@ -53,6 +55,7 @@ export const solar = diagram({
     jvBmp: plot({ frame: 'a', fn: '-14.2 mA/cm^2 * (1 - exp((x - 1.365 V) / nVt))', range: ['0 V', '1.39 V'], stroke: '#8C8C1E', width: 1 }),
     titleA: label({ frame: 'a', at: ['0.72 V', '0 mA/cm^2'], text: 'Single-junction WBG', anchor: 'middle', baseline: 'bottom' }),
     keyA: legend({ frame: 'a', at: ['0.05 V', '-1 mA/cm^2'], entries: [{ of: 'jvControl', text: 'Control' }, { of: 'jvHba', text: '4-HBA' }, { of: 'jvBmp', text: '4-HBA + BMP' }] }),
+    picPhoto: picture({ frame: 'aPhoto', image: 'wide' }),
     axA: axes({ frame: 'a', x: { unit: 'V', ticks: '0.2 V', title: 'Voltage (V)' }, y: { unit: 'mA/cm^2', ticks: '4 mA/cm^2', title: 'Current density (mA cm⁻²)' }, box: false }),
 
     // b: a box per group and every device on top, coloured per group, from one table

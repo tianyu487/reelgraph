@@ -53,15 +53,15 @@ export const arabia = diagram({
     axT: axes({ frame: 't', x: { hidden: true }, y: { hidden: true }, box: true }),
 
     d18Line: dataLine({ frame: 'a', data: 'd18', x: 'age', y: 'd18o', stroke: '#555555', width: 0.4 }),
-    axA: axes({ frame: 'a', x: { hidden: true }, y: { ticks: 0.5, format: '.1f', title: 'δ¹⁸O benthic\n(per mil VPDB)' }, box: false }),
+    axA: axes({ frame: 'a', x: { hidden: true }, y: { ticks: 0.5, format: '.1f', title: 'δ¹⁸O benthic\n(‰ VPDB)' }, box: false }),
 
     // one intervals object per row: hominin ranges
-    h1: intervals({ frame: 'b', y: 6, height: 2.6, size: 5, items: [{ from: 1900, to: 4000, text: 'Australopithecus', fill: '#D5D5D5' }, { from: 4300, to: 7200, text: 'Early hominins', fill: '#D5D5D5' }] }),
-    h2: intervals({ frame: 'b', y: 4.6, height: 2.6, size: 5, items: [{ from: 1200, to: 2700, text: 'Paranthropus', fill: '#D5D5D5' }] }),
-    h3: intervals({ frame: 'b', y: 3.2, height: 2.6, size: 5, items: [{ from: 1500, to: 3000, text: 'Early Homo', fill: '#D5D5D5' }] }),
-    h4: intervals({ frame: 'b', y: 1.8, height: 2.6, size: 5, items: [{ from: 100, to: 1900, text: 'Homo erectus', fill: '#D5D5D5' }] }),
+    h1: intervals({ frame: 'b', y: 6, height: 2.6, size: 5, items: [{ from: 1900, to: 4000, text: '<i>Australopithecus</i>', fill: '#D5D5D5' }, { from: 4300, to: 7200, text: 'Early hominins', fill: '#D5D5D5' }] }),
+    h2: intervals({ frame: 'b', y: 4.6, height: 2.6, size: 5, items: [{ from: 1200, to: 2700, text: '<i>Paranthropus</i>', fill: '#D5D5D5' }] }),
+    h3: intervals({ frame: 'b', y: 3.2, height: 2.6, size: 5, items: [{ from: 1500, to: 3000, text: 'Early <i>Homo</i>', fill: '#D5D5D5' }] }),
+    h4: intervals({ frame: 'b', y: 1.8, height: 2.6, size: 5, items: [{ from: 100, to: 1900, text: '<i>Homo erectus</i>', fill: '#D5D5D5' }] }),
     h5: intervals({ frame: 'b', y: 0.6, height: 2.6, size: 5, items: [{ from: 0, to: 300, fill: '#D5D5D5' }] }),
-    h5t: label({ frame: 'b', at: [380, 0.6], text: 'Neanderthals and Homo sapiens', anchor: 'start', size: 5 }),
+    h5t: label({ frame: 'b', at: [380, 0.6], text: 'Neanderthals and <i>Homo sapiens</i>', anchor: 'start', size: 5 }),
     axB: axes({ frame: 'b', x: { hidden: true }, y: { hidden: true }, box: false }),
     titleB: label({ frame: 'b', at: [100, 7], text: 'Hominin evolution', anchor: 'start', baseline: 'top' }),
 
@@ -75,8 +75,9 @@ export const arabia = diagram({
 
     freqArea: band({ frame: 'g', data: 'freq', x: 'age', lo: 'zero', hi: 'f', fill: '#9AD8EE' }),
     freqLine: dataLine({ frame: 'g', data: 'freq', x: 'age', y: 'f', stroke: '#5DADE2', width: 0.6 }),
-    axG: axes({ frame: 'g', x: { ticks: 1000, title: 'Age (ka)' }, y: { ticks: 0.0002, format: '.4f', title: 'U-Pb age frequency' }, box: false }),
+    axG: axes({ frame: 'g', x: { ticks: 1000, format: ',', title: 'Age (ka)' }, y: { ticks: 0.0002, format: '.4f', title: 'U-Pb age frequency' }, box: false }),
 
-    letters: panelLabels({ of: ['axA', 'axB', 'axC', 'axF', 'axG'] }),
+    // d and e of the original (not redrawn) are skipped
+    letters: panelLabels({ of: ['axA', 'axB', 'axC', 'axF', 'axG'], letters: ['a', 'b', 'c', 'f', 'g'] }),
   },
 });

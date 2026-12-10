@@ -3,8 +3,8 @@
  *
  *   const osc = diagram({ size: { width: 120, height: 60, unit: 'mm' }, params: {...}, objects: {...} });
  */
-import { type BoxFrameSpec, type CellFrameSpec, FIT_METHOD_TEXT, constantQuantity, dimsEqual, describeDims, parseUnit, toSI, param, type DerivedSpec, type FitSpec, type FrameSpec, type OdeSpec, type ParamSpec } from '../expr';
-import { buildFigure, compileDiagram, scriptRuns, type CompiledDiagram } from './build';
+import { type BoxFrameSpec, type CellFrameSpec, type InsetFrameSpec, FIT_METHOD_TEXT, constantQuantity, dimsEqual, describeDims, parseUnit, toSI, param, type DerivedSpec, type FitSpec, type FrameSpec, type OdeSpec, type ParamSpec } from '../expr';
+import { buildFigure, compileDiagram, italicRuns, scriptRuns, type CompiledDiagram } from './build';
 import { measureMargins, measureTitles, sameMargins, sameTitles } from './layout';
 import { loadMath, mathReady } from './math';
 import { browserFaceSources } from './fonts-browser';
@@ -123,10 +123,15 @@ export function pixelSizeOf(img: ImageSpec): { x: number; y: number; unit: strin
  */
 export function imageFrame(img: ImageSpec, options: { at: readonly [number, number]; width?: number; height?: number; region?: readonly [Expr, Expr, Expr, Expr] }): BoxFrameSpec;
 export function imageFrame(img: ImageSpec, options: { cell: string; region?: readonly [Expr, Expr, Expr, Expr] }): CellFrameSpec;
+/** An image inside another plot frame: `inset.box` [left, top, width] (or with a height to fit within) as fractions of that frame's box. */
+export function imageFrame(img: ImageSpec, options: { inset: InsetFrameSpec['inset']; region?: readonly [Expr, Expr, Expr, Expr] }): InsetFrameSpec;
 export function imageFrame(
   img: ImageSpec,
-  options: { at: readonly [number, number]; width?: number; height?: number; region?: readonly [Expr, Expr, Expr, Expr] } | { cell: string; region?: readonly [Expr, Expr, Expr, Expr] },
-): BoxFrameSpec | CellFrameSpec {
+  options:
+    | { at: readonly [number, number]; width?: number; height?: number; region?: readonly [Expr, Expr, Expr, Expr] }
+    | { cell: string; region?: readonly [Expr, Expr, Expr, Expr] }
+    | { inset: InsetFrameSpec['inset']; region?: readonly [Expr, Expr, Expr, Expr] },
+): BoxFrameSpec | CellFrameSpec | InsetFrameSpec {
   const d = decodeImage(img.src, img.page ?? 0);
   const ps = pixelSizeOf(img);
   const unit = ps?.unit ?? '';
@@ -143,6 +148,7 @@ export function imageFrame(
   const q0 = (v: number) => (unit ? `${v} ${unit}` : v);
   // in a layout cell: as large as the cell allows, in the image's proportions
   if ('cell' in options) return { cell: options.cell, fit: 'contain', x: { range: [q0(x0), q0(x1)] }, y: { range: [q0(y0), q0(y1)], reverse: true } };
+  if ('inset' in options) return { inset: options.inset, fit: 'contain', x: { range: [q0(x0), q0(x1)] }, y: { range: [q0(y0), q0(y1)], reverse: true } };
   let { width, height } = options;
   if (width === undefined && height === undefined) throw new Error('imageFrame：要给 width 或 height（mm）');
   if (width === undefined) width = (height! * (x1 - x0)) / (y1 - y0);
@@ -197,18 +203,23 @@ function needs(c: CompiledDiagram) {
   // texts a fit can write into a label ({fit:method})
   const fitText = c.asset.fits ? Object.values(FIT_METHOD_TEXT).flatMap((m) => Object.values(m)).join('') : '';
   // superscripts and subscripts are drawn as ordinary characters (scriptRuns)
-  const chars = scriptRuns(ALWAYS + c.texts.join('') + fitText)
-    .map((r) => r.text)
-    .join('');
+  const runs = italicRuns(
+    scriptRuns(ALWAYS + c.texts.join('') + fitText)
+      .map((r) => r.text)
+      .join(''),
+  );
+  const chars = runs.filter((r) => !r.italic).map((r) => r.text).join('');
+  // italic text (<i>…</i>) and the numbers and letters a placeholder inside it may print
+  const italic = runs.some((r) => r.italic) ? ALWAYS + runs.filter((r) => r.italic).map((r) => r.text).join('') : '';
   const families = new Set<'sans' | 'mono'>(['sans']);
   for (const o of Object.values(c.asset.objects ?? {})) if ((o as TextStyle).family === 'mono') families.add('mono');
-  return { chars, families: [...families] };
+  return { chars, italic, families: [...families] };
 }
 
 export async function prepareDiagram(c: CompiledDiagram): Promise<void> {
   ensureFaceSources();
-  const { chars, families } = needs(c);
-  await Promise.all([...families.map((f) => loadText(f, chars)), c.hasMath ? loadMath() : Promise.resolve()]);
+  const { chars, italic, families } = needs(c);
+  await Promise.all([...families.map((f) => loadText(f, chars)), ...families.map((f) => loadText(f, italic, true)), c.hasMath ? loadMath() : Promise.resolve()]);
   settleLayout(c);
 }
 
@@ -242,9 +253,9 @@ function settleLayout(c: CompiledDiagram) {
 /** Whether a diagram can be drawn right away: its fonts (and the formula engine) are already loaded. */
 export function isPrepared(c: CompiledDiagram): boolean {
   if (c.errors.length || (c.hasMath && !mathReady()) || (c.layout && !c.layout.done)) return false;
-  const { chars, families } = needs(c);
+  const { chars, italic, families } = needs(c);
   try {
-    return families.every((f) => textReady(f, chars));
+    return families.every((f) => textReady(f, chars) && textReady(f, italic, true));
   } catch {
     return false;
   }

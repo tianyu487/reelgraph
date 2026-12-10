@@ -132,8 +132,22 @@ export type Shape =
       range: readonly [Expr, Expr];
       colormap?: 'viridis' | 'cividis' | 'magma' | 'coolwarm' | 'gray';
     })
-  /** The colour scale of a heat map, as a bar in `box` [left, top, width, height] (page mm) with an axis. */
-  | (Base & { type: 'colorbar'; of: string; box: readonly [number, number, number, number]; ticks?: Expr; unit?: string; format?: string; title?: string } & TextStyle)
+  /**
+   * The colour scale of a heat map, as a bar in `box` [left, top, width, height] (page mm) with an axis.
+   * Or, with `frame` (a plot frame) and no `box`: to the right of that frame's box, `gap` mm from it
+   * (default 2), `barWidth` mm wide (default 3), as tall as the box; in a layout its cell makes room for it.
+   */
+  | (Base & {
+      type: 'colorbar';
+      of: string;
+      box?: readonly [number, number, number, number];
+      gap?: number;
+      barWidth?: number;
+      ticks?: Expr;
+      unit?: string;
+      format?: string;
+      title?: string;
+    } & TextStyle)
   /** Lines where an expression of two variables equals each of `levels` (with units), within 0.01 mm. */
   | (Base & { type: 'contour'; fn: string; vars?: readonly [string, string]; levels: readonly Expr[]; grid?: readonly [number, number] })
   /** A key: one row per entry, the sample drawn in the style of the object it names. `at` is the top left. */
@@ -197,7 +211,17 @@ export type Shape =
       paired?: string;
       above?: string[];
     } & TextStyle)
-  | (Base & { type: 'panelLabels'; of: string[]; format?: string; start?: number } & TextStyle)
+  | (Base & {
+      type: 'panelLabels';
+      of: string[];
+      format?: string;
+      start?: number;
+      /**
+       * The letter of each panel, in the order of `of`, instead of a, b, c, …: for a figure whose other
+       * panels are elsewhere (['a', 'b', 'c', 'f', 'g']) or that continues another (['e', 'f']). `format` still applies.
+       */
+      letters?: string[];
+    } & TextStyle)
   /** A function of `var` (default x) over `range`; or, with `fit`, a fit's curve (default range: its data). */
   | (Base & { type: 'plot'; fn?: string; fit?: string; var?: string; range?: readonly [Expr, Expr] })
   | (Base & ByGroup & {
@@ -422,8 +446,22 @@ export interface AxisSpec {
   categories?: string[];
   /** Unit tick numbers are written in, e.g. 's'. */
   unit?: string;
-  /** '.1f' etc. */
+  /**
+   * '.1f' etc. Plot frames: tick numbers in this format (by default as many decimals as the step needs);
+   * ',' alone keeps those decimals and groups thousands (12,500), as does a leading comma (',.0f').
+   */
   format?: string;
+  /**
+   * Plot frames: tick labels turned by this many degrees, counter-clockwise (45 or 90 for long category
+   * names on an x axis); each ends at its tick.
+   */
+  rotate?: number;
+  /**
+   * Plot frames with `categories` on x: a bracket under the tick labels from one category to another, with
+   * a name under it (e.g. the treatment that several groups share). `from` and `to` are category names or
+   * positions (1, 2, …).
+   */
+  groups?: { text: string; from: string | number; to: string | number }[];
   /** Lines separated by '\n' are stacked (the first on top, or on the left for a y title reading upwards). */
   title?: string;
   /**

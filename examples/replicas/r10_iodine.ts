@@ -1,4 +1,4 @@
-import { axes, csv, dataLine, diagram, frame, heatmap, label, legend, panelLabels, plot, points, rect } from 'reelgraph/diagram';
+import { axes, colorbar, csv, dataLine, diagram, frame, heatmap, label, legend, panelLabels, plot, points, rect } from 'reelgraph/diagram';
 import cycCsv from './data/r10_cycling.csv?raw';
 
 /**
@@ -106,6 +106,10 @@ export const iodine = diagram({
     discharge: label({ frame: 'i', at: ['2150 cm^-1', 0.75], text: 'Discharge', color: 'white', anchor: 'end' }),
     charge: label({ frame: 'i', at: ['2150 cm^-1', 0.25], text: 'Charge', color: 'white', anchor: 'end' }),
 
-    letters: panelLabels({ of: ['axA1', 'axB', 'axC', 'axE', 'axF', 'axG', 'axH', 'axI'], start: 0 }),
+    // the colour scale beside the last map; its cell makes room for it
+    irBar: colorbar({ frame: 'i', of: 'irI', ticks: 0.4, title: 'Absorbance' }),
+
+    // d (a simulation snapshot) is not redrawn: the letters skip it
+    letters: panelLabels({ of: ['axA1', 'axB', 'axC', 'axE', 'axF', 'axG', 'axH', 'axI'], letters: ['a', 'b', 'c', 'e', 'f', 'g', 'h', 'i'] }),
   },
 });

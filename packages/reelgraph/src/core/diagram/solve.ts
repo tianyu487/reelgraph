@@ -367,7 +367,7 @@ export function literalMove(
   const fname = o.frame;
   const spec = fname ? c.asset.frames?.[fname] : undefined;
   if (fname && !spec) return { error: `没有坐标系 ${fname}` };
-  if (spec && ('box' in spec || 'cell' in spec)) return { error: '数据坐标系里不依赖参数的对象，请在代码里改它的坐标' };
+  if (spec && ('box' in spec || 'cell' in spec || 'inset' in spec)) return { error: '数据坐标系里不依赖参数的对象，请在代码里改它的坐标' };
   const scale = (axis: 'x' | 'y') => {
     // page mm per SI unit along an axis of the object's frame
     if (!spec) return 1000;

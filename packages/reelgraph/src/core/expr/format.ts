@@ -109,8 +109,10 @@ export function formatValue(si: number, unit: string, format?: string): string {
     throw new FormatError(err instanceof UnitError ? err.message : String(err));
   }
   const v = fromSI(si, u);
-  const text = digitsFor(v, spec);
-  const zero = /^[0.]*$/.test(text);
+  const raw = digitsFor(v, spec);
+  // ',' groups the whole part by thousands: 12,500 (journals such as Nature write numbers so)
+  const text = spec.group ? raw.replace(/^\d+/, (w) => w.replace(/\B(?=(\d{3})+$)/g, ',')) : raw;
+  const zero = /^[0.]*$/.test(raw);
   const sign = v < 0 && !zero ? '−' : '';
   if (!unit || unit === '1') return sign + text;
   if (unit === 'deg' || unit === '°') return `${sign}${text}°`;
@@ -137,13 +139,13 @@ export function formatWithUncertainty(si: number, uncSI: number, unit: string): 
   return `${body} ${pretty(unit)}`;
 }
 
-function parseSpec(format: string | undefined): { kind: 'f' | 'g'; n: number } {
-  if (format === undefined || format === '') return { kind: 'g', n: 3 };
-  const m = /^\.(\d{1,2})([fg])$/.exec(format);
-  if (!m) throw new FormatError(`格式 "${format}" 无法识别：写 .2f（两位小数）、.3g（三位有效数字），拟合参数可写 u（带不确定度）`);
-  const n = Number(m[1]);
-  if (m[2] === 'g' && n < 1) throw new FormatError('.g 至少要 1 位有效数字');
-  return { kind: m[2] as 'f' | 'g', n };
+function parseSpec(format: string | undefined): { kind: 'f' | 'g'; n: number; group: boolean } {
+  if (format === undefined || format === '') return { kind: 'g', n: 3, group: false };
+  const m = /^(,?)\.(\d{1,2})([fg])$/.exec(format);
+  if (!m) throw new FormatError(`格式 "${format}" 无法识别：写 .2f（两位小数）、.3g（三位有效数字），前加逗号按千分位分组（,.0f → 12,500），拟合参数可写 u（带不确定度）`);
+  const n = Number(m[2]);
+  if (m[3] === 'g' && n < 1) throw new FormatError('.g 至少要 1 位有效数字');
+  return { kind: m[3] as 'f' | 'g', n, group: m[1] === ',' };
 }
 
 /**

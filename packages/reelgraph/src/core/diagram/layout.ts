@@ -223,6 +223,9 @@ export function measureMargins(
 ): Record<string, Margins> {
   const cellOfFrame: Record<string, string> = {};
   for (const [name, f] of Object.entries(asset.frames ?? {})) if (f && 'cell' in f) cellOfFrame[name] = f.cell;
+  // an inset belongs to the cell of the frame it is in (what it draws past that cell's box counts there)
+  for (let round = 0; round < 8; round++)
+    for (const [name, f] of Object.entries(asset.frames ?? {})) if (f && 'inset' in f && cellOfFrame[f.inset?.in]) cellOfFrame[name] = cellOfFrame[f.inset.in];
   const reach: Record<string, Box> = {};
   const add = (cell: string | undefined, b: Box | undefined) => {
     if (!cell || !b || !boxes[cell]) return;
@@ -322,4 +325,68 @@ export function sameMargins(a: Record<string, Margins>, b: Record<string, Margin
     if (Math.abs(p.l - q.l) > tol || Math.abs(p.t - q.t) > tol || Math.abs(p.r - q.r) > tol || Math.abs(p.b - q.b) > tol) return false;
   }
   return true;
+}
+
+/**
+ * The asset with every `inset` frame turned into a `box` frame inside its parent's box (which must be a
+ * placed plot frame: a `box`, a laid-out `cell`, or another inset).
+ */
+export function resolveInsets(asset: DiagramAsset, err: (path: string, message: string) => void, parse: (v: string | number) => number): DiagramAsset {
+  const given = asset.frames ?? {};
+  if (!Object.values(given).some((f) => f && 'inset' in f)) return asset;
+  const frames: Record<string, FrameSpec> = { ...given };
+  const busy = new Set<string>();
+  const resolve = (name: string): BoxFrameSpec | null => {
+    const f = frames[name];
+    if (!f) return null;
+    if ('box' in f) return f;
+    if (!('inset' in f)) return null;
+    const p = `frames.${name}.inset`;
+    if (busy.has(name)) {
+      err(`${p}.in`, 'inset 绕成了一个圈');
+      return null;
+    }
+    busy.add(name);
+    const spec = f.inset;
+    const parent = spec && typeof spec.in === 'string' ? resolve(spec.in) : null;
+    if (!parent) {
+      err(`${p}.in`, `${JSON.stringify(spec?.in)} 不是已放好的数据坐标系（frame({ box }) 或 layout 的 cell）`);
+      return null;
+    }
+    const b = spec.box;
+    if (!Array.isArray(b) || (b.length !== 3 && b.length !== 4) || !b.every((v) => typeof v === 'number' && v >= 0 && v <= 1)) {
+      err(`${p}.box`, 'box 是父坐标系框内的 [左, 上, 宽, 高]，都是 0–1 的比例（从左上角量起），例如 [0.6, 0.05, 0.35, 0.4]');
+      return null;
+    }
+    const [l, t, w, h] = b as number[];
+    if (l + w > 1 + 1e-9 || (h !== undefined && t + h > 1 + 1e-9)) err(`${p}.box`, '插图超出了父坐标系的框');
+    const [L, T, W, H] = parent.box;
+    let wmm = w * W;
+    let hmm: number;
+    if (f.fit === 'contain') {
+      const xs = 'range' in f.x ? rangeLength(f.x.range, parse) : NaN;
+      const ys = 'range' in f.y ? rangeLength(f.y.range, parse) : NaN;
+      if (!(xs > 0 && ys > 0)) {
+        err(p, "fit: 'contain' 需要 x、y 都写 range");
+        return null;
+      }
+      hmm = (wmm * ys) / xs;
+      // a height given too: as large as fits in w × h
+      if (h !== undefined && hmm > h * H) {
+        hmm = h * H;
+        wmm = (hmm * xs) / ys;
+      }
+      if (t * H + hmm > H + 1e-9) err(`${p}.box`, `插图按图像比例高 ${hmm.toFixed(1)} mm，超出了父坐标系的框`);
+    } else if (h === undefined) {
+      err(`${p}.box`, '要写四个数 [左, 上, 宽, 高]（只有图像 fit: contain 可以不写高）');
+      return null;
+    } else hmm = h * H;
+    const placed: BoxFrameSpec = { box: [L + l * W, T + t * H, wmm, hmm], x: f.x, y: f.y };
+    frames[name] = placed;
+    return placed;
+  };
+  for (const [name, f] of Object.entries(given)) if (f && 'inset' in f) resolve(name);
+  // insets that could not be placed are left out (their error is reported)
+  for (const [name, f] of Object.entries(frames)) if (f && 'inset' in f) delete frames[name];
+  return { ...asset, frames };
 }

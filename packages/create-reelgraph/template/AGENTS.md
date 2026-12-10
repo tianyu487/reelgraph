@@ -187,6 +187,16 @@ figures with your own SVG or components: the diagram engine checks units and geo
   open markers. Axis titles take '\n' for a second line. `x: { hidden: true }` draws nothing of an axis (still a
   panel for letters). `legend({ …, title })` puts a heading on the first row. For bars, box plots, nodes and
   icons `width` is a size: their line width is `lineWidth`.
+- Text, insets and letters: `<i>E. coli</i>` sets a run in italic (species and gene names; tags must pair).
+  Tick numbers group thousands with `format: ','` on a plot axis (keeps the step's decimals) or a leading comma
+  (`',.0f'` → 12,500), in placeholders too. Long category names: `x: { categories, rotate: 45 }` (each label ends
+  at its tick; 90 reads upwards); `groups: [{ text: 'Treated', from: 'Low', to: 'High' }]` draws a bracket under
+  those categories with the name below it. An inset is a frame inside another frame's box:
+  `frame({ inset: { in: 'a', box: [0.6, 0.05, 0.35, 0.4] }, x, y })` (left, top, width, height as fractions of
+  `a`'s box from its top left) or `imageFrame(img, { inset: { in: 'a', box: [0.6, 0.05, 0.3] } })` (height from
+  the image); it needs empty room (it has no background). `panelLabels({ of, letters: ['a', 'b', 'f'] })` gives
+  each panel its letter (for a figure whose other panels are elsewhere). `colorbar({ frame: 'g', of: 'map' })`
+  without a box sits right of that frame (`gap` 2 mm, `barWidth` 3 mm, full height) and its cell makes room.
 - Multi-panel figures: a grid `layout: { cols: [2, 1], rows: [1.6, 1], gap: [6, 5], cells: { a: [0, 0], b: [0, 1],
   c: [1, 0, 1, 2] } }` ([row, col] or [row, col, rows spanned, cols spanned]) and frames placed by `cell`
   instead of `box`: `frame({ cell: 'a', x: …, y: … })`, `imageFrame(img, { cell: 'b', region })`. The layout

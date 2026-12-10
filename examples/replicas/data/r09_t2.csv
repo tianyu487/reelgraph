@@ -4,19 +4,19 @@ pos,z,sex,series
 1.0000,0.2291,Girls,Girls Private
 2.0000,0.1766,Boys,Boys Private
 2.0000,0.1246,Girls,Girls Private
-3.8000,0.2732,Boys,Boys Regular public
-3.8000,0.1858,Girls,Girls Regular public
-4.8000,0.2015,Boys,Boys Regular public
-4.8000,0.1051,Girls,Girls Regular public
-5.8000,0.0817,Boys,Boys Regular public
-5.8000,0.0281,Girls,Girls Regular public
-6.8000,-0.0732,Boys,Boys Regular public
-6.8000,-0.1510,Girls,Girls Regular public
-8.6000,-0.2001,Boys,Boys PE
-8.6000,-0.2658,Girls,Girls PE
-9.6000,-0.3691,Boys,Boys PE
-9.6000,-0.4997,Girls,Girls PE
-11.4000,-0.3786,Boys,Boys HPE
-11.4000,-0.4640,Girls,Girls HPE
-12.4000,-0.5860,Boys,Boys HPE
-12.4000,-0.6381,Girls,Girls HPE
+3.0000,0.2732,Boys,Boys Regular public
+3.0000,0.1858,Girls,Girls Regular public
+4.0000,0.2015,Boys,Boys Regular public
+4.0000,0.1051,Girls,Girls Regular public
+5.0000,0.0817,Boys,Boys Regular public
+5.0000,0.0281,Girls,Girls Regular public
+6.0000,-0.0732,Boys,Boys Regular public
+6.0000,-0.1510,Girls,Girls Regular public
+7.0000,-0.2001,Boys,Boys PE
+7.0000,-0.2658,Girls,Girls PE
+8.0000,-0.3691,Boys,Boys PE
+8.0000,-0.4997,Girls,Girls PE
+9.0000,-0.3786,Boys,Boys HPE
+9.0000,-0.4640,Girls,Girls HPE
+10.0000,-0.5860,Boys,Boys HPE
+10.0000,-0.6381,Girls,Girls HPE

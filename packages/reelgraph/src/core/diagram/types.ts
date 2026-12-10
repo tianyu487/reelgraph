@@ -111,7 +111,8 @@ export type Shape =
    */
   | (StrokeGradient & { type: 'vector'; from: Point; value: readonly [Expr, Expr]; scale: string; text?: string; textAt?: 'tip' | 'left' | 'right' } & TextStyle)
   | (Base & { type: 'angle'; at: Point; from: Expr; to: Expr; r: Expr; text?: string } & TextStyle)
-  | (Base & { type: 'label'; at: Point; text: string } & TextStyle)
+  /** Text at a point: several lines with '\n'; `rotate` turns it counter-clockwise (degrees) about `at`. */
+  | (Base & { type: 'label'; at: Point; text: string; rotate?: number } & TextStyle)
   /** Plot frames (`box`): axes on the box edges; `box` (default when both axes are given) draws all four edges. */
   | (Base & { type: 'axes'; x?: AxisSpec; y?: AxisSpec; grid?: boolean; box?: boolean } & TextStyle)
   /**
@@ -187,8 +188,27 @@ export type Shape =
   /** A table of text templates (values from the model), journal-style rules: see table.ts. */
   | (Base & TableSpec & TextStyle)
   | (Base & { type: 'span'; x?: readonly [Expr, Expr]; y?: readonly [Expr, Expr] })
-  /** Bars from data: centred on x, `width` in x units, from `base` (default 0; the bottom of a log axis) to y. */
-  | (Base & ByGroup & { type: 'bars'; data: string; x: string; y: string; width: Expr; base?: Expr; yerr?: string })
+  /**
+   * Bars from data: centred on x, `width` in x units, from `base` (default 0; the bottom of a log axis) to y.
+   * `offset` moves them along x (series side by side; with `by`, `dodge: true` places the groups' bars next to
+   * each other, each `width` wide), `stack` piles the bars of objects with the same name, in the order written,
+   * `horizontal: true` lays them along the x axis (`x` stays the position column and `y` the length column).
+   */
+  | (Base &
+      ByGroup & {
+        type: 'bars';
+        data: string;
+        x: string;
+        y: string;
+        width: Expr;
+        base?: Expr;
+        yerr?: string;
+        offset?: Expr;
+        dodge?: boolean;
+        stack?: string;
+        /** Bars along x: `x` is then the position column and `y` the length (the frame's axes swapped for drawing). */
+        horizontal?: boolean;
+      })
   /**
    * A histogram of one column. The bins are given, never guessed: { from, to, width } in the column's
    * unit. Counts on y (or, with density, counts / (n · width)). Values outside the bins are an error.
@@ -239,6 +259,15 @@ export type Shape =
       entries: { of: string; text?: string; group?: string; with?: string }[];
       /** A heading on the first row. */
       title?: string;
+      /** Entries in this many columns (default 1); `direction: 'row'` puts them all in one row. */
+      columns?: number;
+      direction?: 'column' | 'row';
+      /** 'columns' (default): down the first column first; 'rows': along the first row first. */
+      order?: 'columns' | 'rows';
+      /** mm between columns (default 3). */
+      columnGap?: number;
+      /** Size (pt) of the point samples, when the data markers are too small to read in a key. */
+      markerSize?: number;
     } & TextStyle)
   /**
    * Panel letters (a), (b), … for the plot frames whose axes are listed, in that order: aligned in
@@ -269,6 +298,8 @@ export type Shape =
       colors?: Record<string, string>;
       /** Fill of each group's box (every group); otherwise `fill` for all. */
       fills?: Record<string, string>;
+      /** Along the x axis: `at` positions on y, values on x. */
+      horizontal?: boolean;
     })
   /**
    * Summary marks per group over a strip plot (as boxplot: `data`, `column`, `by`, `groups` at x = 1, 2, … or
@@ -287,6 +318,12 @@ export type Shape =
       stat: 'mean-sd' | 'mean-sem' | 'mean-ci95' | 'median-iqr';
       /** Colour of each group's marks ({ ctrl: 'black', … }; every group). */
       colors?: Record<string, string>;
+      /** Draw each group's centre value as a bar (`width` wide, from 0) under its whisker: a bar chart of the rows. */
+      bars?: boolean;
+      /** Fill of each group's bar (every group); otherwise `fill`. */
+      fills?: Record<string, string>;
+      /** Along the x axis: `at` positions on y, values on x. */
+      horizontal?: boolean;
     })
   /**
    * Significance brackets between groups (as boxplot: `data`, `column`, `by`, `groups` at x = 1, 2, … or

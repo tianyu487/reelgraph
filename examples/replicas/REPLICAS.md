@@ -99,35 +99,38 @@ the drawing, maps with outlines and region polygons aligned with profile panels.
 
 - **`where` found no rows on a table whose first column is text** (the row count came from that column's empty
   `values`): reproduction in `GAPS.md` (B3). The new replicas list a numeric column first.
-- **An inset frame's axes are not measured by the layout**, so its tick labels can leave the page (B4).
+- **An inset frame's axes are not measured by the layout**, so its tick labels can leave the page (B4). Not
+  reproducible afterwards (the layout counts an inset's drawing in its parent's cell); a test covers the case.
+- B3 is fixed.
 
 ## Round-2 gaps, by how many replicas hit them
 
 **Summaries and statistics (r12 r13 r14 r15 r18 r20)**
-- Bars of a statistic of raw rows (mean ± SD/SEM) — r12 r13 r14 (means written by make2.py).
+- ~~Bars of a statistic of raw rows (mean ± SD/SEM)~~ (done: `summary` with `bars: true`; r12 F).
 - P values: **** for P < 0.0001 (r12), exact small P in Nature style (r18), correlation r with its P (r15),
   significance between curves (r12).
 - Uncertainty propagated to derived quantities (r20: B = slope × 50 µT / 1.34 without ±).
 
 **Legends and labels (r11 r12 r14 r15 r16 r17 r19 r20)**
-- Legend in one row / several columns / outside the plot without a spare cell — r11 r14 r15 r16 r17 r19; legend marker
-  scale (r14).
-- Labels: two lines in `label` and in category names (r12 r16), rotated free text (row headers, lane names, text along
-  a line: r12 r19), names at group centroids or at a chosen data row (r14 r19 r20).
+- ~~Legend in one row / several columns, legend marker size~~ (done: `direction: 'row'`, `columns`, `order`,
+  `markerSize`, `anchor`; r16, r19). A legend outside the plot still needs a cell of its own.
+- ~~Labels: two lines in `label` and in category names, rotated free text~~ (done: '\n', label `rotate`; r12 r16).
+  Still open: text along a line (r19), names at group centroids or at a chosen data row (r14 r19 r20).
 
 **Missing chart types (r12 r14 r15 r16 r17 r18 r19 r20)**
-- Stacked bars (composition, ADMIXTURE) — r14 r15 r19; horizontal bars and boxes — r17 r18 r19; dodged bars (positions
-  typed) — r16.
+- ~~Stacked bars, horizontal bars and boxes, dodged bars~~ (done: bars `stack`, `horizontal`, `dodge`; box plots and
+  summaries `horizontal`; r16). The left-out panels that need them also need other things (alluvial links, value labels
+  per bar, horizontal significance brackets) and stay out.
 - Violin (r12), pie/donut (r18), dot plot with size by value (r14), dendrogram and clustering (r15), ternary and
   stereonet frames (r16 r20), alluvial links (r14 r15).
 
 **Units (r13 r17 r20)**
-- Molar concentration and litres (µM), MW, sr, µT, nT, and scaled column units (10⁻¹⁰ A m²): the unit table has no
-  general SI prefixes.
+- ~~Molar concentration and litres (µM), MW, sr, µT, nT, and scaled column units (10⁻¹⁰ A m²)~~ (done: SI prefixes,
+  M, sr, a power of ten in a unit; r13 r17 r20).
 
 **Layout (r11 r12 r13 r15)**
 - Grid coupling: one cell's labels widen a whole column or row, image grids do not close up, no sub-grid (r12 r15);
-  inset axes not measured (r13, B4); image frames keep their aspect in a wider cell (r13).
+  image frames keep their aspect in a wider cell (r13).
 - Axes: a twin axis as a function of the first (r11), ticks over part of an axis (r11), axes through the origin (r20).
 
 **Drawings (r11 r13 r16 r18)**

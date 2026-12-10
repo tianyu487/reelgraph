@@ -250,7 +250,18 @@ export function selectAndGroup(asset: DiagramAsset, err: (path: string, msg: str
       const key = `${base.data}⟨${child}⟩`;
       data[key] = viewOf(table, rowsAll.filter((i) => col.text![i] === g));
       const colour = palette ? palette[g] : GROUP_COLOURS[k];
-      objects[child] = { ...base, data: key, [prop]: colour } as DiagramAsset['objects'][string];
+      // bars with `dodge`: the groups side by side, each `width` wide, centred on the common x
+      const dodge = base.type === 'bars' && (base as { dodge?: unknown }).dodge === true;
+      const shift = dodge
+        ? (() => {
+            const w = (base as { width?: unknown }).width;
+            const o0 = (base as { offset?: unknown }).offset;
+            const f = k - (order.length - 1) / 2;
+            const own = `(${f}) * (${typeof w === 'number' ? w : String(w)})`;
+            return { offset: o0 === undefined ? own : `(${typeof o0 === 'number' ? o0 : String(o0)}) + ${own}` };
+          })()
+        : {};
+      objects[child] = { ...base, data: key, [prop]: colour, ...shift } as DiagramAsset['objects'][string];
       groupsOf[id].push({ id: child, group: g });
     });
   }

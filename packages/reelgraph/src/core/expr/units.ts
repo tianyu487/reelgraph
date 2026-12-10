@@ -229,6 +229,70 @@ export const UNITS: Readonly<Record<string, UnitDef>> = {
   cd: { mul: 1, div: 1, dims: d(0, 0, 0, 0, 0, 0, 1) },
 };
 
+/**
+ * SI prefixes for units not listed one by one above: they apply only to the coherent SI units (and L, M,
+ * eV) in PREFIXABLE, never to min, h, d, yr, in, ft, pt, %, ° or the like, so `pt` stays the point and
+ * `min` the minute. A listed symbol always wins (`mm`, `cd`, `Pa`, `ms`, `Ma`). Factors of ten below one
+ * divide, so every conversion stays one correctly rounded operation.
+ */
+const PREFIXES: [string, number][] = [
+  ['Q', 1e30], ['R', 1e27], ['Y', 1e24], ['Z', 1e21], ['E', 1e18], ['P', 1e15], ['T', 1e12], ['G', 1e9], ['M', 1e6], ['k', 1e3], ['h', 1e2], ['da', 1e1],
+  ['d', 1e-1], ['c', 1e-2], ['m', 1e-3], ['μ', 1e-6], ['u', 1e-6], ['n', 1e-9], ['p', 1e-12], ['f', 1e-15], ['a', 1e-18], ['z', 1e-21], ['y', 1e-24], ['r', 1e-27], ['q', 1e-30],
+];
+const PREFIXABLE: Readonly<Record<string, UnitDef>> = {
+  m: { mul: 1, div: 1, dims: d(1) },
+  g: { mul: 1, div: 1000, dims: d(0, 1) },
+  s: { mul: 1, div: 1, dims: d(0, 0, 1) },
+  A: { mul: 1, div: 1, dims: d(0, 0, 0, 1) },
+  K: { mul: 1, div: 1, dims: d(0, 0, 0, 0, 1) },
+  mol: { mul: 1, div: 1, dims: d(0, 0, 0, 0, 0, 1) },
+  cd: { mul: 1, div: 1, dims: d(0, 0, 0, 0, 0, 0, 1) },
+  Hz: { mul: 1, div: 1, dims: d(0, 0, -1) },
+  N: { mul: 1, div: 1, dims: d(1, 1, -2) },
+  J: { mul: 1, div: 1, dims: d(2, 1, -2) },
+  W: { mul: 1, div: 1, dims: d(2, 1, -3) },
+  Pa: { mul: 1, div: 1, dims: d(-1, 1, -2) },
+  C: { mul: 1, div: 1, dims: d(0, 0, 1, 1) },
+  V: { mul: 1, div: 1, dims: d(2, 1, -3, -1) },
+  Ω: { mul: 1, div: 1, dims: d(2, 1, -3, -2) },
+  ohm: { mul: 1, div: 1, dims: d(2, 1, -3, -2) },
+  S: { mul: 1, div: 1, dims: d(-2, -1, 3, 2) },
+  F: { mul: 1, div: 1, dims: d(-2, -1, 4, 2) },
+  H: { mul: 1, div: 1, dims: d(2, 1, -2, -2) },
+  T: { mul: 1, div: 1, dims: d(0, 1, -2, -1) },
+  Wb: { mul: 1, div: 1, dims: d(2, 1, -2, -1) },
+  Bq: { mul: 1, div: 1, dims: d(0, 0, -1) },
+  lm: { mul: 1, div: 1, dims: d(0, 0, 0, 0, 0, 0, 1) },
+  lx: { mul: 1, div: 1, dims: d(-2, 0, 0, 0, 0, 0, 1) },
+  rad: { mul: 1, div: 1, dims: DIMENSIONLESS },
+  sr: { mul: 1, div: 1, dims: DIMENSIONLESS },
+  eV: { mul: 1.602176634e-19, div: 1, dims: d(2, 1, -2) },
+  // the litre (exactly 1 dm³) and the molar concentration M = mol/L (IUPAC; 1 M = 1000 mol/m³)
+  L: { mul: 1, div: 1000, dims: d(3) },
+  M: { mul: 1000, div: 1, dims: d(-3, 0, 0, 0, 0, 1) },
+};
+
+/** A unit symbol: listed, or an SI prefix on a PREFIXABLE unit (μM, nT, MW, GHz, fF, kmol). */
+export function unitOf(name: string): UnitDef | undefined {
+  const listed = UNITS[name] ?? PREFIXABLE[name];
+  if (listed) return listed;
+  for (const [p, f] of PREFIXES) {
+    if (!name.startsWith(p)) continue;
+    const base = PREFIXABLE[name.slice(p.length)];
+    if (!base) continue;
+    // exact integers where the factor is ≥ 1, an exact divisor where it is below
+    let mul = f >= 1 ? base.mul * f : base.mul;
+    let div = f >= 1 ? base.div : base.div * Math.round(1 / f);
+    // common powers of ten cancelled (μM: 1000 / 10⁶ → 1 / 1000), so the conversion is one rounding
+    while (Number.isInteger(mul) && Number.isInteger(div) && mul % 10 === 0 && div % 10 === 0) {
+      mul /= 10;
+      div /= 10;
+    }
+    return { mul, div, dims: base.dims };
+  }
+  return undefined;
+}
+
 /** Units whose symbol is not made of letters, glued to the number: `30°`. */
 export const GLUED_UNITS = new Set(['°']);
 
@@ -373,7 +437,19 @@ export function parseUnit(text: string, options: { affine?: boolean } = {}): Uni
   let factors = 0;
   let affine: UnitDef | null = null;
   let slash = false;
-  if (/^1\s*\//.test(src)) {
+  // a power of ten in front: "10^-10 A m^2", "10⁻¹⁰ A m²", "1e-10 A m^2" (a column scaled for printing)
+  const pow = /^(?:10\^([-−]?\d+)|10([⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)|1e([-+]?\d+))(?:\s*[*·]\s*|\s+|(?=\s*\/)|$)/.exec(src);
+  if (pow) {
+    const k = pow[1] !== undefined ? Number(pow[1].replace('−', '-')) : pow[2] !== undefined ? readExponent(pow[2], 0)!.exp : Number(pow[3]);
+    if (Math.abs(k) > 300) throw new UnitError(`单位 "${src}" 的 10 的幂太大`, 0);
+    if (k >= 0) mul *= 10 ** k;
+    else div *= 10 ** -k;
+    i = pow[0].length;
+    if (/^\s*\//.test(src.slice(i))) {
+      i += src.slice(i).indexOf('/');
+      first = false;
+    } else if (i >= src.length) throw new UnitError(`单位 "${src}"：10 的幂后面要有单位（无量纲写 1）`, i);
+  } else if (/^1\s*\//.test(src)) {
     i = src.indexOf('/'); // "1/s": the rest is all denominator
     first = false;
   }
@@ -404,7 +480,7 @@ export function parseUnit(text: string, options: { affine?: boolean } = {}): Uni
       if (i >= src.length) throw new UnitError(`单位 "${src}" 的第 ${start + 1} 个字符处缺少单位名`, start);
       throw new UnitError(`单位 "${src}" 里有无法识别的字符 "${src[i]}"`, i);
     }
-    const unit = UNITS[name];
+    const unit = unitOf(name);
     if (!unit) throw new UnitError(`不认识的单位 "${name}"`, start);
     let exp = 1;
     const e0 = readExponent(src, i);

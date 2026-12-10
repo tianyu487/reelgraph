@@ -168,7 +168,9 @@ figures with your own SVG or components: the diagram engine checks units and geo
   widen the range or check the data, never select rows (`where`) to hide it. Curves (`plot`) are cut at the box.
   Also: `legend({ at, entries: [{ of: 'curve', text: '…' }] })` (every entry an object that is drawn; the
   samples copy its style), `band({ data, x, lo, hi })` or `band({ var, fn: ['lower', 'upper'] })`,
-  `bars({ data, x, y, width, yerr? })`, `histogram({ data, column, bins: { from, to, width }, density? })`
+  `bars({ data, x, y, width, yerr? })` (`stack: 'name'` piles bars of objects with that name in the order written;
+  with `by`, `dodge: true` sets the groups side by side; `horizontal: true` lays bars, box plots and summaries along
+  x, with `x` still the position column), `histogram({ data, column, bins: { from, to, width }, density? })`
   (every value must fall in a bin; y is a count, or 1/x with `density`), `heatmap({ fn: 'f(x, y)', range,
   colormap })` or `heatmap({ data, x, y, z, range })` (a regular grid; values outside `range` are an error),
   `colorbar({ of: 'map', box, ticks, title })` and `contour({ fn, levels })`. Colour maps: `viridis`
@@ -185,9 +187,13 @@ figures with your own SVG or components: the diagram engine checks units and geo
 - Markers: `marker: 'circle' | 'square' | 'diamond' | 'triangle' | 'triangleDown' | 'star' | 'cross' | 'plus'`
   (filled shapes have equal areas at one size); `edge: 'black'` outlines them, `fill: 'none'` with an edge gives
   open markers. Axis titles take '\n' for a second line. `x: { hidden: true }` draws nothing of an axis (still a
-  panel for letters). `legend({ …, title })` puts a heading on the first row. For bars, box plots, nodes and
+  panel for letters). `legend({ …, title })` puts a heading on the first row; `columns: 3` or `direction: 'row'`
+  (one row; `anchor: 'middle'` centres it on `at`) lay out many entries, `markerSize` enlarges tiny point samples. For bars, box plots, nodes and
   icons `width` is a size: their line width is `lineWidth`.
 - Text, insets and letters: `<i>E. coli</i>` sets a run in italic (species and gene names; tags must pair).
+  `label` and category names take '\n' for more lines; `label({ …, rotate: 90 })` turns text counter-clockwise.
+  Units take SI prefixes (`µM`, `nT`, `MW`, `fF`), `M` is mol/L, `sr` the steradian, and a unit may start with a power
+  of ten for scaled columns (`'10^-10 A m^2'`).
   Tick numbers group thousands with `format: ','` on a plot axis (keeps the step's decimals) or a leading comma
   (`',.0f'` → 12,500), in placeholders too. Long category names: `x: { categories, rotate: 45 }` (each label ends
   at its tick; 90 reads upwards); `groups: [{ text: 'Treated', from: 'Low', to: 'High' }]` draws a bracket under
@@ -198,7 +204,8 @@ figures with your own SVG or components: the diagram engine checks units and geo
   each panel its letter (for a figure whose other panels are elsewhere). `colorbar({ frame: 'g', of: 'map' })`
   without a box sits right of that frame (`gap` 2 mm, `barWidth` 3 mm, full height) and its cell makes room.
 - Plot elements: `points({ …, xerr: 'col' })` horizontal error bars; `summary({ frame, data, column, by, groups, width,
-  stat: 'mean-sd' | 'mean-sem' | 'mean-ci95' | 'median-iqr' })` marks over a strip plot (say which in the caption);
+  stat: 'mean-sd' | 'mean-sem' | 'mean-ci95' | 'median-iqr' })` marks over a strip plot (say which in the caption;
+  `bars: true` with `fills` makes it a bar chart computed from the rows — never type means into a table);
   `band({ data, x, hi })` without `lo` is the area down to `base` (default 0); `span({ frame, x: [a, b] })` (or `y`)
   shades an interval over the whole box; `dataLine({ …, step: 'mid' | 'pre' | 'post' })` for binned data. A `line` in a
   plot frame must stay inside the box (`clip: true` cuts a reference line to it). Legend `{ of: 'pts', with: 'line' }`

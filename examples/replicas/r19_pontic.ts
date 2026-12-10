@@ -28,7 +28,7 @@ export const pontic = diagram({
     clv: fit({ data: 'pca', where: { group: ['Yamna', 'Maikop', 'CHG'] }, x: 'pc1', y: 'pc2', model: 'a3 + b3 * pc1', params: { a3: 0, b3: -1 } }),
     ehgf: fit({ data: 'pca', where: { group: ['BHG', 'GlobAmph', 'Trypillia', 'Yunatsite'] }, x: 'pc1', y: 'pc2', model: 'a4 + b4 * pc1', params: { a4: 0, b4: -1 } }),
   },
-  layout: { cols: [1, 0.32], rows: [1], gap: [3, 0], cells: { a: [0, 0], key: [0, 1] } },
+  layout: { cols: [1], rows: [1, 0.14], gap: [0, 6], cells: { a: [0, 0], key: [1, 0] } },
   frames: {
     a: frame({ cell: 'a', x: { range: [-0.037, 0.031] }, y: { range: [-0.03, 0.031] } }),
     key: frame({ cell: 'key', x: { range: [0, 1] }, y: { range: [0, 1] } }),
@@ -46,7 +46,7 @@ export const pontic = diagram({
     nE: callout({ frame: 'a', to: [-0.025, 'a4 + b4 * (-0.025)'], text: 'European HG–farmer cline', size: 6 }),
     aAx: axes({ frame: 'a', x: { ticks: 0.01, format: '.2f', title: 'PC1' }, y: { ticks: 0.02, format: '.2f', title: 'PC2' } }),
     keyAx: axes({ frame: 'key', x: { hidden: true }, y: { hidden: true }, box: false }),
-    key: legend({ frame: 'key', at: [0.05, 0.99], entries: GROUPS.map((g, i) => ({ of: 'pts', group: g, text: NAMES[i] })) }),
+    key: legend({ frame: 'key', at: [0, 1], columns: 5, markerSize: 3, entries: GROUPS.map((g, i) => ({ of: 'pts', group: g, text: NAMES[i] })) }),
     letters: panelLabels({ of: ['aAx'] }),
   },
 });

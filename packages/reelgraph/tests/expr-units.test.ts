@@ -365,3 +365,44 @@ describe('hyperbolic functions (G55)', () => {
     expect(runError('cosh(1000)')).toBe('cosh()的结果是 +∞');
   });
 });
+
+describe('SI prefixes, molar concentration, tesla, steradian and powers of ten (round 2: G-units)', () => {
+  const si = (u: string, v = 1) => toSI(v, parseUnit(u));
+  it('prefixes on the coherent units, exact decimal factors, one rounding', () => {
+    expect(si('μM')).toBe(1e-3); // mol/m³
+    expect(si('mM')).toBe(1);
+    expect(si('nM', 5)).toBe(5e-6);
+    expect(si('µM', 2.5)).toBe(2.5 / 1000);
+    expect(parseUnit('μM')).toEqual({ mul: 1, div: 1000, dims: [-3, 0, 0, 0, 0, 1, 0] });
+    expect(parseUnit('M').dims).toEqual([-3, 0, 0, 0, 0, 1, 0]);
+    expect(si('nT', 7)).toBe(7e-9);
+    expect(si('μT')).toBe(1e-6);
+    expect(si('MW', 3)).toBe(3e6);
+    expect(si('GHz')).toBe(1e9);
+    expect(si('fF')).toBe(1e-15);
+    expect(si('μL', 20)).toBe(20 / 1e9);
+    expect(si('kmol')).toBe(1000);
+    expect(si('mS/cm')).toBe(0.1);
+    expect(parseUnit('sr').dims).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(si('W m^-2 sr^-1 μm^-1')).toBe(1e6);
+  });
+  it('listed symbols win, and units that take no prefix stay as they are', () => {
+    expect(si('min')).toBe(60);
+    expect(si('pt')).toBe(254 / 720000);
+    expect(si('cd')).toBe(1); // candela, not centi-day
+    expect(si('ms')).toBe(1e-3);
+    expect(() => parseUnit('kmin')).toThrow(/不认识的单位/);
+    expect(() => parseUnit('mft')).toThrow(/不认识的单位/);
+    expect(() => parseUnit('k%')).toThrow();
+  });
+  it('a power of ten in front of a unit: 10^-10 A m^2 (columns scaled for printing)', () => {
+    for (const u of ['10^-10 A m^2', '10⁻¹⁰ A m²', '1e-10 A m^2', '10^-10 * A m^2']) expect(si(u, 3)).toBeCloseTo(3e-10, 25);
+    expect(parseUnit('10^-10 A m^2')).toEqual({ mul: 1, div: 1e10, dims: [2, 0, 0, 1, 0, 0, 0] });
+    expect(si('10^3 s')).toBe(1000);
+    expect(() => parseUnit('10^-3')).toThrow(/后面要有单位/);
+  });
+  it('in expressions: numbers with prefixed units', () => {
+    const m = compileModel({ params: { c: param(50, 'μM') }, derived: { n: 'c * 2 μL' } });
+    expect(m.evaluate(0).n).toBeCloseTo(50e-3 * 2e-9, 25);
+  });
+});

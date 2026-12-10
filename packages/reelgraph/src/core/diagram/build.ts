@@ -673,11 +673,11 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   };
 
   /** The sample of an object in a legend row (or a table swatch): `sw` mm wide, `half` mm above and below `cy`. */
-  function legendSample(t: DiagramObject, x: number, cy: number, sw: number, half: number, out: Out) {
+  function legendSample(t: DiagramObject, x: number, cy: number, sw: number, half: number, out: Out, markerSize?: number) {
       const ts = strokeStyle(t as Style);
       if (t.type === 'points') {
-        // the same marker, at its size
-        const R = ((t.size ?? 3.4) * PT) / 2;
+        // the same marker, at its size (or the legend's `markerSize`, for markers too small to read in a key)
+        const R = ((markerSize ?? t.size ?? 3.4) * PT) / 2;
         const cx = x + sw / 2;
         const marker = (t.marker ?? 'circle') as Marker;
         const fill = colour(t.fill) ?? ts.stroke;
@@ -719,6 +719,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     }
 
   const scenes3d = new Map<string, CompiledScene3d>();
+  /** Stacked bars by frame and stack name: the members compiled so far, in order. */
+  const stacks = new Map<string, { path: string; xs: number[]; ys: number[]; offset: unknown }[]>();
   const quietOut: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
 
   // ---- text ---------------------------------------------------------------------
@@ -916,6 +918,41 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     return box;
   };
 
+  /**
+   * Several lines ('\n' in the text), each laid out by drawText: lines 1.2 × the size apart (as axis titles),
+   * each aligned by `anchor` at the same x, the block placed by `baseline` (top: the first line's top at `at`,
+   * bottom: the last line's bottom, middle: the block's middle, baseline: the first line's baseline). With
+   * `rotate` (degrees, clockwise on the page) the whole block turns about `at`. One line: drawText itself.
+   */
+  const drawLines = (
+    template: string,
+    v: Values,
+    at: [number, number],
+    ts: TextStyle,
+    out: Out,
+    defaults: { anchor?: TextStyle['anchor']; baseline?: TextStyle['baseline']; rotate?: number } = {},
+  ): Box => {
+    if (!template.includes('\n')) return drawText(template, v, at, ts, out, defaults);
+    const lines = template.split('\n');
+    const size = ts.size !== undefined ? ts.size * PT : textSize;
+    const gap = size * 1.2;
+    const anchor = ts.anchor ?? defaults.anchor ?? 'start';
+    const baseline = ts.baseline ?? defaults.baseline ?? 'middle';
+    const m = lines.map((l) => drawText(l || ' ', v, [0, 0], { ...ts, anchor, baseline: 'baseline' }, quietOut, {}));
+    const up0 = -m[0].y0;
+    const downN = m[m.length - 1].y1;
+    const k = lines.length - 1;
+    const base0 =
+      baseline === 'baseline' ? at[1] : baseline === 'top' ? at[1] + up0 : baseline === 'bottom' ? at[1] - downN - k * gap : at[1] + (up0 - k * gap - downN) / 2;
+    const r = ((defaults.rotate ?? 0) * Math.PI) / 180;
+    const turn = (p: [number, number]): [number, number] => [at[0] + (p[0] - at[0]) * Math.cos(r) - (p[1] - at[1]) * Math.sin(r), at[1] + (p[0] - at[0]) * Math.sin(r) + (p[1] - at[1]) * Math.cos(r)];
+    const boxes = lines.map((l, i) =>
+      l ? drawText(l, v, turn([at[0], base0 + i * gap]), { ...ts, anchor, baseline: 'baseline' }, out, { ...(defaults.rotate ? { rotate: defaults.rotate } : {}) }) : null,
+    );
+    const bs = boxes.filter((b): b is Box => !!b);
+    return { x0: Math.min(...bs.map((b) => b.x0)), y0: Math.min(...bs.map((b) => b.y0)), x1: Math.max(...bs.map((b) => b.x1)), y1: Math.max(...bs.map((b) => b.y1)) };
+  };
+
   // ---- geometry helpers -----------------------------------------------------------
   const arrowHead = (tip: [number, number], from: [number, number], w: number, out: Out, colourOf: string) => {
     const len = Math.max(1.6, 6 * w);
@@ -1008,6 +1045,27 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
    * plot frame the curve is clipped to the box.
    */
   /** The pieces of a plot frame: one per pair of kept intervals of a broken frame, else the frame itself. */
+  /** The frame with x and y exchanged (horizontal bars, boxes): (position, value) → the page point of (value, position). */
+  const swapFrame = (f: Frame): Frame => {
+    const sw = (p: readonly [number, number]): [number, number] => [p[1], p[0]];
+    return {
+      ...f,
+      x: f.y,
+      y: f.x,
+      xRange: f.yRange,
+      yRange: f.xRange,
+      xLog: f.yLog,
+      yLog: f.xLog,
+      yReverse: undefined,
+      xBreaks: f.yBreaks,
+      yBreaks: f.xBreaks,
+      toPage: (p) => f.toPage(sw(p)),
+      fromPage: f.fromPage ? (q) => sw(f.fromPage!(q)) : undefined,
+      lengthX: f.lengthY,
+      lengthY: f.lengthX,
+      pieces: f.pieces?.map((P) => ({ box: P.box, xRange: P.yRange, yRange: P.xRange, toPage: (p: readonly [number, number]) => P.toPage(sw(p)) })),
+    } as Frame;
+  };
   const piecesOf = (f: Frame): FramePiece[] =>
     f.pieces ?? (f.box ? [{ box: f.box, xRange: f.xRange!, yRange: f.yRange!, toPage: f.toPage }] : []);
   /** The break of a broken axis a value falls in (strictly inside), or null. */
@@ -1244,12 +1302,12 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           if (rot) {
             // turned about its end, which sits a little out from the tick, at the middle of the line
             const pos: [number, number] = [at, edge + outward * (labelGap + 0.35 * tickSize * PT)];
-            boxes.push(drawText(text, v, pos, lbl, out, { anchor: 'end', baseline: 'middle', rotate: outward > 0 ? -rot : rot }));
+            boxes.push(drawLines(text, v, pos, lbl, out, { anchor: 'end', baseline: 'middle', rotate: outward > 0 ? -rot : rot }));
             continue;
           }
           const pos: [number, number] = horizontal ? [at, edge + outward * labelGap] : [edge + outward * labelGap, at];
           boxes.push(
-            drawText(text, v, pos, lbl, out, horizontal ? { anchor: 'middle', baseline: outward > 0 ? 'top' : 'bottom' } : { anchor: outward > 0 ? 'start' : 'end', baseline: 'middle' }),
+            drawLines(text, v, pos, lbl, out, horizontal ? { anchor: 'middle', baseline: outward > 0 ? 'top' : 'bottom' } : { anchor: outward > 0 ? 'start' : 'end', baseline: 'middle' }),
           );
         }
         // tick numbers must stay apart: overlapping ones mean the step is too small. Turned labels are
@@ -1902,9 +1960,12 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const a = point(`${path}.at`, o.at, f, deps);
         const text = textOf(`${path}.text`, o.text);
         if (text === null) err(`${path}.text`, '缺少文字');
+        if (o.rotate !== undefined && !(typeof o.rotate === 'number' && Number.isFinite(o.rotate) && Math.abs(o.rotate) <= 360))
+          err(`${path}.rotate`, 'rotate 是文字逆时针转的角度（度），例如 90（从下往上读）');
         if (a && text !== null)
           draw = (v, an, out) => {
-            const box = drawText(text, v, a(v, an), o, out);
+            // several lines ('\n'), turned about `at` (counter-clockwise, as axis labels)
+            const box = drawLines(text, v, a(v, an), o, out, o.rotate ? { rotate: -o.rotate } : {});
             out.anchor('center', [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2]);
             out.anchor('left', [box.x0, (box.y0 + box.y1) / 2]);
             out.anchor('right', [box.x1, (box.y0 + box.y1) / 2]);
@@ -2385,7 +2446,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const fill = bandFill(o);
         const stroke = o.stroke ? strokeStyle(o) : null;
         // bars as [x0, x1, y] in SI, computed when drawn (widths and bins can depend on parameters)
-        let bars: ((v: Values) => { x0: number; x1: number; y: number; err?: number }[]) | null = null;
+        let bars: ((v: Values) => { x0: number; x1: number; y: number; err?: number; base?: number }[]) | null = null;
         const base = o.type === 'bars' && o.base !== undefined ? scalar(`${path}.base`, o.base, f.y.dims) : () => (f.yLog ? f.yRange![0] : 0);
         const table = tables[o.data];
         if (!table) err(`${path}.data`, `没有名为 ${o.data} 的数据`);
@@ -2394,7 +2455,33 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           const ys = column(`${path}.y`, table, o.y, f.y.dims);
           const es = o.yerr !== undefined ? column(`${path}.yerr`, table, o.yerr, f.y.dims, true) : null;
           const w = scalar(`${path}.width`, o.width, f.x.dims);
-          if (xs && ys && w) bars = (v) => xs.map((x, i) => ({ x0: x - w(v) / 2, x1: x + w(v) / 2, y: ys[i], ...(es ? { err: es[i] } : {}) }));
+          if (o.dodge !== undefined && o.dodge !== false && !(o.dodge === true && o.offset !== undefined && /·/.test(path)))
+            err(`${path}.dodge`, 'dodge: true 和 by 一起用：每组的柱子并排（一组一个 width 宽）');
+          // `offset` moves every bar along x (bars of several series side by side: dodged)
+          const off = o.offset !== undefined ? scalar(`${path}.offset`, o.offset, f.x.dims) : () => 0;
+          // `stack`: bars of the objects sharing this name (in this frame) stand on each other, in the order written
+          let below: number[] | null = null;
+          if (o.stack !== undefined && xs && ys) {
+            if (typeof o.stack !== 'string' || !o.stack) err(`${path}.stack`, "stack 写一个名字，同名的柱子按书写顺序叠起来，例如 stack: 'cells'");
+            else {
+              const key = `${o.frame ?? 'page'}|${o.stack}`;
+              const prev = stacks.get(key) ?? [];
+              const neg = ys.findIndex((y) => y < 0);
+              if (neg >= 0) err(`${path}.y`, `堆叠的柱子不能是负数（第 ${rowNumber(table, neg)} 行）：正负混在一起时，叠出来的高度没有意义`);
+              if (o.base !== undefined) err(`${path}.base`, '堆叠的柱子从下面那层的顶上开始，不要写 base');
+              // what lies below each bar: every earlier member's bar at the same x
+              below = xs.map((x) => prev.reduce((sum, m) => sum + m.xs.reduce((t, mx, j) => t + (Math.abs(mx - x) <= 1e-12 * Math.max(1, Math.abs(x)) ? m.ys[j] : 0), 0), 0));
+              for (const m of prev) if (m.offset !== o.offset) err(`${path}.offset`, `和同一堆的 ${m.path} 的 offset 不同：一堆柱子要在同一个位置`);
+              stacks.set(key, [...prev, { path, xs, ys, offset: o.offset }]);
+            }
+          }
+          if (xs && ys && w && off)
+            bars = (v) =>
+              xs.map((x, i) => {
+                const c = x + off(v);
+                const b = below ? below[i] : undefined;
+                return { x0: c - w(v) / 2, x1: c + w(v) / 2, y: b !== undefined ? b + ys[i] : ys[i], ...(b !== undefined ? { base: b } : {}), ...(es ? { err: es[i] } : {}) };
+              });
         } else {
           const xs = column(`${path}.column`, table, o.column, f.x.dims);
           const from = scalar(`${path}.bins.from`, o.bins?.from, f.x.dims);
@@ -2434,13 +2521,14 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         if (bars && base)
           draw = (v, _an, out) => {
             const list = bars!(v);
-            const b0 = base(v);
-            if (f.yLog && !(b0 > 0)) throw new Error(`${path}：对数 y 轴上柱子的底（base）必须是正数`);
+            const b00 = base(v);
+            if (f.yLog && !(b00 > 0)) throw new Error(`${path}：对数 y 轴上柱子的底（base）必须是正数`);
             const rects: string[] = [];
             const errs: string[] = [];
             const outside = (v: number, [lo, hi]: [number, number]) => v < lo - 1e-12 * Math.max(Math.abs(lo), Math.abs(hi)) || v > hi + 1e-12 * Math.max(Math.abs(lo), Math.abs(hi));
             for (const [k, r] of list.entries()) {
               const which = `${path}：第 ${k + 1} 根柱子`;
+              const b0 = r.base ?? b00;
               if (f.yLog && !(r.y > 0)) throw new Error(`${which}的高度 ≤ 0，不能画在对数轴上`);
               if (f.box) {
                 // nothing is cut off quietly: every bar (and its error bar) lies in the range, not in a gap
@@ -2625,9 +2713,35 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               else if (f.yLog && !(m!.lo > 0)) err(path, `组 ${groups[gi].name} 的下端 ≤ 0，不能画在对数轴上`);
             });
           }
+          // `bars: true`: a bar from the axis (0, or the bottom of a log axis) to the centre value under each
+          // whisker (a bar chart of means or medians computed from the rows)
+          if (o.bars !== undefined && typeof o.bars !== 'boolean') err(`${path}.bars`, 'bars 写 true（画成柱子）');
+          if (o.bars && f.box) {
+            const [ylo, yhi] = f.yRange!;
+            const b0 = f.yLog ? ylo : 0;
+            if (!f.yLog && (b0 < Math.min(ylo, yhi) || b0 > Math.max(ylo, yhi))) err(path, '柱子从 0 画起，0 要在 y 轴范围内');
+          }
+          let fills: Record<string, string> | undefined;
+          if (o.fills !== undefined) {
+            const names = groups.map((g) => g.name);
+            const missing = names.filter((g) => !(g in o.fills!));
+            if (missing.length) err(`${path}.fills`, `没有给组 ${missing.join('、')} 填充色`);
+            fills = o.fills;
+          }
           draw = (v, _an, out) => {
             const half = w(v) / 2;
             const seg = (a: [number, number], c: [number, number]) => (f.box ? dataPieces(f, [a, c]) : [[f.toPage(a), f.toPage(c)]]);
+            if (o.bars) {
+              const b0 = f.yLog ? f.yRange![0] : 0;
+              marks.forEach((m, gi) => {
+                const x = atList[gi]!(v);
+                const corners: [number, number][] = [[x - half, b0], [x + half, b0], [x + half, m!.mid], [x - half, m!.mid]];
+                const shapes = f.box ? piecesOf(f).map((P) => clipPolygon(corners.map((c) => P.toPage(c)), P.box)) : [corners.map((c) => f.toPage(c))];
+                const fl = colour(fills?.[groups[gi].name] ?? o.fill) ?? '#BBBBBB';
+                for (const sh of shapes) if (sh.length >= 3) out.item({ d: polyline(sh, true), fill: fl, stroke: o.stroke ? st.stroke : 'none', width: st.width });
+                out.extend(corners.map((c) => f.toPage(c)), 0);
+              });
+            }
             let d: string[] = [];
             const flush = (gi: number | null) => {
               const sk = gi !== null && strokes ? { stroke: colour(strokes[groups[gi].name]) } : {};
@@ -2641,7 +2755,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                 if (x - half < xlo || x + half > xhi) throw new Error(`${path}：组 ${groups[gi].name} 的横线超出了 x 范围`);
                 for (const y of [m!.mid, m!.lo, m!.hi]) if (inBreak(f.yBreaks, y)) throw new Error(`${path}：组 ${groups[gi].name} 的端点落在 y 轴的断口里`);
               }
-              for (const q of seg([x - half, m!.mid], [x + half, m!.mid])) d.push(polyline(q));
+              // the centre line (the bar's top shows it when drawn as bars)
+              if (!o.bars) for (const q of seg([x - half, m!.mid], [x + half, m!.mid])) d.push(polyline(q));
               for (const q of seg([x, m!.lo], [x, m!.hi])) d.push(polyline(q));
               for (const y of [m!.lo, m!.hi]) for (const q of seg([x - half / 2, y], [x + half / 2, y])) d.push(polyline(q));
               out.extend([f.toPage([x - half, m!.lo]), f.toPage([x + half, m!.hi])], st.width!);
@@ -3783,20 +3898,45 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         });
         const size = o.size ?? (style.textSize ?? 9) - 1;
         const heading = o.title === undefined ? null : textOf(`${path}.title`, o.title);
+        // several columns (`columns`), or all in one row (`direction: 'row'`); entries go down the first column
+        // first (`order: 'columns'`, default) or along the first row (`order: 'rows'`)
+        const nEntries = rows.length;
+        if (o.columns !== undefined && !(Number.isInteger(o.columns) && o.columns >= 1)) err(`${path}.columns`, 'columns 写正整数（图例分几列）');
+        if (o.direction !== undefined && o.direction !== 'row' && o.direction !== 'column') err(`${path}.direction`, "direction 写 'row'（排成一行）或 'column'（一列，默认）");
+        if (o.direction === 'row' && o.columns !== undefined) err(`${path}.columns`, "direction: 'row' 已经是一行，不要再写 columns");
+        if (o.order !== undefined && o.order !== 'rows' && o.order !== 'columns') err(`${path}.order`, "order 写 'columns'（先填第一列，默认）或 'rows'（先填第一行）");
+        if (o.markerSize !== undefined && !(typeof o.markerSize === 'number' && o.markerSize > 0)) err(`${path}.markerSize`, 'markerSize 是图例里点的大小（pt），要大于 0');
+        if (o.anchor !== undefined && !['start', 'middle', 'end'].includes(o.anchor)) err(`${path}.anchor`, "anchor 写 'start'（左上角在 at，默认）、'middle' 或 'end'");
+        const ncol = o.direction === 'row' ? nEntries : Math.min(o.columns ?? 1, Math.max(1, nEntries));
+        const nrow = Math.ceil(nEntries / ncol);
+        const cell = (i: number): [number, number] => (o.order === 'rows' ? [Math.floor(i / ncol), i % ncol] : [i % nrow, Math.floor(i / nrow)]);
         if (a && rows.every((r) => r.target && r.text !== null))
           draw = (v, an, out) => {
-            const [x, y] = a(v, an);
+            const [x00, y] = a(v, an);
             const rowH = size * PT * 1.45;
             const sw = 6; // sample width, mm
+            const gapText = 1.5; // sample to text
+            const gapCol = o.columnGap ?? 3; // mm between columns
+            // each column as wide as its widest entry
+            const widths = rows.map((r) => {
+              const b = drawText(r.text!, v, [0, 0], { ...o, size, anchor: 'start' as const, baseline: 'middle' as const }, quietOut, { anchor: 'start', baseline: 'middle' });
+              return sw + gapText + (b.x1 - b.x0);
+            });
+            const colW = [...Array(ncol).keys()].map((c) => Math.max(0, ...rows.map((_, i) => (cell(i)[1] === c ? widths[i] : 0))));
+            const total = colW.reduce((p, w) => p + w, 0) + gapCol * (ncol - 1);
+            const x0 = x00 - (o.anchor === 'middle' ? total / 2 : o.anchor === 'end' ? total : 0);
+            const colX = colW.map((_, c) => x0 + colW.slice(0, c).reduce((p, w) => p + w + gapCol, 0));
             // a title takes the first row, flush with the samples
             const first = heading !== null ? 1 : 0;
-            if (heading !== null) drawText(heading, v, [x, y + rowH * 0.5], { ...o, size }, out, { anchor: 'start', baseline: 'middle' });
+            if (heading !== null) drawText(heading, v, [x0, y + rowH * 0.5], { ...o, size, anchor: 'start' as const, baseline: 'middle' as const }, out, { anchor: 'start', baseline: 'middle' });
             rows.forEach(({ target, partner, text }, i) => {
-              const cy = y + rowH * (i + first + 0.5);
+              const [r, c] = cell(i);
+              const cy = y + rowH * (r + first + 0.5);
+              const x = colX[c];
               // a partner (`with`) first, underneath: a line through the marker
-              if (partner) legendSample(partner, x, cy, sw, rowH * 0.3, out);
-              legendSample(target!, x, cy, sw, rowH * 0.3, out);
-              drawText(text!, v, [x + sw + 1.5, cy], { ...o, size }, out, { anchor: 'start', baseline: 'middle' });
+              if (partner) legendSample(partner, x, cy, sw, rowH * 0.3, out, o.markerSize);
+              legendSample(target!, x, cy, sw, rowH * 0.3, out, o.markerSize);
+              drawText(text!, v, [x + sw + gapText, cy], { ...o, size, anchor: 'start' as const, baseline: 'middle' as const }, out, { anchor: 'start', baseline: 'middle' });
             });
           };
         break;
@@ -4222,7 +4362,18 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     const oc = grad ? ({ ...o, [grad.key]: GRADIENT_STANDIN } as DiagramObject) : o;
     if (oc.type === 'repeat') draw = compileRepeat(path, oc, f, deps);
     // bars, box plots, nodes and icons use `width` for their size: their line width is `lineWidth`
-    else draw = compileShape(path, oc as Shape, f, deps, strokeStyle((SIZED.has(oc.type) ? { ...oc, width: (oc as { lineWidth?: number }).lineWidth } : oc) as Style));
+    else {
+      // horizontal bars, box plots and summaries: drawn in the frame with x and y swapped (positions on y,
+      // values on x), so every range, break and clipping rule applies to the right axis
+      const horizontal = (oc as { horizontal?: unknown }).horizontal;
+      if (horizontal !== undefined && horizontal !== false) {
+        if (horizontal !== true) err(`${path}.horizontal`, 'horizontal 写 true（横向）');
+        else if (!['bars', 'boxplot', 'summary'].includes(oc.type)) err(`${path}.horizontal`, '只有 bars、boxplot、summary 可以横向画');
+        else if (!f.box) err(`${path}.horizontal`, '横向只用于数据坐标系（plot frame）');
+      }
+      const g = horizontal === true && f.box && ['bars', 'boxplot', 'summary'].includes(oc.type) ? swapFrame(f) : f;
+      draw = compileShape(path, oc as Shape, g, deps, strokeStyle((SIZED.has(oc.type) ? { ...oc, width: (oc as { lineWidth?: number }).lineWidth } : oc) as Style));
+    }
     if (draw && grad) draw = paintGradient(id, draw, grad);
     collect = null;
     if (o.drag !== undefined) {

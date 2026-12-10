@@ -1,4 +1,4 @@
-import { axes, bars, csv, dataLine, diagram, fit, frame, image, imageFrame, label, legend, panelLabels, picture, plot, points, scaleBar, significance, summary, type DiagramAsset } from 'reelgraph/diagram';
+import { axes, csv, dataLine, diagram, fit, frame, image, imageFrame, label, legend, panelLabels, picture, plot, points, scaleBar, significance, summary, type DiagramAsset } from 'reelgraph/diagram';
 import naiveDapi from './images/r12_naive_dapi.png?inline';
 import naiveRad from './images/r12_naive_rad51.png?inline';
 import naiveNe from './images/r12_naive_ne.png?inline';
@@ -15,7 +15,6 @@ import blotPng from './images/r12_blot.png?inline';
 import radCsv from './data/r12_rad51.csv?raw';
 import courseCsv from './data/r12_course.csv?raw';
 import finalCsv from './data/r12_final.csv?raw';
-import meanCsv from './data/r12_final_mean.csv?raw';
 
 /**
  * Replica of Science 2026 (RAD51 stabilizes neutrophil extracellular traps), Fig. 2A–C, E, F: a 4 × 4 grid
@@ -63,7 +62,6 @@ export const nets = diagram({
     rad: csv(radCsv, { columns: { group: 'text', rad51: '', pos: '' }, source: src }),
     course: csv(courseCsv, { columns: { t: 'h', f: '', group: 'text', rep: 'text' }, source: src }),
     fin: csv(finalCsv, { columns: { group: 'text', f: '', pos: '' }, source: src }),
-    finMean: csv(meanCsv, { columns: { group: 'text', pos: '', mean: '', sd: '' }, source: 'data/make2.py：r12_final.csv 各组的均值与标准差（n − 1）' }),
   },
   // NET fluorescence: a logistic rise from t0 at rate k, decaying at rate d from two hours after t0
   fits: {
@@ -114,7 +112,8 @@ export const nets = diagram({
     c2Pic: picture({ frame: 'c2', image: 'blot' }),
     c1Out: axes({ frame: 'c1', x: { hidden: true }, y: { hidden: true } }),
     c2Out: axes({ frame: 'c2', x: { hidden: true }, y: { hidden: true } }),
-    lanes: label({ frame: 'c1', at: [100, -2], text: 'Naive    PMA    Hyphae    Ionomycin', size: 6, anchor: 'middle', baseline: 'bottom' }),
+    // lane names turned 45°, each starting above its lane
+    ...Object.fromEntries(['Naive', 'PMA', 'Hyphae', 'Ionomycin'].map((t, k) => [`lane${k}`, label({ frame: 'c1', at: [25 + 50 * k, -4], text: t, size: 6, rotate: 45, anchor: 'start', baseline: 'bottom' })])),
     c50: label({ frame: 'c1', at: [-3, 22], text: '50 kD –', size: 6, anchor: 'end', baseline: 'middle' }),
     c37: label({ frame: 'c1', at: [-3, 40], text: '37 kD –', size: 6, anchor: 'end', baseline: 'middle' }),
     cRad: label({ frame: 'c1', at: [204, 40], text: 'Rad51', size: 6, anchor: 'start', baseline: 'middle' }),
@@ -130,13 +129,12 @@ export const nets = diagram({
     eHalf: label({ frame: 'e', at: ['19.5 h', 0.04], text: 'Midpoint: PMA {t0P in h:u}, hyphae {t0H in h:u}', size: 6, anchor: 'end', baseline: 'bottom' }),
     eAx: axes({ frame: 'e', x: { unit: 'h', ticks: '5 h', title: 'Time (hrs)' }, y: { ticks: 0.5, format: '.1f', title: 'Normalized NET\nfluorescence' }, box: false }),
 
-    // F: bars of the means (from make2.py) with SD, every well, Welch's t with Holm's correction
-    fBars: bars({ frame: 'f', data: 'finMean', x: 'pos', y: 'mean', yerr: 'sd', width: 0.6, by: 'group', groups: ['PMA', 'Hyphae', 'Ionomycin', 'HyphaeRI', 'IonoRI'], colors: { PMA: '#5BC0EB', Hyphae: '#F07C7C', Ionomycin: '#8DBF8B', HyphaeRI: '#7B7FE0', IonoRI: '#F5C27A' }, stroke: 'black', lineWidth: 0.6 }),
+    // F: bars of the means ± SD computed from the wells, every well, Welch's t with Holm's correction
+    fBars: summary({ frame: 'f', data: 'fin', column: 'f', by: 'group', groups: ['PMA', 'Hyphae', 'Ionomycin', 'HyphaeRI', 'IonoRI'], stat: 'mean-sd', bars: true, width: 0.6, fills: { PMA: '#5BC0EB', Hyphae: '#F07C7C', Ionomycin: '#8DBF8B', HyphaeRI: '#7B7FE0', IonoRI: '#F5C27A' }, stroke: 'black' }),
     fPts: points({ frame: 'f', data: 'fin', x: 'pos', y: 'f', size: 2, fill: 'black' }),
     fSig: significance({ frame: 'f', data: 'fin', column: 'f', by: 'group', groups: ['PMA', 'Hyphae', 'Ionomycin', 'HyphaeRI', 'IonoRI'], pairs: [['PMA', 'Hyphae'], ['Hyphae', 'HyphaeRI'], ['Ionomycin', 'IonoRI'], ['PMA', 'HyphaeRI']], test: 'welch', adjust: 'holm', show: 'stars', size: 7 }),
     fAx: axes({ frame: 'f', x: { categories: ['PMA', 'Hyphae', 'Ionomycin', 'Hyphae', 'Ionom.'], rotate: 45, groups: [{ text: '+RI-1', from: 4, to: 5 }] }, y: { ticks: 0.5, format: '.1f', title: 'Norm. $F_\\mathrm{final}$ − $F_\\mathrm{max}$\nNET fluorescence' }, box: false }),
-    note: label({ at: ['0 mm', '155.5 mm'], text: 'B: median and IQR, {bSig:method_en}. F: mean ± SD, {fSig:method_en}.', size: 6, anchor: 'start', baseline: 'bottom' }),
-    note2: label({ at: ['0 mm', '159.3 mm'], text: 'E: midpoint ± {fitPma:method_en}. Hyphae: <i>C. albicans</i> hyphae.', size: 6, anchor: 'start', baseline: 'bottom' }),
+    note: label({ at: ['0 mm', '159.3 mm'], text: 'B: median and IQR, {bSig:method_en}. F: mean ± SD, {fSig:method_en}.\nE: midpoint ± {fitPma:method_en}. Hyphae: <i>C. albicans</i> hyphae.', size: 6, anchor: 'start', baseline: 'bottom' }),
 
     letters: panelLabels({ of: ['naiveM', 'bAx', 'c1Pic', 'eAx', 'fAx'], letters: ['A', 'B', 'C', 'E', 'F'], format: 'A', size: 10 }),
   },

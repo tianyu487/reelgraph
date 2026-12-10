@@ -20,7 +20,7 @@
  *   is written in K. `-10 degC` is −10 °C = 263.15 K.
  * - Comparisons do not chain: `a < b < c` is an error.
  */
-import { AFFINE_COMPOUND, UNITS, isAffine, mulDims, powDims, readExponent, toSI, unitNameAt, type Dims } from './units';
+import { AFFINE_COMPOUND, unitOf, isAffine, mulDims, powDims, readExponent, toSI, unitNameAt, type Dims } from './units';
 
 export interface Span {
   start: number;
@@ -338,7 +338,7 @@ class Parser {
     if (inverse) {
       const after = k + inverse[0].length;
       const name = unitNameAt(src, after);
-      if (!UNITS[name]) {
+      if (!unitOf(name)) {
         const w = /^[\p{L}_][\p{L}\p{N}_]*/u.exec(src.slice(after))?.[0] ?? (name || src[after] || '');
         throw new ExprError(`"${w}" 不是认识的单位（倒数单位写成 ${t.text} 1/s 或 ${t.text} s^-1）`, { start: after, end: after + Math.max(w.length, 1) });
       }
@@ -348,11 +348,11 @@ class Parser {
       // superscript exponents are not part of the word: "cm²", "cm⁻²"
       const word = /^[\p{L}_][\p{L}\p{N}_.]*/u.exec(src.slice(k))?.[0]?.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+$/u, '');
       if (word && KEYWORDS.has(word)) return plain();
-      if (word && !UNITS[word]) {
+      if (word && !unitOf(word)) {
         // a name after a number: either an unknown unit or a missing *
         throw new ExprError(`"${word}" 不是认识的单位；如果是要相乘，请写成 ${t.text} * ${word}`, { start: k, end: k + word.length });
       }
-      if (!word && !UNITS[unitNameAt(src, k)]) return plain();
+      if (!word && !unitOf(unitNameAt(src, k))) return plain();
     }
     // a unit, possibly compound: N/m, m/s^2, kg*m/s^2, mA cm^-2
     let value = written;
@@ -374,7 +374,7 @@ class Parser {
           const r0 = spaces(q);
           if (r0 === q) break;
           const next = unitNameAt(src, r0);
-          if (!UNITS[next] || !readExponent(src, r0 + next.length)) break;
+          if (!unitOf(next) || !readExponent(src, r0 + next.length)) break;
           if (slash) {
             throw new ExprError(`单位在 / 后面又用空格相乘，含义不明确：请写成 ${src.slice(k, p)}/${next} 或全部用负指数（如 J kg^-1 K^-1）`, { start: r0, end: r0 + next.length });
           }
@@ -385,7 +385,7 @@ class Parser {
       let r = q + name.length;
       const pow = readExponent(src, r);
       // the unit must end here: "2 s*k1" stops before k1 when k1 is not a unit
-      if (!UNITS[name] || (!pow && ID_PART.test(src[r] ?? ''))) {
+      if (!unitOf(name) || (!pow && ID_PART.test(src[r] ?? ''))) {
         if (factors === 0) throw new ExprError(`"${name || src[q]}" 不是认识的单位`, { start: q, end: q + Math.max(name.length, 1) });
         break;
       }
@@ -395,7 +395,7 @@ class Parser {
         exp = pow.exp;
         r += pow.length;
       }
-      const u = UNITS[name];
+      const u = unitOf(name)!;
       if (isAffine(u)) {
         if (factors > 0 || exp * s !== 1) throw new ExprError(AFFINE_COMPOUND, { start: q, end: r });
         affine = { offset: u.offset! };

@@ -7,6 +7,7 @@ export { parseExpr, locate, namesIn, ExprError, FUNCTIONS, CONSTANTS, type Node,
 export { analyze, compile, constValue, INTEGRAL_EPSREL, type Type, type Compiled } from './compile';
 export {
   UNITS,
+  unitOf,
   DIMENSIONLESS,
   parseUnit,
   toSI,

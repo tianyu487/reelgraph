@@ -155,7 +155,6 @@ write('r12_final.csv', ['group', 'f', 'pos'], rows, fmt='{:.4g}')
 vals = {}
 for g, f, _ in rows:
     vals.setdefault(g, []).append(float('{:.4g}'.format(f)))
-write('r12_final_mean.csv', ['group', 'pos', 'mean', 'sd'], [(g, float(i + 1), float(np.mean(v)), float(np.std(v, ddof=1))) for i, (g, v) in enumerate(vals.items())], fmt='{:.6g}')
 
 
 # ---- r13: silencing mitochondrial translation (imitates Science 2025, silencing mitochondrial gene
@@ -304,24 +303,24 @@ write('r15_tgfb.csv', ['count', 'pos', 'resp'], [(r[1], r[2], r[0]) for r in row
 
 # ---- r16: generative materials design (imitates Nature 2025, a generative model for inorganic materials
 # design, Fig. 3a–d): percentages of stable, unique and new structures per method and system type (mean ±
-# SD over systems), and counts on the combined convex hull. Bars of one category sit side by side at
-# category ± 0.27 (the x positions are written here: ReelGraph has no dodge).
+# SD over systems), and counts on the combined convex hull. Bars of one category sit side by side
+# (bars with `dodge`); the column x is the category's position.
 rng = np.random.default_rng(1601)
 methods = ['MatterGen', 'Substitution', 'RSS']
 rows = []
 for ci, (cat, means) in enumerate((('well', (83, 63, 60)), ('partial', (65, 42, 50)), ('not', (48, 35, 35)))):
     for mi, m in enumerate(methods):
-        rows.append(('type', cat, m, float(ci + 1 + (mi - 1) * 0.27), float(means[mi] + rng.normal(0, 1)), float(rng.uniform(7, 20))))
+        rows.append(('type', cat, m, float(ci + 1), float(means[mi] + rng.normal(0, 1)), float(rng.uniform(7, 20))))
 for ci, (cat, means) in enumerate((('3', (77, 63, 63)), ('4', (65, 46, 52)), ('5', (54, 28, 28)))):
     for mi, m in enumerate(methods):
-        rows.append(('elements', cat, m, float(ci + 1 + (mi - 1) * 0.27), float(means[mi] + rng.normal(0, 1)), float(rng.uniform(6, 22))))
-write('r16_sun.csv', ['panel', 'cat', 'method', 'pos', 'sun', 'sd'], rows, fmt='{:.4g}')
+        rows.append(('elements', cat, m, float(ci + 1), float(means[mi] + rng.normal(0, 1)), float(rng.uniform(6, 22))))
+write('r16_sun.csv', ['panel', 'cat', 'method', 'x', 'sun', 'sd'], rows, fmt='{:.4g}')
 rows = []
 for panel, table in (('type', ((24, 22, 3, 12), (5, 4, 2, 1), (2, 9, 3, 0))), ('elements', ((14, 16, 3, 5), (7, 15, 4, 5), (10, 4, 1, 3)))):
     for ci, counts in enumerate(table):
         for mi, (m, c) in enumerate(zip(methods + ['AlexMP'], counts)):
-            rows.append((panel, m, float(ci + 1 + (mi - 1.5) * 0.2), float(c)))
-write('r16_hull.csv', ['panel', 'method', 'pos', 'n'], rows, fmt='{:.4g}')
+            rows.append((panel, m, float(ci + 1), float(c)))
+write('r16_hull.csv', ['panel', 'method', 'x', 'n'], rows, fmt='{:.4g}')
 
 
 # ---- r17: night-time light change (imitates Nature 2026, satellite imagery reveals increasing volatility in

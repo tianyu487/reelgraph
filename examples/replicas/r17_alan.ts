@@ -21,22 +21,22 @@ export const alan = diagram({
   size: { width: 183, height: 90, unit: 'mm' },
   style: { textSize: 6 },
   data: {
-    lon: csv(lonCsv, { columns: { lon: 'deg', bright: '', dim: '', year: 'text' }, source: src }),
-    lat: csv(latCsv, { columns: { lat: 'deg', bright: '', dim: '', year: 'text' }, source: src }),
+    lon: csv(lonCsv, { columns: { lon: 'deg', bright: 'MW/sr', dim: 'MW/sr', year: 'text' }, source: src }),
+    lat: csv(latCsv, { columns: { lat: 'deg', bright: 'MW/sr', dim: 'MW/sr', year: 'text' }, source: src }),
   },
   layout: { cols: [1, 0.22], rows: [0.38, 1], gap: [3, 3], cells: { b: [0, 0], a: [1, 0], c: [1, 1] } },
   frames: {
-    b: frame({ cell: 'b', x: { range: ['-180 deg', '180 deg'] }, y: { range: [-4, 5] } }),
+    b: frame({ cell: 'b', x: { range: ['-180 deg', '180 deg'] }, y: { range: ['-4 MW/sr', '5 MW/sr'] } }),
     a: frame({ cell: 'a', projection: { name: 'equirectangular' }, lon: [-180, 180], lat: [-60, 72] }),
-    c: frame({ cell: 'c', x: { range: [-15, 13] }, y: { range: ['-60 deg', '72 deg'] } }),
+    c: frame({ cell: 'c', x: { range: ['-15 MW/sr', '13 MW/sr'] }, y: { range: ['-60 deg', '72 deg'] } }),
   },
   objects: {
     // b: brightening above zero, dimming below, a line per year
     bUp: dataLine({ frame: 'b', data: 'lon', x: 'lon', y: 'bright', by: 'year', groups: YEARS, colors: ORANGE, width: 0.5 }),
     bDown: dataLine({ frame: 'b', data: 'lon', x: 'lon', y: 'dim', by: 'year', groups: YEARS, colors: BLUE, width: 0.5 }),
-    bAx: axes({ frame: 'b', x: { unit: 'deg', ticks: '50 deg', labels: false }, y: { side: 'right', ticks: 2, title: 'Total radiance change\n(MW sr⁻¹)' }, box: false }),
-    bKey: legend({ frame: 'b', at: ['-180 deg', 4.9], size: 5, title: 'Brightening', entries: [{ of: 'bUp', group: '2014', text: '2014' }, { of: 'bUp', group: '2022', text: '2022' }] }),
-    bKey2: legend({ frame: 'b', at: ['142 deg', 4.9], size: 5, title: 'Dimming', entries: [{ of: 'bDown', group: '2014', text: '2014' }, { of: 'bDown', group: '2022', text: '2022' }] }),
+    bAx: axes({ frame: 'b', x: { unit: 'deg', ticks: '50 deg', labels: false }, y: { side: 'right', unit: 'MW/sr', ticks: '2 MW/sr', title: 'Total radiance change\n(MW sr⁻¹)' }, box: false }),
+    bKey: legend({ frame: 'b', at: ['-180 deg', '4.9 MW/sr'], size: 5, title: 'Brightening', entries: [{ of: 'bUp', group: '2014', text: '2014' }, { of: 'bUp', group: '2022', text: '2022' }] }),
+    bKey2: legend({ frame: 'b', at: ['142 deg', '4.9 MW/sr'], size: 5, title: 'Dimming', entries: [{ of: 'bDown', group: '2014', text: '2014' }, { of: 'bDown', group: '2022', text: '2022' }] }),
 
     // a: land, a graticule and the four regions
     land: geo({ frame: 'a', source: 'natural-earth:land', fill: '#3A3A3A', stroke: 'none' }),
@@ -55,7 +55,7 @@ export const alan = diagram({
     cUp: dataLine({ frame: 'c', data: 'lat', x: 'bright', y: 'lat', by: 'year', groups: YEARS, colors: ORANGE, width: 0.5 }),
     cDown: dataLine({ frame: 'c', data: 'lat', x: 'dim', y: 'lat', by: 'year', groups: YEARS, colors: BLUE, width: 0.5 }),
     cZero: line({ frame: 'c', from: [0, '-60 deg'], to: [0, '72 deg'], stroke: '#999999', width: 0.3 }),
-    cAx: axes({ frame: 'c', x: { ticks: 10, title: 'Total radiance change\n(MW sr⁻¹)' }, y: { side: 'right', unit: 'deg', ticks: '20 deg', title: 'Latitude (°)' }, box: false }),
+    cAx: axes({ frame: 'c', x: { unit: 'MW/sr', ticks: '10 MW/sr', title: 'Total radiance change\n(MW sr⁻¹)' }, y: { side: 'right', unit: 'deg', ticks: '20 deg', title: 'Latitude (°)' }, box: false }),
 
     credit: label({ at: ['0 mm', '90 mm'], text: 'Outlines: Natural Earth', size: 5, anchor: 'start', baseline: 'bottom', color: 'gray' }),
     letters: panelLabels({ of: ['aAx', 'bAx', 'cAx'] }),

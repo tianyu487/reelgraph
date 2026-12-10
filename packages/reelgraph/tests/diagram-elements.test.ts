@@ -4,7 +4,7 @@
  * Page positions are worked out here from the frame (box [10, 10, 60, 40] mm, x 0…5, y 0…6).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { axes, band, brace, buildFigure, geo, graticule, mapScale, label, param, plot, heatmap, panelLabels, rect, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
+import { axes, band, bars, boxplot, brace, buildFigure, geo, graticule, mapScale, label, param, plot, heatmap, panelLabels, rect, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
 import { nodeFaceSources } from '../src/core/diagram/fonts-node';
 import { run, scanText } from '../src/core/diagram/scan';
 import { colourAudit, markersOf } from '../src/core/diagram/audit';
@@ -366,5 +366,147 @@ describe('map furniture: scale bar, graticule labels, projection text', () => {
     const s = await build({ cap: label({ at: ['10 mm', '68 mm'], text: 'Map: {m:projection}' }) }, { frames: mapFrames, size: { width: 160, height: 70, unit: 'mm' } } as never);
     expect(s.items.filter((i) => i.id === 'cap' && i.text).map((i) => i.text!.content).join('')).toBe('Map: Equirectangular projection (central meridian 0°; WGS84 ellipsoid)');
     expect(await problems({ cap: label({ at: ['10 mm', '50 mm'], text: '{m:area}' }) }, { frames: mapFrames })).toMatch(/只有 \{m:projection\}/);
+  });
+});
+
+describe('labels on several lines, turned', () => {
+  const lineGap = 9 * (25.4 / 72) * 1.2; // figure text size 9 pt
+  it('lines 1.2 × the size apart, each anchored at the same x; the block placed by its baseline', async () => {
+    const s = await build({ t: label({ at: ['50 mm', '30 mm'], text: 'first line\nsecond\nthird', anchor: 'middle', baseline: 'top' }) });
+    const runs = s.items.filter((i) => i.id === 't' && i.text);
+    expect(runs.map((i) => i.text!.content)).toEqual(['first line', 'second', 'third']);
+    const ys = runs.map((i) => Number(/translate\([-\d.]+ ([-\d.]+)\)/.exec(i.transform!)![1]));
+    near(ys[1] - ys[0], lineGap);
+    near(ys[2] - ys[1], lineGap);
+    // the first line's top at y = 30: its baseline one ascent lower (the box records it)
+    const first = s.texts!.find((t) => t.id === 't' && t.content === 'first line')!;
+    near(first.box.y0, 30);
+    // anchor start: every line starts at x = 50
+    const left = await build({ t: label({ at: ['50 mm', '30 mm'], text: 'a\nlonger line', anchor: 'start' }) });
+    for (const i of left.items.filter((q) => q.id === 't' && q.text)) near(Number(/translate\(([-\d.]+) /.exec(i.transform!)![1]), 50);
+  });
+
+  it('rotate: 90 turns the label counter-clockwise about `at` (reads upwards); its box turns with it', async () => {
+    const flat = await build({ t: label({ at: ['50 mm', '30 mm'], text: 'Row header', anchor: 'middle', baseline: 'middle' }) });
+    const up = await build({ t: label({ at: ['50 mm', '30 mm'], text: 'Row header', anchor: 'middle', baseline: 'middle', rotate: 90 }) });
+    const r = up.items.find((i) => i.id === 't' && i.text)!;
+    expect(r.transform).toMatch(/^rotate\(-90 /);
+    const bf = flat.boxes.t;
+    const bu = up.boxes.t;
+    near(bu.x1 - bu.x0, bf.y1 - bf.y0);
+    near(bu.y1 - bu.y0, bf.x1 - bf.x0);
+    expect(await problems({ t: label({ at: ['50 mm', '30 mm'], text: 'x', rotate: 'up' as never }) })).toMatch(/逆时针/);
+  });
+
+  it('category names on two lines', async () => {
+    const s = await build({ ax: axes({ frame: 'p', x: { categories: ['ctrl\n(n = 5)', 'drug\n(n = 6)'] } as never, y: { ticks: 1 } }) });
+    const texts = s.items.filter((i) => i.id === 'ax' && i.text).map((i) => i.text!.content);
+    expect(texts).toEqual(expect.arrayContaining(['ctrl', '(n = 5)', 'drug', '(n = 6)']));
+  });
+});
+
+describe('legend in columns or one row', () => {
+  const objs = {
+    a: points({ frame: 'p', data: 't', x: 'x', y: 'y', fill: '#0072B2', size: 1 }),
+    b: points({ frame: 'p', data: 't', x: 'x', y: 'ex', fill: '#D55E00', size: 1 }),
+    c: dataLine({ frame: 'p', data: 't', x: 'x', y: 'y', stroke: '#009E73' }),
+  };
+  const textAt = (s: Awaited<ReturnType<typeof build>>, t: string) => {
+    const i = s.items.find((q) => q.id === 'k' && q.text?.content === t)!;
+    return /translate\(([-\d.]+) ([-\d.]+)\)/.exec(i.transform!)!.slice(1).map(Number);
+  };
+  const entries = [{ of: 'a', text: 'alpha' }, { of: 'b', text: 'b' }, { of: 'c', text: 'gamma' }];
+  it("direction: 'row': one row, each entry after the previous one's text plus the column gap", async () => {
+    const s = await build({ ...objs, k: legend({ at: ['10 mm', '52 mm'], direction: 'row', entries } as never) });
+    const [ax, ay] = textAt(s, 'alpha');
+    const [bx, by] = textAt(s, 'b');
+    const [cx] = textAt(s, 'gamma');
+    near(ay, by);
+    near(ax, 10 + 6 + 1.5);
+    const k = s.texts!.find((t) => t.content === 'alpha')!;
+    near(bx, k.box.x1 + 3 + 6 + 1.5);
+    expect(cx).toBeGreaterThan(bx);
+  });
+  it('columns: 2 fills the first column first; order rows fills the first row first', async () => {
+    const s = await build({ ...objs, k: legend({ at: ['10 mm', '52 mm'], columns: 2, entries } as never) });
+    near(textAt(s, 'alpha')[0], textAt(s, 'b')[0]); // a and b in column 1
+    expect(textAt(s, 'gamma')[0]).toBeGreaterThan(textAt(s, 'alpha')[0]);
+    near(textAt(s, 'gamma')[1], textAt(s, 'alpha')[1]);
+    const r = await build({ ...objs, k: legend({ at: ['10 mm', '52 mm'], columns: 2, order: 'rows', entries } as never) });
+    near(textAt(r, 'alpha')[1], textAt(r, 'b')[1]); // a and b in row 1
+    near(textAt(r, 'gamma')[0], textAt(r, 'alpha')[0]);
+  });
+  it('markerSize draws the point samples larger than the data markers', async () => {
+    const s = await build({ ...objs, k: legend({ at: ['10 mm', '52 mm'], markerSize: 4, entries } as never) });
+    const sample = s.items.find((i) => i.id === 'k' && i.fill === '#0072B2')!;
+    // a circle: its arcs' radius
+    near(Number(/A([\d.]+)/.exec(sample.d!)![1]), (4 * (25.4 / 72)) / 2);
+    expect(await problems({ ...objs, k: legend({ at: ['10 mm', '52 mm'], columns: 0, entries } as never) })).toMatch(/columns 写正整数/);
+  });
+});
+
+describe('stacked, dodged and horizontal bars; bars of means from the rows', () => {
+  const RAW2 = 'x,a,b,g\n1,1,2,p\n2,0.5,1,p\n1,1.5,0.5,q\n2,2,1,q';
+  const d2 = { t2: csv(RAW2, { columns: { x: '', a: '', b: '', g: 'text' }, source: 'test' }) };
+  const rectsOf = (s: Awaited<ReturnType<typeof build>>, id: string) =>
+    s.items.filter((i) => i.id === id && i.fill && i.fill !== 'none').flatMap((i) => i.d!.split('Z').filter(Boolean).map((r) => nums(r)));
+  it('stack: the second object\'s bars start on the first one\'s tops, at the same x', async () => {
+    const s = await build(
+      {
+        lo: bars({ frame: 'p', data: 't2', x: 'x', y: 'a', width: 0.4, stack: 's', where: { g: 'p' } } as never),
+        hi: bars({ frame: 'p', data: 't2', x: 'x', y: 'b', width: 0.4, stack: 's', where: { g: 'p' }, fill: 'red' } as never),
+      },
+      { data: { ...data, ...d2 } },
+    );
+    const [h1, h2] = rectsOf(s, 'hi');
+    // x = 1: a = 1 below, b = 2 on top → from y 1 to 3
+    close(h1, [X(0.8), Y(1), X(1.2), Y(1), X(1.2), Y(3), X(0.8), Y(3)]);
+    close(h2, [X(1.8), Y(0.5), X(2.2), Y(0.5), X(2.2), Y(1.5), X(1.8), Y(1.5)]);
+    expect(await problems({ n: bars({ frame: 'p', data: 't', x: 'x', y: 'y', width: 0.4, stack: 's', base: 1 } as never) })).toMatch(/不要写 base/);
+  });
+
+  it('dodge with by: the groups side by side, each width wide, centred on the common x', async () => {
+    const s = await build({ d: bars({ frame: 'p', data: 't2', x: 'x', y: 'a', width: 0.3, by: 'g', dodge: true } as never) }, { data: { ...data, ...d2 } });
+    const [p1] = rectsOf(s, 'd·p');
+    const [q1] = rectsOf(s, 'd·q');
+    close(p1, [X(0.7), Y(0), X(1.0), Y(0), X(1.0), Y(1), X(0.7), Y(1)]);
+    close(q1, [X(1.0), Y(0), X(1.3), Y(0), X(1.3), Y(1.5), X(1.0), Y(1.5)]);
+    expect(await problems({ n: bars({ frame: 'p', data: 't', x: 'x', y: 'y', width: 0.4, dodge: true } as never) })).toMatch(/和 by 一起用/);
+  });
+
+  it('horizontal: positions on y, lengths along x', async () => {
+    const s = await build({ h: bars({ frame: 'p', data: 't', x: 'x', y: 'y', width: 0.5, horizontal: true } as never) });
+    // row 1: position x = 1 → page y of 1; length y = 2 → page x of 2
+    close(rectsOf(s, 'h')[0], [X(0), Y(0.75), X(0), Y(1.25), X(2), Y(1.25), X(2), Y(0.75)]);
+  });
+
+  it('summary with bars: the mean as a bar under its ± SEM whisker, against the formula', async () => {
+    const s = await build({ m: summary({ frame: 'p', data: 't2', column: 'b', by: 'g', groups: ['p', 'q'], width: 0.6, stat: 'mean-sem', bars: true, fill: '#999999' } as never) }, { data: { ...data, ...d2 } });
+    const r = rectsOf(s, 'm');
+    // group p: b = 2, 1 → mean 1.5; q: 0.5, 1 → 0.75
+    close(r[0], [X(0.7), Y(0), X(1.3), Y(0), X(1.3), Y(1.5), X(0.7), Y(1.5)]);
+    close(r[1], [X(1.7), Y(0), X(2.3), Y(0), X(2.3), Y(0.75), X(1.7), Y(0.75)]);
+    // the whisker of p: mean ± sd/√2, sd = √0.5
+    const sem = Math.sqrt(0.5) / Math.sqrt(2);
+    const wh = s.items.find((i) => i.id === 'm' && i.fill === 'none')!;
+    const v = nums(wh.d!);
+    near(v[1], Y(1.5 - sem));
+    near(v[3], Y(1.5 + sem));
+  });
+
+  it('horizontal box plot: quartiles along x at position y = 1', async () => {
+    const s = await build({ b: boxplot({ frame: 'p', data: 't', column: 'y', width: 0.4, horizontal: true } as never) });
+    // y = 2, 3, 4, 5: q1 = 2.75, q3 = 4.25 (type 7)
+    const box = s.items.find((i) => i.id === 'b' && /Z/.test(i.d ?? ''))!;
+    close(nums(box.d!), [X(2.75), Y(0.8), X(2.75), Y(1.2), X(4.25), Y(1.2), X(4.25), Y(0.8)]);
+  });
+});
+
+describe('legend anchored at its middle', () => {
+  it('the whole key is centred on at; each text still starts 1.5 mm after its sample', async () => {
+    const s = await build({ a: points({ frame: 'p', data: 't', x: 'x', y: 'y', fill: '#0072B2' }), k: legend({ at: ['50 mm', '55 mm'], anchor: 'middle', direction: 'row', entries: [{ of: 'a', text: 'alpha' }] } as never) });
+    const t = s.texts!.find((q) => q.id === 'k')!;
+    const w = 6 + 1.5 + (t.box.x1 - t.box.x0);
+    near(t.box.x0, 50 - w / 2 + 7.5);
   });
 });

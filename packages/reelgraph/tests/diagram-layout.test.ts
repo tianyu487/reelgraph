@@ -140,3 +140,34 @@ describe('grid layout', () => {
     expect(missing.errors.join('\n')).toMatch(/没有名为 q 的格子/);
   });
 });
+
+describe('inset frames in the layout (GAPS B4)', () => {
+  it("an inset's axes outside its parent's box are measured: rotated top labels and a title stay on the page and in their cell", async () => {
+    const cats = ['0', '2', '1', '0.5', '0.25', '0.125', '0.063'];
+    const { c, scene } = await figure({
+      size: { width: 120, height: 90, unit: 'mm' },
+      layout: { cols: [1, 1], rows: [1, 1], gap: [8, 8], cells: { a: [0, 0, 1, 2], b: [1, 0], d: [1, 1] } },
+      frames: {
+        a: frame({ cell: 'a', x: { range: [0, 1] }, y: { range: [0, 1] } }),
+        lanes: frame({ inset: { in: 'a', box: [0, 0, 1, 1] }, x: { range: [0.5, 7.5] }, y: { range: [0, 1] } }),
+        b: frame({ cell: 'b', x: { range: [0, 1] }, y: { range: [0, 1] } }),
+        d: frame({ cell: 'd', x: { range: [0, 1] }, y: { range: [0, 1] } }),
+      },
+      objects: {
+        top: axes({ frame: 'lanes', x: { side: 'top', categories: cats, rotate: 90, title: 'Dose (µM)' }, y: { hidden: true }, box: false } as never),
+        ab: axes({ frame: 'b', x: { ticks: 0.5 }, y: { ticks: 0.5 } }),
+        ad: axes({ frame: 'd', x: { ticks: 0.5 }, y: { ticks: 0.5 } }),
+      },
+    });
+    expect(c.errors).toEqual([]);
+    expect(scene!.errors).toEqual([]);
+    // every text of the inset's axes is on the page
+    for (const t of scene!.texts!.filter((q) => q.id === 'top')) {
+      expect(t.box.y0).toBeGreaterThanOrEqual(-1e-9);
+      expect(t.box.x0).toBeGreaterThanOrEqual(-1e-9);
+    }
+    // and the cell below starts below everything the inset draws
+    const bottomOfTop = Math.max(...scene!.texts!.filter((q) => q.id === 'top').map((q) => q.box.y1));
+    expect(box(c, 'b').y0).toBeGreaterThan(bottomOfTop);
+  });
+});

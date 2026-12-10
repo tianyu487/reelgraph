@@ -88,3 +88,13 @@ Items marked **Done** have been fixed since; the replicas use the fix.
 
 - G57 the collision check does not see an inset's axes or bars over the parent's points (a first try put r06's density inset on top of the data and passed); insets had to be moved by eye.
 - G58 an inset has no background: it cannot cover what is behind it (deliberately, nothing hides data), so it needs empty room; r06's y range was raised to 80 to make some.
+
+## Found outside the replicas
+
+- G59 no 3-D drawing: an exploded isometric view of an instrument (the Flamingo light-sheet microscope in a local
+  test project, `examples/test/components/Flamingo.tsx`, not in the repository) had to be a hand-written React
+  component with its own 30° projection, boxes, cylinders and outlines, in px without units or checks. Needed: 3-D
+  frames with lengths in units (isometric and other axonometric projections, a chosen view), solids (box, cylinder,
+  cone, disc, holes) with flat shading from one colour per module, hidden faces ordered correctly, explode offsets
+  as parameters (so parts can move apart in a video), guide lines and arrows along 3-D axes, and checks (parts
+  that should touch do, exploded parts do not overlap on the page, real dimensions kept to scale).

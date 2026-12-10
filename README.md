@@ -517,6 +517,14 @@ plot 坐标系里的 `line` 端点出框会报错（`clip: true` 裁到框内）
 `{x in V:#.2f}` 只写数字不写单位。表达式里可写 `integral(f, x, a, b)`，`integrals` 对表格曲线（及两条曲线之积）精确积分。
 `facets` 把重复的面板写一次（每组一个面板，编号 `key·组名`）；`brace` 画花括号或方括号标注；面板字母可以直接指向坐标系。
 
+### 地图、渐变与三维示意图
+
+地图坐标系支持等距圆柱、Robinson、Mollweide、Albers 等积、Lambert 方位等积五种投影（与 PROJ 逐点核对），经纬度就是数据坐标；
+`geo` 画 Natural Earth 国界与海岸线（随包附带，1:110m 与 1:50m，公有领域）或自己的 GeoJSON，可按数据填色（非等积投影会提醒）；`graticule` 画经纬网。
+示意对象可用线性渐变，表示数据的对象不允许。色表新增 turbo；jet 需写 `acknowledge: 'rainbow'` 才能用。
+`scene3d` 画等轴测爆炸图：长方体（可开孔）、圆柱、圆锥、圆盘，轮廓精确，遮挡按视线判断，爆炸位移可做参数，
+并可检查零件接触与分开后不重叠。示例见 `examples/figures/explode.ts`。
+
 ### 示意图：流程图与时间线
 
 `node` 是一个按文字大小生成的框（圆角、直角、椭圆或胶囊形），可以用 `after` / `below` 等紧接在另一个框旁边；

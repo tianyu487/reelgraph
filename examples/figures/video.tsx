@@ -11,6 +11,7 @@
 import { defineVideo, layer, scene } from 'reelgraph';
 import { bode } from './bode';
 import { damped } from './damped';
+import { explode } from './explode';
 import { decay } from './decay';
 import { field } from './field';
 import { fitting } from './fitting';
@@ -35,7 +36,7 @@ export default defineVideo({
   width: 1280,
   height: 720,
   fps: FPS,
-  assets: { oscillator, damped, incline, track, pendulum, fitting, bode, histogram, decay, field, multipanel, micrograph, kinetics, stats, protocol, workflow },
+  assets: { oscillator, damped, explode, incline, track, pendulum, fitting, bode, histogram, decay, field, multipanel, micrograph, kinetics, stats, protocol, workflow },
   scenes: {
     // half speed; the amplitude grows from 0 to 3 cm over the first 2 seconds (60 frames)
     spring: scene({

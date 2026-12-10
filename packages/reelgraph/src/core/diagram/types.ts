@@ -10,9 +10,12 @@
  *   earlier: 'block.left'.
  */
 import type { WhereSpec } from './where';
-import type { DerivedSpec, FitSpec, FrameSpec, IntegralSpec, OdeSpec, ParamSpec } from '../expr';
+import type { DerivedSpec, FitSpec, FrameSpec, IntegralSpec, MapFrameSpec, OdeSpec, ParamSpec } from '../expr';
 import type { FacetSpec } from './facet';
 import type { TableSpec } from './table';
+import type { GradientFill } from './gradient';
+import type { Scene3dSpec } from './three';
+import type { FeatureKey } from './geo';
 
 export type Expr = number | string;
 /** A point on the outline of another object, at fraction `s` (0–1) of its length. */
@@ -33,6 +36,10 @@ export interface Style {
   dash?: boolean | string;
   opacity?: number;
 }
+
+/** Base with a gradient allowed in `fill` (shapes) or `stroke` (lines): see gradient.ts. */
+type FillGradient = Omit<Base, 'fill'> & { fill?: string | GradientFill };
+type StrokeGradient = Omit<Base, 'stroke'> & { stroke?: string | GradientFill };
 
 interface Base extends Style {
   /** Coordinate frame name. Without one, coordinates are on the page (mm, y down). */
@@ -89,11 +96,11 @@ export type Shape =
    * A straight line. In a plot frame both ends must lie inside the box (an end outside is an error, not cut
    * off quietly); `clip: true` cuts the line to the box instead (a reference line across the panel).
    */
-  | (Base & { type: 'line'; from: Point; to: Point; arrow?: 'start' | 'end' | 'both'; clip?: boolean })
-  | (Base & { type: 'polyline'; points: Point[]; closed?: boolean })
-  | (Base & { type: 'rect'; center: Point; size: readonly [Expr, Expr]; rotate?: Expr; radius?: Expr })
-  | (Base & { type: 'circle'; center: Point; r: Expr })
-  | (Base & { type: 'arc'; center: Point; r: Expr; from: Expr; to: Expr; arrow?: 'start' | 'end' | 'both' })
+  | (StrokeGradient & { type: 'line'; from: Point; to: Point; arrow?: 'start' | 'end' | 'both'; clip?: boolean })
+  | (Omit<Base, 'fill' | 'stroke'> & { fill?: string | GradientFill; stroke?: string | GradientFill; type: 'polyline'; points: Point[]; closed?: boolean })
+  | (FillGradient & { type: 'rect'; center: Point; size: readonly [Expr, Expr]; rotate?: Expr; radius?: Expr })
+  | (FillGradient & { type: 'circle'; center: Point; r: Expr })
+  | (StrokeGradient & { type: 'arc'; center: Point; r: Expr; from: Expr; to: Expr; arrow?: 'start' | 'end' | 'both' })
   | (Base & { type: 'spring'; from: Point; to: Point; coils?: number; diameter: Expr; lead?: Expr })
   | (Base & { type: 'ground'; from: Point; to: Point; side?: 'left' | 'right'; spacing?: Expr; depth?: Expr })
   | (Base & { type: 'guide'; x?: Expr; y?: Expr; extent?: readonly [Expr, Expr]; text?: string } & TextStyle)
@@ -102,7 +109,7 @@ export type Shape =
    * An arrow for a vector quantity, `scale` page length per unit. Its `text` goes beyond the tip (`textAt: 'tip'`,
    * default) or beside the middle of the arrow (`'left'` / `'right'` of its direction, 1.2 mm clear of the shaft).
    */
-  | (Base & { type: 'vector'; from: Point; value: readonly [Expr, Expr]; scale: string; text?: string; textAt?: 'tip' | 'left' | 'right' } & TextStyle)
+  | (StrokeGradient & { type: 'vector'; from: Point; value: readonly [Expr, Expr]; scale: string; text?: string; textAt?: 'tip' | 'left' | 'right' } & TextStyle)
   | (Base & { type: 'angle'; at: Point; from: Expr; to: Expr; r: Expr; text?: string } & TextStyle)
   | (Base & { type: 'label'; at: Point; text: string } & TextStyle)
   /** Plot frames (`box`): axes on the box edges; `box` (default when both axes are given) draws all four edges. */
@@ -133,6 +140,31 @@ export type Shape =
    * window), `y: [from, to]` over the full width (a normal range), or both (a rectangle). Ends with units,
    * inside the axis ranges. Default fill light grey; put it first so the data are drawn over it.
    */
+  /**
+   * Outlines on a map frame (geo.ts): `source` 'natural-earth:countries' (also land, coastline, borders; ':50m'
+   * for the finer scale; Natural Earth, public domain) or the name of a GeoJSON/TopoJSON in `geodata`. `select`
+   * keeps some features (by `by`: 'iso_a3' default, 'iso_a2', 'name', …). A choropleth: `data`, `key` (a text
+   * column of feature keys) and `value` (a column), coloured through `colormap` over `range`; a projection that is
+   * not equal-area gets a warning (areas would mislead). `outline: true` draws the extent's edge.
+   */
+  | (Base & {
+      type: 'geo';
+      source: string;
+      select?: string[];
+      by?: FeatureKey;
+      clip?: 'box' | 'extent';
+      outline?: boolean;
+      data?: string;
+      key?: string;
+      value?: string;
+      range?: readonly [Expr, Expr];
+      colormap?: 'viridis' | 'cividis' | 'magma' | 'coolwarm' | 'gray' | 'turbo' | 'jet';
+      acknowledge?: 'rainbow';
+    })
+  /** Meridians and parallels on a map frame every `step` degrees (or [lon, lat] steps). */
+  | (Base & { type: 'graticule'; step?: number | readonly [number, number]; meridianLat?: readonly [number, number] })
+  /** An exploded 3-D view: solids in one scene, drawn with correct hidden faces (three.ts). */
+  | (Base & Scene3dSpec)
   /** A table of text templates (values from the model), journal-style rules: see table.ts. */
   | (Base & TableSpec & TextStyle)
   | (Base & { type: 'span'; x?: readonly [Expr, Expr]; y?: readonly [Expr, Expr] })
@@ -158,7 +190,9 @@ export type Shape =
       y?: string;
       z?: string;
       range: readonly [Expr, Expr];
-      colormap?: 'viridis' | 'cividis' | 'magma' | 'coolwarm' | 'gray';
+      colormap?: 'viridis' | 'cividis' | 'magma' | 'coolwarm' | 'gray' | 'turbo' | 'jet';
+      /** 'rainbow': jet is used knowingly (it is not perceptually uniform). */
+      acknowledge?: 'rainbow';
     })
   /**
    * The colour scale of a heat map, as a bar in `box` [left, top, width, height] (page mm) with an axis.
@@ -292,7 +326,7 @@ export type Shape =
        * Fill each marker from a colour map by the value in `column` within `range` (with units); a value
        * outside the range is an error. `colorbar({ of })` draws its scale.
        */
-      colorBy?: { column: string; range: readonly [Expr, Expr]; colormap?: 'viridis' | 'cividis' | 'magma' | 'coolwarm' | 'gray' };
+      colorBy?: { column: string; range: readonly [Expr, Expr]; colormap?: 'viridis' | 'cividis' | 'magma' | 'coolwarm' | 'gray' | 'turbo' | 'jet'; acknowledge?: 'rainbow' };
       /** Marker size in pt. */
       size?: number;
       /** Column of standard deviations of y: drawn as error bars (±1σ). */
@@ -569,7 +603,11 @@ export type Check =
   | { kind: 'holds'; expr: string; message?: string }
   | { kind: 'attached'; a: string; b: string; tolerance?: Expr }
   | { kind: 'inside'; objects: string[]; message?: string }
-  | { kind: 'noOverlap'; objects: string[]; message?: string };
+  | { kind: 'noOverlap'; objects: string[]; message?: string }
+  /** 3-D scenes (three.ts): parts that touch when assembled, parts apart on the page, parts on the page. */
+  | { kind: 'touch3d'; scene: string; pairs: [string, string][]; tolerance?: Expr }
+  | { kind: 'apart3d'; scene: string; parts?: string[] }
+  | { kind: 'inside3d'; scene: string; parts?: string[] };
 
 /**
  * The figure as a grid: `cols` and `rows` are relative sizes of the data areas (axes boxes, images),
@@ -601,7 +639,8 @@ export interface DiagramAsset {
   integrals?: Record<string, IntegralSpec>;
   /** The same panel per group, written once: expanded (frames `facet·group`, objects `key·group`, fits `key_group`) before layout. See facet.ts. */
   facets?: Record<string, FacetSpec>;
-  frames?: Record<string, FrameSpec>;
+  /** Coordinate frames; a map frame (`projection`, `lon`, `lat`) puts longitude/latitude through a projection (geo.ts). */
+  frames?: Record<string, FrameSpec | MapFrameSpec>;
   /** Places frames written with `cell` (grid layout; see LayoutSpec). */
   layout?: LayoutSpec;
   data?: Record<string, DataTable>;
@@ -609,6 +648,8 @@ export interface DiagramAsset {
   images?: Record<string, ImageSpec>;
   /** Vector icons (`svgIcon(raw, { license, author, … })`), drawn with the `icon` object. */
   icons?: Record<string, IconSpec>;
+  /** GeoJSON or TopoJSON (parsed JSON) for `geo` objects, by name. */
+  geodata?: Record<string, unknown>;
   objects: Record<string, DiagramObject>;
   checks?: Check[];
   /** Defaults for every object. */

@@ -3,6 +3,7 @@
  * (the layer's `time`), with parameter values from the layer's keyframes, scaled
  * to the layer box. The same scene the static export writes, as React elements.
  */
+import { gradientDefs } from './gradient';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useFrame } from '../runtime';
 import { buildScene, compileDiagram, type CompiledDiagram, type Item } from './build';
@@ -52,6 +53,7 @@ function ItemView({ item }: { item: Item }) {
     strokeLinejoin: 'round' as const,
     strokeDasharray: item.dash,
     opacity: item.opacity,
+    fillRule: item.fillRule,
   };
   if (item.image) return <ImageItemView image={item.image} opacity={common.opacity} />;
   if (item.icon) return <g dangerouslySetInnerHTML={{ __html: item.body ?? '' }} />;
@@ -126,6 +128,7 @@ export function DiagramView({
       role="img"
       aria-label={asset.alt ?? asset.label}
     >
+      {scene.items.some((i) => i.gradient) && <g dangerouslySetInnerHTML={{ __html: gradientDefs(scene.items) }} />}
       {scene.items.filter((i) => !i.aux).map((item, i) => (
         <ItemView key={i} item={item} />
       ))}

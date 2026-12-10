@@ -1,0 +1,26 @@
+Bundled map data (read by ../geo.ts; regenerate with tests/geo/make-geodata.mjs)
+
+countries-110m.json, countries-50m.json
+  Byte-for-byte copies from the npm package world-atlas 2.0.2 (https://github.com/topojson/world-atlas),
+  a TopoJSON redistribution of Natural Earth 4.1.0 admin-0 countries at 1:110m and 1:50m, with the
+  object `land` merged from the countries. Quantized to 1e5 steps (0.0036 deg in longitude).
+  SHA-256: 110m 2516c915867c7baf18ddec727aec46c315541a07cfb3d79a6559b05d5e94eee8
+           50m  04342cdc1e3016bcd7db1630de95684d67b79fe3c8c460321e87aef469502394
+  Natural Earth: public domain ("Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com").
+  world-atlas licence (ISC):
+    Copyright 2013-2019 Michael Bostock
+    Permission to use, copy, modify, and/or distribute this software for any purpose
+    with or without fee is hereby granted, provided that the above copyright notice
+    and this permission notice appear in all copies.
+    THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+    REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+    FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+    INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+    OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+    TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+    THIS SOFTWARE.
+
+iso3166.json
+  ISO 3166-1 numeric -> [alpha-2, alpha-3] for the ids in the files above, taken from codes.json of the
+  npm package i18n-iso-countries 7.14.0 (MIT licence, Copyright (c) 2016 widdix GmbH).
+  The features N. Cyprus, Somaliland and Kosovo have no ISO code in world-atlas (match them by name).

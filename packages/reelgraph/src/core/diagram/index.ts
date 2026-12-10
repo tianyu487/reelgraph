@@ -3,9 +3,10 @@
  *
  *   const osc = diagram({ size: { width: 120, height: 60, unit: 'mm' }, params: {...}, objects: {...} });
  */
-import { type BoxFrameSpec, type CellFrameSpec, type InsetFrameSpec, FIT_METHOD_TEXT, constantQuantity, dimsEqual, describeDims, parseUnit, toSI, param, type DerivedSpec, type FitSpec, type FrameSpec, type OdeSpec, type ParamSpec } from '../expr';
+import { type BoxFrameSpec, type CellFrameSpec, type InsetFrameSpec, FIT_METHOD_TEXT, constantQuantity, dimsEqual, describeDims, parseUnit, toSI, param, type DerivedSpec, type FitSpec, type FrameSpec, type MapFrameSpec, type OdeSpec, type ParamSpec } from '../expr';
 import { buildFigure, compileDiagram, italicRuns, scriptRuns, type CompiledDiagram } from './build';
 import { sansMathNeeds } from './sansmath';
+import { loadNaturalEarth, naturalEarthReady, parseNaturalEarthName } from './geo';
 import { measureMargins, measureTitles, sameMargins, sameTitles } from './layout';
 import { loadMath, mathReady } from './math';
 import { browserFaceSources } from './fonts-browser';
@@ -68,6 +69,9 @@ export const panelLabels = make('panelLabels');
 export const band = make('band')
 export const span = make('span')
 export const table = make('table')
+export const scene3d = make('scene3d')
+export const geo = make('geo')
+export const graticule = make('graticule')
 export const brace = make('brace');
 export const bars = make('bars');
 export const histogram = make('histogram');
@@ -166,7 +170,11 @@ export function imageFrame(
 /** A point on the outline of another object, at fraction s (0–1) of its length: pointOn('track', 's'). */
 export const pointOn = (on: string, s: Expr): PointOn => ({ on, s });
 
-export const frame = (spec: FrameSpec): FrameSpec => spec;
+export function frame(spec: MapFrameSpec): MapFrameSpec;
+export function frame(spec: FrameSpec): FrameSpec;
+export function frame(spec: FrameSpec | MapFrameSpec): FrameSpec | MapFrameSpec {
+  return spec;
+}
 
 /**
  * Boxes for a grid of plot frames, row by row: `panels({ box: [left, top, width, height], rows: 2,
@@ -194,6 +202,12 @@ export const holds = (expr: string, message?: string): Check => ({ kind: 'holds'
 export const attached = (a: string, b: string, tolerance?: Expr): Check => ({ kind: 'attached', a, b, ...(tolerance !== undefined ? { tolerance } : {}) });
 export const inside = (objects: string[], message?: string): Check => ({ kind: 'inside', objects, ...(message ? { message } : {}) });
 export const noOverlap = (objects: string[], message?: string): Check => ({ kind: 'noOverlap', objects, ...(message ? { message } : {}) });
+/** 3-D scenes: these parts touch when assembled (within `tolerance`, default 0.01 mm). */
+export const touch3d = (scene: string, pairs: [string, string][], tolerance?: Expr): Check => ({ kind: 'touch3d', scene, pairs, ...(tolerance !== undefined ? { tolerance } : {}) });
+/** 3-D scenes: these parts (default all) do not overlap on the page. */
+export const apart3d = (scene: string, parts?: string[]): Check => ({ kind: 'apart3d', scene, ...(parts ? { parts } : {}) });
+/** 3-D scenes: these parts (default all) lie on the page. */
+export const inside3d = (scene: string, parts?: string[]): Check => ({ kind: 'inside3d', scene, ...(parts ? { parts } : {}) });
 
 /** A diagram asset. Everything must be JSON: parameters, expressions as strings, objects. */
 export function diagram(spec: Omit<DiagramAsset, 'type' | 'schema'> & { params?: Record<string, ParamSpec>; derived?: Record<string, DerivedSpec> }): DiagramAsset {
@@ -223,8 +237,20 @@ function needs(c: CompiledDiagram) {
   return { chars, italic, families: [...families] };
 }
 
+/** The Natural Earth scales the diagram's `geo` objects use. */
+const naturalEarthScales = (c: CompiledDiagram | { asset: DiagramAsset }) =>
+  [...new Set(Object.values(c.asset.objects ?? {}).flatMap((o) => (o && o.type === 'geo' ? [parseNaturalEarthName(o.source)?.scale] : [])).filter((x): x is '110m' | '50m' => !!x))];
+
 export async function prepareDiagram(c: CompiledDiagram): Promise<void> {
   ensureFaceSources();
+  // map outlines first: a geo object compiles only once its data is there
+  const scales = naturalEarthScales(c.source ? { asset: c.source } : c).filter((sc) => !naturalEarthReady(sc));
+  if (scales.length) {
+    await Promise.all(scales.map((sc) => loadNaturalEarth(sc)));
+    const again = compileDiagram(c.source ?? c.asset);
+    for (const k of Object.keys(c)) delete (c as unknown as Record<string, unknown>)[k];
+    Object.assign(c, again);
+  }
   const { chars, italic, families } = needs(c);
   await Promise.all([...families.map((f) => loadText(f, chars)), ...families.map((f) => loadText(f, italic, true)), c.hasMath ? loadMath() : Promise.resolve()]);
   settleLayout(c);
@@ -260,6 +286,7 @@ function settleLayout(c: CompiledDiagram) {
 /** Whether a diagram can be drawn right away: its fonts (and the formula engine) are already loaded. */
 export function isPrepared(c: CompiledDiagram): boolean {
   if (c.errors.length || (c.hasMath && !mathReady()) || (c.layout && !c.layout.done)) return false;
+  if (naturalEarthScales(c).some((sc) => !naturalEarthReady(sc))) return false;
   const { chars, italic, families } = needs(c);
   try {
     return families.every((f) => textReady(f, chars) && textReady(f, italic, true));
@@ -287,3 +314,8 @@ export { compileDiagram as compile };
 export type { Style as DiagramStyle };
 export { expandFacets, facetOrigins, type FacetSpec } from './facet';
 export type { TableSpec } from './table';
+export type { Scene3dSpec, PartSpec, HoleSpec, Line3dSpec, Point3 } from './three';
+export type { GradientFill } from './gradient';
+export { describeProjection, projectionEqualArea, readGeoJSON, readTopoJSON } from './geo';
+export type { ProjectionSpec, FeatureKey } from './geo';
+export { mapAspect } from '../expr';

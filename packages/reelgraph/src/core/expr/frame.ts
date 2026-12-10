@@ -10,6 +10,7 @@
 import { analyze, compile } from './compile';
 import { ExprError, parseExpr } from './parse';
 import { describeDims, dimsEqual, isDimensionless, type Dims } from './units';
+import { GeoError, mapProjection, placeXY, projectedBounds, type MapPlacement, type ProjectionSpec } from '../diagram/geo';
 
 export type PageUnit = 'mm' | 'px';
 
@@ -137,6 +138,26 @@ export interface InsetFrameSpec {
 
 export type FrameSpec = ScaleFrameSpec | BoxFrameSpec | CellFrameSpec | InsetFrameSpec;
 
+/** A longitude or latitude in a map frame's spec: a number of degrees, or a constant angle such as '30 deg'. */
+export type MapAngle = number | string;
+
+/**
+ * A map: longitude and latitude (data coordinates in angle units, e.g. columns in 'deg') through a
+ * projection (diagram/geo.ts), scaled into the box with one scale for x and y. Placed like a plot frame:
+ * `box` [left, top, width, height?] (mm; the map is fitted in, top left; without the height it follows
+ * the map's proportions), or `cell` / `inset` (the layout turns those into a box, using mapAspect).
+ */
+export interface MapFrameSpec {
+  projection: ProjectionSpec;
+  /** [west, east] (east > west; [170, 190] crosses the antimeridian). */
+  lon: readonly [MapAngle, MapAngle];
+  /** [south, north]. */
+  lat: readonly [MapAngle, MapAngle];
+  box?: readonly [number, number, number] | readonly [number, number, number, number];
+  cell?: string;
+  inset?: InsetFrameSpec['inset'];
+}
+
 export interface Frame {
   x: Scale;
   y: Scale;
@@ -149,6 +170,11 @@ export interface Frame {
   yLog?: boolean;
   /** The y range runs downwards (`reverse`). */
   yReverse?: boolean;
+  /**
+   * Map frames: the projection and its placement (diagram/geo.ts). `xRange`/`yRange` are then the
+   * longitude and latitude range (SI: radians), not linear axes; x and y have no fixed length scale.
+   */
+  map?: MapPlacement;
   /** Broken axes: the data intervals left out (SI), and the frame's pieces (every pair of kept intervals). */
   xBreaks?: [number, number][];
   yBreaks?: [number, number][];
@@ -325,7 +351,95 @@ function makeBoxFrame(spec: BoxFrameSpec): Frame {
   };
 }
 
-export function makeFrame(spec: FrameSpec): Frame {
+const RAD2DEG = 180 / Math.PI;
+
+/** A map angle in degrees: numbers are degrees; strings are constants with an angle unit ('30 deg', '0.5 rad'). */
+export function mapDegrees(v: MapAngle, what: string): number {
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v)) throw new FrameError(`${what} 应是有限的度数`);
+    return v;
+  }
+  if (typeof v !== 'string' || !/(deg|°|rad)/.test(v)) throw new FrameError(`${what} 写度数（数字），或带角度单位的常数，例如 '30 deg'`);
+  const q = constantQuantity(v);
+  if (!isDimensionless(q.dims)) throw new FrameError(`${what} 应是角度，这里是 ${describeDims(q.dims)}`);
+  return q.value * RAD2DEG;
+}
+
+const mapRange = (r: unknown, what: string): [number, number] => {
+  if (!Array.isArray(r) || r.length !== 2) throw new FrameError(`${what} 应写成 [下限, 上限]（度）`);
+  return [mapDegrees(r[0], `${what}[0]`), mapDegrees(r[1], `${what}[1]`)];
+};
+
+const geo = <T>(f: () => T): T => {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof GeoError) throw new FrameError(e.message);
+    throw e;
+  }
+};
+
+/**
+ * Width / height of a map frame's projected extent: the proportions its box must have (the layout
+ * uses it as the aspect of a `fit: 'contain'` cell).
+ */
+export function mapAspect(spec: Pick<MapFrameSpec, 'projection' | 'lon' | 'lat'>): number {
+  const lon = mapRange(spec.lon, 'lon');
+  const lat = mapRange(spec.lat, 'lat');
+  return geo(() => {
+    const b = projectedBounds(mapProjection(spec.projection, lon, lat), lon, lat);
+    return (b.x1 - b.x0) / (b.y1 - b.y0);
+  });
+}
+
+const noMapLength = (): number => {
+  throw new FrameError('地图上没有固定的长度比例（随位置变化）：在这里只能画点、线和区域');
+};
+
+/** A map frame placed in `box` (see MapFrameSpec). */
+export function makeMapFrame(spec: MapFrameSpec): Frame {
+  if (spec.cell !== undefined) throw new FrameError(`cell: '${spec.cell}' 要在图示里写 layout（网格），才能算出这个地图的位置`);
+  if (spec.inset !== undefined) throw new FrameError('inset 的位置要在图示里由它所在的坐标系算出');
+  const b = spec.box;
+  if (!Array.isArray(b) || (b.length !== 3 && b.length !== 4) || !b.every(Number.isFinite) || !(b[2] > 0) || (b.length === 4 && !(b[3] > 0)))
+    throw new FrameError('地图的 box 应是 [左, 上, 宽, 高]（mm），或不写高 [左, 上, 宽]（高按地图比例）');
+  const lon = mapRange(spec.lon, 'lon');
+  const lat = mapRange(spec.lat, 'lat');
+  const projection = geo(() => mapProjection(spec.projection, lon, lat));
+  const bounds = geo(() => projectedBounds(projection, lon, lat));
+  const W = bounds.x1 - bounds.x0;
+  const H = bounds.y1 - bounds.y0;
+  const k = b.length === 4 ? Math.min(b[2] / W, b[3] / H) : b[2] / W;
+  const placement: MapPlacement = { projection, lon, lat, bounds, k, left: b[0], top: b[1] };
+  const scale = (): Scale => {
+    const sc = { dims: [0, 0, 0, 0, 0, 0, 0] as Dims, page: 'mm' as PageUnit } as Scale;
+    Object.defineProperty(sc, 'factor', { get: noMapLength, enumerable: true });
+    return sc;
+  };
+  const D2R = Math.PI / 180;
+  return {
+    x: scale(),
+    y: scale(),
+    yUp: true,
+    box: { x0: b[0], y0: b[1], x1: b[0] + W * k, y1: b[1] + H * k },
+    xRange: [lon[0] * D2R, lon[1] * D2R],
+    yRange: [lat[0] * D2R, lat[1] * D2R],
+    map: placement,
+    toPage: ([lam, phi]) => {
+      const [X, Y] = projection.forward(lam, phi);
+      return placeXY(placement, X, Y);
+    },
+    fromPage: ([px, py]) => projection.inverse(bounds.x0 + (px - b[0]) / k, bounds.y1 - (py - b[1]) / k),
+    lengthX: noMapLength,
+    lengthY: noMapLength,
+    angleToPage: () => {
+      throw new FrameError('地图上的方向没有固定的角度（随位置变化）');
+    },
+  };
+}
+
+export function makeFrame(spec: FrameSpec | MapFrameSpec): Frame {
+  if ('projection' in spec) return makeMapFrame(spec);
   if ('cell' in spec) throw new FrameError(`cell: '${spec.cell}' 要在图示里写 layout（网格），才能算出这个坐标系的位置`);
   if ('inset' in spec) throw new FrameError('inset 的位置要在图示里由它所在的坐标系算出');
   if ('box' in spec) return makeBoxFrame(spec);

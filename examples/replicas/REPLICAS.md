@@ -12,7 +12,7 @@ physics panels are made-up functions. Export them with `npm run figures` (or `np
 | `r03_hydrogen.ts` | Nature 2025, Standard Model test with atomic hydrogen, Fig. 3 | atomic physics | a–d | very close |
 | `r04_blackhole.ts` | Nature 2025, black hole at cosmic dawn, Fig. 2 | astronomy | a, b | close (step spectrum and shaded windows done) |
 | `r05_arabia.ts` | Nature 2025, humid phases in Arabia over 8 Myr, Fig. 1 | palaeoclimate | a–c, f, g (no d, e) | close (twin axis, x error bars, ‰, italic names, letters f, g, 8,000 done) |
-| `r06_insects.ts` | Nature 2025, thermal tolerance of tropical insects, Fig. 3 | ecology | a, b of a–h | partial; map silhouettes missing (density insets, colour by group done) |
+| `r06_insects.ts` | Nature 2025, thermal tolerance of tropical insects, Fig. 3 | ecology | a, b of a–h | close (density insets, colour by group, Peru and Kenya outlines from Natural Earth) |
 | `r07_myelin.ts` | Science 2025, myelin sheaths remodel, Fig. 2 | neuroscience / cell biology | A–D of A–H | close (median/IQR marks, timeline with its letter A; braces available) |
 | `r08_training.ts` | Nature 2025, DeepSeek-R1, Fig. 1 | computer science / ML | a, b | very close |
 | `r09_gendergap.ts` | Nature 2025, maths gender gap in first grade, Fig. 1 | social science | a–c | close (45° category labels, school-type brackets and 20,000 done) |
@@ -62,6 +62,6 @@ timelines and the geological time scale as `intervals`, heat maps from functions
 - ~~Units with spaces, %, ‰, mrad, ka/Ma, °C~~ (done; °C as an absolute temperature only).
 - ~~Step function, conditional expressions, tanh~~ (done).
 
-**Not attempted** — maps, gradient fills, a rainbow colour map (deliberately absent), 3-D drawings.
+**Since added** — maps (`geo`), gradient fills for schematics, turbo/jet (jet only knowingly), 3-D exploded views (`scene3d`).
 
 The working notes with every item (G1–G59, per replica) are in `GAPS.md`.

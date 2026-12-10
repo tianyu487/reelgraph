@@ -227,6 +227,17 @@ figures with your own SVG or components: the diagram engine checks units and geo
 - Repeated panels: `facets: { panel: { groups, cells, frame, vars, fits, objects, over } }` writes the panel once;
   each group gets frame `panel·g`, objects `key·g`, fits `key_g`; `[[name]]` fills in a var, `[[group]]`, `[[@key]]`;
   `over` patches one group's copy; `panelLabels({ of: ['Ax'] })` names every group's axes.
+- Maps: `frame({ cell, projection: { name: 'laea' | 'albers' | 'robinson' | 'mollweide' | 'equirectangular' }, lon: [w, e],
+  lat: [s, n] })` (longitude/latitude in deg are the data coordinates); `geo({ frame, source: 'natural-earth:countries'
+  (':50m'), select: ['KEN'] })` draws outlines (Natural Earth, public domain: credit it in the caption), or a choropleth
+  with `data`, `key` (ISO code column), `value`, `range`, `colormap` — use an equal-area projection for that;
+  `graticule({ frame, step: 30 })`. Your own GeoJSON goes in `geodata: { name: json }`.
+- Gradients (schematics only): `rect({ …, fill: { gradient: ['#2166ac', '#b2182b'], space: 'object' } })`, or on a
+  line/arrow's `stroke` with `from`/`to` points; points, bars, bands, heat maps refuse them (values go through a colour
+  map). Colour maps: viridis, cividis, magma, coolwarm, gray, turbo; jet only with `acknowledge: 'rainbow'`.
+- 3-D schematics: `scene3d({ origin, scale: '1 cm = 10 mm', view: 'isometric', parts: { name: { shape: 'box' |
+  'cylinder' | 'cone' | 'disc', …, color, explode: [dx, dy, dz] } }, lines })` with `touch3d`, `apart3d`, `inside3d`
+  checks; see examples/figures/explode.ts. Solids must not intersect; a part cannot sit inside a hole yet.
 - Multi-panel figures: a grid `layout: { cols: [2, 1], rows: [1.6, 1], gap: [6, 5], cells: { a: [0, 0], b: [0, 1],
   c: [1, 0, 1, 2] } }` ([row, col] or [row, col, rows spanned, cols spanned]) and frames placed by `cell`
   instead of `box`: `frame({ cell: 'a', x: …, y: … })`, `imageFrame(img, { cell: 'b', region })`. The layout

@@ -7,7 +7,10 @@
  * The remaining width and height are shared out by the `cols` and `rows` weights, so panels with the
  * same weight get data areas of exactly the same size, and shared edges fall on the same line.
  */
-import type { BoxFrameSpec, CellFrameSpec, FrameSpec } from '../expr';
+import { mapAspect, type BoxFrameSpec, type CellFrameSpec, type FrameSpec, type MapFrameSpec } from '../expr';
+
+type AnyFrame = FrameSpec | MapFrameSpec;
+const isMap = (f: AnyFrame): f is MapFrameSpec => 'projection' in f;
 import type { DiagramAsset, LayoutSpec } from './types';
 
 export interface Margins {
@@ -140,8 +143,9 @@ const GUESS_IMAGE: Margins = { l: 0, t: 0, r: 0, b: 0 };
 export function guessMargins(asset: DiagramAsset): Record<string, Margins> {
   const out: Record<string, Margins> = {};
   for (const spec of Object.values(asset.frames ?? {})) {
-    if (!spec || !('cell' in spec)) continue;
-    const g = spec.fit === 'contain' ? GUESS_IMAGE : GUESS_PLOT;
+    if (!spec || !('cell' in spec) || !spec.cell) continue;
+    // maps draw nothing outside their box until they get a graticule's labels: as images
+    const g = isMap(spec) || spec.fit === 'contain' ? GUESS_IMAGE : GUESS_PLOT;
     const m = out[spec.cell] ?? { ...GUESS_IMAGE };
     out[spec.cell] = { l: Math.max(m.l, g.l), t: Math.max(m.t, g.t), r: Math.max(m.r, g.r), b: Math.max(m.b, g.b) };
   }
@@ -165,20 +169,35 @@ export function applyLayout(
   const spec = asset.layout!;
   const aspect: Record<string, number> = {};
   for (const f of Object.values(asset.frames ?? {})) {
-    if (!f || !('cell' in f) || f.fit !== 'contain' || !('range' in f.x) || !('range' in f.y)) continue;
+    if (f && isMap(f) && f.cell) {
+      const a = mapAspect(f);
+      if (a > 0 && Number.isFinite(a)) aspect[f.cell] = Math.max(aspect[f.cell] ?? 0, a);
+      continue;
+    }
+    if (!f || !('cell' in f) || isMap(f) || f.fit !== 'contain' || !('range' in f.x) || !('range' in f.y)) continue;
     const a = rangeLength(f.x.range, parse) / rangeLength(f.y.range, parse);
     if (a > 0 && Number.isFinite(a)) aspect[f.cell] = Math.max(aspect[f.cell] ?? 0, a);
   }
   const boxes = layoutBoxes(asset.size, spec, margins, aspect);
   const cells = cellsOf(spec);
-  const frames: Record<string, FrameSpec> = {};
+  const frames: Record<string, AnyFrame> = {};
   const notes: string[] = [];
   // the data-area heights of all rows, for the height that would make an image fill its cell
   const rh = spec.rows ?? [1];
   const all = rh.reduce((a, v) => a + v, 0);
   for (const [name, f] of Object.entries(asset.frames ?? {})) {
-    if (!f || !('cell' in f)) {
+    if (!f || !('cell' in f) || !f.cell) {
       frames[name] = f;
+      continue;
+    }
+    if (isMap(f)) {
+      // a map: as large as the cell allows in its own proportions, top left
+      const { cell, ...mrest } = f;
+      const bm = boxes[cell!];
+      if (!bm) throw new LayoutError(`frames.${name}：layout 里没有名为 ${cell} 的格子（有：${Object.keys(boxes).join('、')}）`);
+      const a = mapAspect(f);
+      const k = Math.min(bm.x1 - bm.x0, (bm.y1 - bm.y0) * a);
+      frames[name] = { ...mrest, box: [bm.x0, bm.y0, k, k / a] } as MapFrameSpec;
       continue;
     }
     const { cell, fit, ...rest } = f as CellFrameSpec;
@@ -212,7 +231,7 @@ export function applyLayout(
     const fmt = (v: number) => Number(v.toFixed(1)).toString();
     notes.push(`所有列都是图像，右边空出 ${fmt(spare)} mm：把画幅高度调大一些，图像会按比例变宽`);
   }
-  return { asset: { ...asset, frames }, boxes, notes };
+  return { asset: { ...asset, frames: frames as DiagramAsset['frames'] }, boxes, notes };
 }
 
 /** How far each cell's drawing reaches outside its data area. */
@@ -222,10 +241,10 @@ export function measureMargins(
   scene: { boxes: Record<string, Box>; texts?: { id: string; box: Box }[] },
 ): Record<string, Margins> {
   const cellOfFrame: Record<string, string> = {};
-  for (const [name, f] of Object.entries(asset.frames ?? {})) if (f && 'cell' in f) cellOfFrame[name] = f.cell;
+  for (const [name, f] of Object.entries(asset.frames ?? {})) if (f && 'cell' in f && f.cell) cellOfFrame[name] = f.cell;
   // an inset belongs to the cell of the frame it is in (what it draws past that cell's box counts there)
   for (let round = 0; round < 8; round++)
-    for (const [name, f] of Object.entries(asset.frames ?? {})) if (f && 'inset' in f && cellOfFrame[f.inset?.in]) cellOfFrame[name] = cellOfFrame[f.inset.in];
+    for (const [name, f] of Object.entries(asset.frames ?? {})) if (f && 'inset' in f && f.inset && cellOfFrame[f.inset.in]) cellOfFrame[name] = cellOfFrame[f.inset.in];
   const reach: Record<string, Box> = {};
   const add = (cell: string | undefined, b: Box | undefined) => {
     if (!cell || !b || !boxes[cell]) return;
@@ -272,10 +291,10 @@ export function measureTitles(asset: DiagramAsset, compiled: DiagramAsset, ancho
     if (!o || o.type !== 'axes' || !o.frame) continue;
     const spec = asset.frames?.[o.frame];
     const placed = compiled.frames?.[o.frame];
-    if (!spec || !('cell' in spec) || !placed || !('box' in placed)) continue;
+    if (!spec || !('cell' in spec) || !spec.cell || isMap(spec) || !placed || !('box' in placed) || !placed.box) continue;
     const p = cells[spec.cell];
     if (!p) continue;
-    const [bx, by, bw, bh] = placed.box;
+    const [bx, by, bw, bh] = placed.box as readonly number[];
     for (const side of ['left', 'right', 'top', 'bottom'] as const) {
       const a = anchors[`${id}.${side}Title`];
       if (!a) continue;
@@ -335,12 +354,12 @@ export function sameMargins(a: Record<string, Margins>, b: Record<string, Margin
 export function resolveInsets(asset: DiagramAsset, err: (path: string, message: string) => void, parse: (v: string | number) => number): DiagramAsset {
   const given = asset.frames ?? {};
   if (!Object.values(given).some((f) => f && 'inset' in f)) return asset;
-  const frames: Record<string, FrameSpec> = { ...given };
+  const frames: Record<string, AnyFrame> = { ...given };
   const busy = new Set<string>();
-  const resolve = (name: string): BoxFrameSpec | null => {
+  const resolve = (name: string): { box: readonly number[] } | null => {
     const f = frames[name];
     if (!f) return null;
-    if ('box' in f) return f;
+    if ('box' in f && f.box) return f as { box: readonly number[] };
     if (!('inset' in f)) return null;
     const p = `frames.${name}.inset`;
     if (busy.has(name)) {
@@ -350,7 +369,7 @@ export function resolveInsets(asset: DiagramAsset, err: (path: string, message: 
     busy.add(name);
     const spec = f.inset;
     const parent = spec && typeof spec.in === 'string' ? resolve(spec.in) : null;
-    if (!parent) {
+    if (!parent || !spec) {
       err(`${p}.in`, `${JSON.stringify(spec?.in)} 不是已放好的数据坐标系（frame({ box }) 或 layout 的 cell）`);
       return null;
     }
@@ -364,9 +383,24 @@ export function resolveInsets(asset: DiagramAsset, err: (path: string, message: 
     const [L, T, W, H] = parent.box;
     let wmm = w * W;
     let hmm: number;
-    if (f.fit === 'contain') {
-      const xs = 'range' in f.x ? rangeLength(f.x.range, parse) : NaN;
-      const ys = 'range' in f.y ? rangeLength(f.y.range, parse) : NaN;
+    if (isMap(f)) {
+      // a map: its own proportions, within w × h when the height is given
+      const a = mapAspect(f);
+      hmm = wmm / a;
+      if (h !== undefined && hmm > h * H) {
+        hmm = h * H;
+        wmm = hmm * a;
+      }
+      if (t * H + hmm > H + 1e-9) err(`${p}.box`, `地图插图高 ${hmm.toFixed(1)} mm，超出了父坐标系的框`);
+      const { inset: _drop, ...mrest } = f;
+      const mapPlaced = { ...mrest, box: [L + l * W, T + t * H, wmm, hmm] } as MapFrameSpec & { box: readonly number[] };
+      frames[name] = mapPlaced;
+      return mapPlaced;
+    }
+    const g = f as Extract<AnyFrame, { inset: unknown; x: unknown }>;
+    if (g.fit === 'contain') {
+      const xs = 'range' in g.x ? rangeLength(g.x.range, parse) : NaN;
+      const ys = 'range' in g.y ? rangeLength(g.y.range, parse) : NaN;
       if (!(xs > 0 && ys > 0)) {
         err(p, "fit: 'contain' 需要 x、y 都写 range");
         return null;
@@ -382,7 +416,7 @@ export function resolveInsets(asset: DiagramAsset, err: (path: string, message: 
       err(`${p}.box`, '要写四个数 [左, 上, 宽, 高]（只有图像 fit: contain 可以不写高）');
       return null;
     } else hmm = h * H;
-    const placed: BoxFrameSpec = { box: [L + l * W, T + t * H, wmm, hmm], x: f.x, y: f.y };
+    const placed: BoxFrameSpec = { box: [L + l * W, T + t * H, wmm, hmm], x: g.x, y: g.y };
     frames[name] = placed;
     return placed;
   };

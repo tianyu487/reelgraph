@@ -4,7 +4,7 @@
  * Page positions are worked out here from the frame (box [10, 10, 60, 40] mm, x 0…5, y 0…6).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { axes, band, brace, buildFigure, panelLabels, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
+import { axes, band, brace, buildFigure, geo, heatmap, panelLabels, rect, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
 import { nodeFaceSources } from '../src/core/diagram/fonts-node';
 
 beforeAll(() => {
@@ -219,5 +219,72 @@ describe('panel letters for frames', () => {
     near(a.box.x0, b.box.x0);
     expect(a.box.x0).toBeLessThan(10);
     expect(a.box.y1).toBeLessThanOrEqual(55);
+  });
+});
+
+describe('gradients and rainbow colour maps', () => {
+  it('an arrow with a gradient stroke: shaft and head painted by one gradient from `from` to `to` (frame points)', async () => {
+    const s = await build({ a: line({ frame: 'p', from: [1, 1], to: [4, 1], arrow: 'end', stroke: { gradient: ['#0000ff', '#ff0000'], from: [1, 1], to: [4, 1] } as never }) });
+    const its = s.items.filter((i) => i.id === 'a');
+    expect(its.length).toBeGreaterThan(1);
+    for (const it of its) {
+      expect(it.gradient).toBeDefined();
+      expect([it.fill, it.stroke]).toContain(`url(#${it.gradient!.id})`);
+      near(it.gradient!.x1, X(1));
+      near(it.gradient!.x2, X(4));
+      near(it.gradient!.y1, Y(1));
+    }
+  });
+
+  it("'object' space: fractions of a rectangle's box; data objects refuse gradients", async () => {
+    const s = await build({ r: rect({ frame: 'p', center: [2.5, 3], size: [2, 2], fill: { gradient: ['#ffffff', '#000000'], space: 'object' } as never }) });
+    const g = s.items.find((i) => i.id === 'r')!.gradient!;
+    // the box runs from x = 1.5 to 3.5 at the middle height
+    near(g.x1, X(1.5));
+    near(g.x2, X(3.5));
+    near(g.y1, Y(3));
+    expect(await problems({ p1: points({ frame: 'p', data: 't', x: 'x', y: 'y', fill: { gradient: ['#ffffff', '#000000'] } as never }) })).toMatch(/表示数据，不能用渐变填充/);
+  });
+
+  it('jet needs acknowledge: rainbow; turbo is allowed with a note', async () => {
+    const grid = { g: csv('x,y,z\n1,1,0\n2,1,1\n1,2,2\n2,2,3', { columns: { x: '', y: '', z: '' }, source: 't' }) };
+    expect(await problems({ h: heatmap({ frame: 'p', data: 'g', x: 'x', y: 'y', z: 'z', range: [0, 3], colormap: 'jet' } as never) }, { data: grid })).toMatch(/色表 jet 是彩虹色表/);
+    const ok = compileDiagram(diagram({ label: 't', size: { width: 100, height: 60, unit: 'mm' }, data: grid, frames, objects: { h: heatmap({ frame: 'p', data: 'g', x: 'x', y: 'y', z: 'z', range: [0, 3], colormap: 'jet', acknowledge: 'rainbow' } as never) } }));
+    expect(ok.errors).toEqual([]);
+    expect(ok.notes!.join()).toMatch(/色表 jet 不是感知均匀的/);
+  });
+});
+
+describe('maps', () => {
+  it('a country from Natural Earth in an equal-area map inset: filled with even-odd, inside its box', async () => {
+    const s = await build(
+      { ax: axes({ frame: 'p', x: { ticks: 1 }, y: { ticks: 1 } }), ke: geo({ frame: 'km', source: 'natural-earth:countries:50m', select: ['KEN'], fill: '#BBBBBB', stroke: 'none' }) },
+      { frames: { ...frames, km: frame({ inset: { in: 'p', box: [0.05, 0.05, 0.2] }, projection: { name: 'laea' }, lon: [33.8, 42], lat: [-4.8, 5.6] }) } },
+    );
+    const it = s.items.find((i) => i.id === 'ke')!;
+    expect(it.fillRule).toBe('evenodd');
+    const v = nums(it.d!);
+    const xs = v.filter((_, i) => i % 2 === 0);
+    const ys = v.filter((_, i) => i % 2 === 1);
+    // the inset: 0.2 × 60 = 12 mm wide from x = 13 mm, y from 12 mm
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(13 - 1e-6);
+    expect(Math.max(...xs)).toBeLessThanOrEqual(25 + 1e-6);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(12 - 1e-6);
+  });
+
+  it('a choropleth on a projection that is not equal-area is noted; unknown keys are errors', async () => {
+    const vals = { v: csv('iso,val\nKEN,1\nPER,2', { columns: { iso: 'text', val: '' }, source: 't' }) };
+    const world = { w: frame({ box: [10, 10, 80, 40], projection: { name: 'robinson' }, lon: [-180, 180], lat: [-90, 90] }) };
+    const c = compileDiagram(diagram({ label: 't', size: { width: 100, height: 60, unit: 'mm' }, data: vals, frames: world, objects: { m: geo({ frame: 'w', source: 'natural-earth:countries', data: 'v', key: 'iso', value: 'val', range: [0, 2] }) } }));
+    await prepareDiagram(c);
+    expect(c.errors).toEqual([]);
+    expect(c.notes!.join()).toMatch(/不是等面积的/);
+    const s = buildFigure(c);
+    expect(s.errors).toEqual([]);
+    expect(s.items.filter((i) => i.id === 'm' && i.fill && i.fill !== 'none').length).toBe(2);
+    const bad = { v: csv('iso,val\nXXX,1', { columns: { iso: 'text', val: '' }, source: 't' }) };
+    const c2 = compileDiagram(diagram({ label: 't', size: { width: 100, height: 60, unit: 'mm' }, data: bad, frames: world, objects: { m: geo({ frame: 'w', source: 'natural-earth:countries', data: 'v', key: 'iso', value: 'val', range: [0, 2] }) } }));
+    await prepareDiagram(c2);
+    expect(c2.errors.join()).toMatch(/XXX 在地图上找不到/);
   });
 });

@@ -52,9 +52,9 @@ Items marked **Done** have been fixed since; the replicas use the fix.
 - G38 the twin y axis of g (U–Th and U–Pb frequencies) was not redone. **Done:** a second frame `gR` in cell g with the y axis on the right (U–Th frequency, a step line).
 
 ## r06 insects (p33 Fig. 3, ecology)
-- G39 no maps or outlines (the Peru and Kenya silhouettes), see also the 26 map panels of the census.
+- G39 no maps or outlines (the Peru and Kenya silhouettes), see also the 26 map panels of the census. **Done:** map frames (`projection`: equirectangular, robinson, mollweide, albers, laea, checked against PROJ), `geo` (Natural Earth 1:110m/1:50m bundled, or GeoJSON/TopoJSON in `geodata`; choropleths with a note on projections that are not equal-area), `graticule`; r06 has Peru's and Kenya's outlines.
 - G40 °C is not a unit (temperatures are affine); the axis is unitless. **Done:** `degC` as an absolute temperature (20 °C = 293.15 K exactly); refused in compound units, in tick steps and in error columns (differences are K).
-- G41 no gradient fill (the SSP1-2.6 → SSP5-8.5 arrow).
+- G41 no gradient fill (the SSP1-2.6 → SSP5-8.5 arrow). **Done:** linear gradients (`fill`/`stroke: { gradient, from, to, space }`) on rect, circle, polyline, node and on lines/arrows; data objects refuse them.
 - (G15 again) the critical-temperature density insets inside each panel; (G20 again) the legend's two-column header (Air / Surface). **Done** (insets; legend two-column header still open).
 
 ## r07 myelin (p49 Fig. 2, neuroscience / cell biology; Science)
@@ -77,7 +77,7 @@ Items marked **Done** have been fixed since; the replicas use the fix.
 - (G20 again) legend title "Gender" (done); book and abacus icons in a (Bioicons could supply them) not added.
 
 ## r10 iodine (p40 Fig. 3, electrochemistry)
-- G53 no rainbow ("jet") colour map: the in situ IR maps are in viridis. (Arguably right: rainbow maps mislead; the choice should be explicit.)
+- G53 no rainbow ("jet") colour map: the in situ IR maps are in viridis. (Arguably right: rainbow maps mislead; the choice should be explicit.) **Done:** `turbo` (Google's table via matplotlib) and `jet` (only with `acknowledge: 'rainbow'`, noted in the check report).
 - G54 a colour bar takes a page box: it cannot sit in the layout beside a heat-map cell, so it was left out. **Done:** `colorbar({ frame, of })` without a box sits beside the frame and its cell makes room.
 - G55 no tanh/sinh/cosh in expressions (written out with exp). **Done:** sinh, cosh, tanh and inverses.
 - G56 directLabels names `plot` curves only: data lines (dataLine) had their names placed by hand. **Done:** directLabels name data lines (and each group of a `by` line).
@@ -91,7 +91,7 @@ Items marked **Done** have been fixed since; the replicas use the fix.
 
 ## Found outside the replicas
 
-- G59 no 3-D drawing: an exploded isometric view of an instrument (the Flamingo light-sheet microscope in a local
+- G59 no 3-D drawing: an exploded isometric view of an instrument (the Flamingo light-sheet microscope in a local **Done (first step):** `scene3d` (isometric or azimuth/elevation; boxes with holes, cylinders, cones, discs; exact silhouettes; shading by face direction; occlusion by line of sight with intersections and cycles refused; explode offsets as parameters; `touch3d`/`apart3d`/`inside3d` checks); examples/figures/explode.ts. Parts inside holes and 3-D data plots are not done.
   test project, `examples/test/components/Flamingo.tsx`, not in the repository) had to be a hand-written React
   component with its own 30° projection, boxes, cylinders and outlines, in px without units or checks. Needed: 3-D
   frames with lengths in units (isometric and other axonometric projections, a chosen view), solids (box, cylinder,
@@ -117,3 +117,4 @@ Items marked **Done** have been fixed since; the replicas use the fix.
   cone, disc, hole), flat shading from one colour per module (light/mid/dark faces), correct hidden-face order, explode
   offsets as parameters, 3-D guide lines and arrows, checks that parts meant to touch do and exploded parts do not
   overlap on the page. 3-D data plots (surfaces, 3-D scatter) come later.
+

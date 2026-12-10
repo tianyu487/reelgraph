@@ -1,4 +1,4 @@
-import { axes, csv, histogram, diagram, frame, label, legend, line, panelLabels, points, type DiagramAsset } from 'reelgraph/diagram';
+import { axes, csv, geo, histogram, diagram, frame, label, legend, line, panelLabels, points, type DiagramAsset } from 'reelgraph/diagram';
 import peruCsv from './data/r06_peru.csv?raw';
 import kenyaCsv from './data/r06_kenya.csv?raw';
 
@@ -37,6 +37,9 @@ export const insects = diagram({
     b: frame({ cell: 'b', x: { same: 'a' }, y: { range: [0, 80] } }),
     aIn: frame({ inset: { in: 'a', box: [0.38, 0.03, 0.28, 0.2] }, x: { range: [0, 60] }, y: { range: [0, 0.1] } }),
     bIn: frame({ inset: { in: 'b', box: [0.38, 0.03, 0.28, 0.2] }, x: { range: [0, 60] }, y: { range: [0, 0.1] } }),
+    // the countries' outlines (Natural Earth 1:50m), each in an equal-area projection centred on it
+    peruMap: frame({ inset: { in: 'a', box: [0.04, 0.04, 0.12] }, projection: { name: 'laea' }, lon: [-81.5, -68.5], lat: [-18.5, 0] }),
+    kenyaMap: frame({ inset: { in: 'b', box: [0.04, 0.12, 0.08] }, projection: { name: 'laea' }, lon: [33.8, 42], lat: [-4.8, 5.6] }),
   },
   objects: {
     ...panel('a', 'peru'),
@@ -47,6 +50,9 @@ export const insects = diagram({
     key: legend({ frame: 'b', at: ['3100 m', 79], size: 5.5, title: 'Heat coma time', entries: [
       { of: 'bPts', group: 'c1', text: '<1 min' }, { of: 'bPts', group: 'c10', text: '<10 min' }, { of: 'bPts', group: 'c60', text: '<60 min' }, { of: 'bPts', group: 'c480', text: '<480 min' }, { of: 'bPts', group: 'bg', text: '>480 min' },
     ] }),
+    peruShape: geo({ frame: 'peruMap', source: 'natural-earth:countries:50m', select: ['PER'], fill: '#BBBBBB', stroke: 'none' }),
+    kenyaShape: geo({ frame: 'kenyaMap', source: 'natural-earth:countries:50m', select: ['KEN'], fill: '#BBBBBB', stroke: 'none' }),
+    credit: label({ at: ['183 mm', '75 mm'], text: 'Outlines: Natural Earth', size: 5, anchor: 'end', baseline: 'bottom', color: 'gray' }),
     letters: panelLabels({ of: ['aAx', 'bAx'] }),
   },
 });

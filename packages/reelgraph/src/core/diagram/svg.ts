@@ -4,6 +4,7 @@
  */
 import type { Item, Scene } from './build';
 import { n } from './svgpath';
+import { gradientDefs, type SceneGradient } from './gradient';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -35,6 +36,7 @@ export function itemToSvg(i: Item, textMode: TextMode = 'outline', fontName?: Fo
     i.stroke && i.stroke !== 'none' ? `stroke="${esc(i.stroke)}" stroke-width="${n(i.width ?? 0)}" stroke-linecap="round" stroke-linejoin="round"` : '',
     `fill="${esc(i.fill ?? 'none')}"`,
     i.dash ? `stroke-dasharray="${i.dash}"` : '',
+    i.fillRule ? `fill-rule="${i.fillRule}"` : '',
     i.opacity !== undefined && i.opacity < 1 ? `opacity="${n(i.opacity)}"` : '',
     i.color ? `color="${esc(i.color)}"` : '',
   ]
@@ -55,8 +57,10 @@ export function sceneToSvg(
   scene: Scene,
   options: { title?: string; desc?: string; includeAux?: boolean; text?: TextMode; head?: string; fontName?: FontName } = {},
 ): string {
-  const body = scene.items
-    .filter((i) => options.includeAux || !i.aux)
+  const shown = scene.items.filter((i) => options.includeAux || !i.aux);
+  // linear gradients (schematic fills, gradient.ts): one definition per id, page coordinates as they are
+  const defs = gradientDefs(shown as (Item & { gradient?: SceneGradient })[]);
+  const body = shown
     .map((i) => itemToSvg(i, options.text, options.fontName))
     .join('\n  ');
   return [
@@ -64,6 +68,7 @@ export function sceneToSvg(
     options.title ? `  <title>${esc(options.title)}</title>` : '',
     options.desc ? `  <desc>${esc(options.desc)}</desc>` : '',
     options.head ?? '',
+    defs ? `  ${defs}` : '',
     `  ${body}`,
     '</svg>',
     '',

@@ -36,11 +36,14 @@ import {
 import { typeset } from './math';
 import { sampleCurve } from './sample';
 import { decimalsFor, linearTicks, logTicks, niceStep } from './ticks';
-import { COLORMAPS, colourAt, type ColormapName } from './colormaps';
+import { COLORMAPS, colourAt, colormapAllowed, colormapNote, type ColormapName } from './colormaps';
 import { contourLines } from './contour';
 import { boxStats, quantile7 } from './boxstats';
 import { compileSignificance, fillSignificance } from './significance';
 import { compileTable } from './table';
+import { compileScene3d, type CompiledScene3d } from './three';
+import { choroplethLookup, describeProjection, geoShapes, graticule, mapOutline, naturalEarth, naturalEarthReady, parseNaturalEarthName, projectionEqualArea, readGeoJSON, readTopoJSON, selectFeatures, type GeoSource } from './geo';
+import { boxOfLine, boxOfPoints, checkGradientFill, gradientPaint, gradientRefused, isGradientFill, objectPoint, type ResolvedStop, type SceneGradient } from './gradient';
 import { layoutSansMath, sansMath, type SansRun } from './sansmath';
 import { expandFacets } from './facet';
 import { applyLayout, guessMargins, resolveInsets, withTitles, type Margins, type TitleOffsets } from './layout';
@@ -178,6 +181,8 @@ export const PALETTE: Record<string, string> = {
   gray: '#767676',
 };
 const colour = (c: string | undefined) => (c ? (PALETTE[c] ?? c) : undefined);
+/** The stand-in colour of what a gradient paints, replaced by the gradient after drawing (gradient objects take no other colour). */
+const GRADIENT_STANDIN = '#fe01fd';
 
 /** Fluorescence-style channel colours: pure primaries and their mixes (not the print palette), or #rrggbb. */
 const CHANNEL_COLOURS: Record<string, [number, number, number]> = {
@@ -214,6 +219,10 @@ export interface Item {
   color?: string;
   /** The text an outline was made from, placed character by character (exports that keep text as text). */
   text?: { content: string; xs: number[]; family: string; weight: number; size: number; italic?: boolean };
+  /** A linear gradient this item's fill or stroke (`url(#id)`) refers to (gradient.ts, written into <defs>). */
+  gradient?: SceneGradient;
+  /** 'evenodd' for map areas with holes (geo.ts gives rings of either winding). */
+  fillRule?: 'evenodd';
   /** Line width in mm. */
   width?: number;
   dash?: string;
@@ -432,6 +441,8 @@ export function compileDiagram(input: DiagramAsset, options: { margins?: Record<
   const source = input.facets ? expandFacets(input, (p, m) => facetErrors.push(`${p}：${m}`)) : input;
   const c0 = compileLaidOut(source, options);
   if (facetErrors.length) c0.errors.unshift(...facetErrors);
+  // what to compile again from (the layout's rounds, map data loaded later)
+  c0.source ??= source;
   return c0;
 }
 
@@ -493,7 +504,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   // `x: { same: 'other' }` takes that plot frame's axis (range, log, breaks): panels that share an axis
   const sameAxis = (name: string, which: 'x' | 'y', seen: string[] = []): AxisRange => {
     const spec = asset.frames?.[name];
-    if (!spec || !('box' in spec)) throw new Error(`${seen.length ? `${seen[seen.length - 1]} 的 ${which}.same：` : ''}${name} 不是数据坐标系（frame({ box, x, y })）`);
+    if (!spec || !('box' in spec) || 'projection' in spec) throw new Error(`${seen.length ? `${seen[seen.length - 1]} 的 ${which}.same：` : ''}${name} 不是数据坐标系（frame({ box, x, y })）`);
     const a = spec[which];
     if (a && 'same' in a) {
       if (seen.includes(a.same) || a.same === name) throw new Error(`${which}.same 绕成了一个圈：${[...seen, name, a.same].join(' → ')}`);
@@ -503,9 +514,9 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   };
   for (const [name, raw] of Object.entries(asset.frames ?? {})) {
     try {
-      let spec = raw;
-      if ('box' in raw) spec = { ...raw, x: sameAxis(name, 'x'), y: sameAxis(name, 'y') };
-      frames.set(name, makeFrame(spec));
+      // a map frame (projection) is made as it is; plot frames take shared axes first
+      if ('projection' in raw) frames.set(name, makeFrame(raw));
+      else frames.set(name, makeFrame('box' in raw ? { ...raw, x: sameAxis(name, 'x'), y: sameAxis(name, 'y') } : raw));
     } catch (e) {
       err(`frames.${name}`, e instanceof Error ? e.message : String(e));
     }
@@ -663,7 +674,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
 
   /** The sample of an object in a legend row (or a table swatch): `sw` mm wide, `half` mm above and below `cy`. */
   function legendSample(t: DiagramObject, x: number, cy: number, sw: number, half: number, out: Out) {
-      const ts = strokeStyle(t);
+      const ts = strokeStyle(t as Style);
       if (t.type === 'points') {
         // the same marker, at its size
         const R = ((t.size ?? 3.4) * PT) / 2;
@@ -707,6 +718,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       }
     }
 
+  const scenes3d = new Map<string, CompiledScene3d>();
   const quietOut: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
 
   // ---- text ---------------------------------------------------------------------
@@ -1431,6 +1443,72 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   };
 
   type Draw = CompiledObject['draw'];
+  /** A gradient fill or stroke, checked; its ends resolved at draw time. */
+  interface Grad {
+    key: 'fill' | 'stroke';
+    stops: ResolvedStop[];
+    ends: (v: Values, an: Record<string, [number, number]>, drawn: { anchors: Record<string, [number, number]>; points: [number, number][] }) => [[number, number], [number, number]];
+  }
+  const gradientOf = (path: string, o: DiagramObject, f: Frame, deps: string[]): Grad | null => {
+    const fill = (o as { fill?: unknown }).fill;
+    const stroke = (o as { stroke?: unknown }).stroke;
+    const key = isGradientFill(fill) ? 'fill' : isGradientFill(stroke) ? 'stroke' : null;
+    if (!key) return null;
+    const refused = gradientRefused(o.type, key);
+    if (refused) {
+      err(`${path}.${key}`, refused);
+      return null;
+    }
+    const spec = (o as unknown as Record<string, unknown>)[key];
+    const c = checkGradientFill(spec, `${path}.${key}`, PALETTE);
+    c.errors.forEach(([p, m]) => err(p, m));
+    if (c.errors.length || !c.stops) return null;
+    const g = spec as { from?: Point; to?: Point };
+    if (c.space === 'page') return { key, stops: c.stops, ends: () => [c.from as [number, number], c.to as [number, number]] };
+    if (c.space === 'frame') {
+      const a = point(`${path}.${key}.from`, g.from as Point, f, deps);
+      const b = point(`${path}.${key}.to`, g.to as Point, f, deps);
+      if (!a || !b) return null;
+      return { key, stops: c.stops, ends: (v, an) => [a(v, an), b(v, an)] };
+    }
+    // 'object': fractions of the object's own box (a line: start → end; others: the box around what it draws)
+    const fr = c.from ?? [0, 0.5];
+    const to = c.to ?? [1, 0.5];
+    return {
+      key,
+      stops: c.stops,
+      ends: (_v, _an, drawn) => {
+        const box = drawn.anchors.start && drawn.anchors.end ? boxOfLine(drawn.anchors.start, drawn.anchors.end, 0) : boxOfPoints(drawn.points);
+        return [objectPoint(box, fr), objectPoint(box, to)];
+      },
+    };
+  };
+  const paintGradient = (id: string, draw: Draw, g: Grad): Draw => (v, an, out) => {
+    const items: Omit<Item, 'id'>[] = [];
+    const drawn = { anchors: {} as Record<string, [number, number]>, points: [] as [number, number][] };
+    const local: Out = {
+      ...out,
+      item: (i) => items.push(i),
+      anchor: (name, p) => {
+        drawn.anchors[name] = p;
+        out.anchor(name, p);
+      },
+      extend: (pts, pad) => {
+        pts.forEach((p) => drawn.points.push([p[0], p[1]]));
+        out.extend(pts, pad);
+      },
+    };
+    draw(v, an, local);
+    const [from, to] = g.ends(v, an, drawn);
+    for (const it of items) {
+      // the stand-in colour marks what the gradient paints (an arrow head is filled with the stroke's colour)
+      const hit = (c: string | undefined) => !!c && c.toLowerCase() === GRADIENT_STANDIN;
+      if (hit(it.fill) || hit(it.stroke)) {
+        const { gradient, url } = gradientPaint(id, g.stops, from, to, it.transform);
+        out.item({ ...it, ...(hit(it.fill) ? { fill: url } : {}), ...(hit(it.stroke) ? { stroke: url } : {}), gradient });
+      } else out.item(it);
+    }
+  };
   // (the switch keeps the indentation it had inside the object loop)
   const compileShape = (path: string, o: Shape, f: Frame, deps: string[], st: Partial<Item>): Draw | null => {
     let draw: Draw | null = null;
@@ -1793,6 +1871,118 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             out.anchor('left', [box.x0, (box.y0 + box.y1) / 2]);
             out.anchor('right', [box.x1, (box.y0 + box.y1) / 2]);
           };
+        break;
+      }
+      case 'geo':
+      case 'graticule': {
+        const m = f.map;
+        if (!m) {
+          err(`${path}.frame`, `${o.type} 要画在地图坐标系上（frame({ projection, lon, lat, … })）`);
+          break;
+        }
+        const st0 = strokeStyle(o as Style);
+        if (o.type === 'graticule') {
+          draw = (_v, _an, out) => {
+            const lines = graticule(m, { step: o.step, meridianLat: o.meridianLat });
+            const d = lines.flatMap((g) => g.points.map((q) => polyline(q))).join('');
+            out.item({ ...st0, stroke: colour(o.stroke as string) ?? '#CCCCCC', width: (o.width ?? 0.35) * PT, fill: 'none', d });
+          };
+          break;
+        }
+        // the features: bundled Natural Earth (loaded before drawing) or the figure's own GeoJSON/TopoJSON
+        const ne = parseNaturalEarthName(o.source);
+        let src: GeoSource | null = null;
+        try {
+          if (ne) {
+            // not loaded yet: prepareDiagram loads it and compiles again; drawing before that is an error
+            if (!naturalEarthReady(ne.scale)) {
+              draw = () => {
+                throw new Error(`${path}：Natural Earth 数据（${ne.scale}）还没有加载`);
+              };
+              break;
+            }
+            src = naturalEarth(ne.layer, ne.scale);
+          } else {
+            const raw = asset.geodata?.[o.source] as { type?: string } | undefined;
+            if (!raw) err(`${path}.source`, `没有地图数据 ${o.source}：写 'natural-earth:countries'（land、coastline、borders，可加 :50m），或把 GeoJSON 放进 geodata`);
+            else src = raw.type === 'Topology' ? readTopoJSON(raw, undefined, o.source) : readGeoJSON(raw, o.source);
+          }
+          if (src && o.select) src = selectFeatures(src, o.select, o.by ?? 'iso_a3');
+        } catch (e) {
+          err(`${path}.source`, e instanceof Error ? e.message : String(e));
+          src = null;
+        }
+        if (src && o.select && src.features.length === 0) err(`${path}.select`, `没有找到 ${o.select.join('、')}`);
+        // choropleth: each feature coloured by its row's value
+        let colourOf: ((v: Values, index: number) => string | null) | null = null;
+        if (src && o.data !== undefined) {
+          const table = tables[o.data];
+          if (!table) err(`${path}.data`, `没有名为 ${o.data} 的数据`);
+          const keyCol = table?.columns[o.key ?? ''];
+          if (table && (!keyCol || keyCol.unit !== 'text')) err(`${path}.key`, 'key 是数据里写地区代码或名称的文字列');
+          const cmap = o.colormap ?? 'viridis';
+          const ce = colormapAllowed(cmap, o.acknowledge);
+          if (ce) err(`${path}.colormap`, ce);
+          const note = colormapNote(cmap);
+          if (note && !notes.includes(note)) notes.push(note);
+          const zr = heatRange(path, { type: 'heatmap', range: o.range } as unknown as Extract<DiagramObject, { type: 'heatmap' }>);
+          const zs = zr && table ? column(`${path}.value`, table, o.value ?? '', zr.dims) : null;
+          const equal = projectionEqualArea(m.projection.def);
+          if (equal === false) notes.push(`地图 ${path.replace(/^objects\./, '')} 按面积填色，但投影（${describeProjection(m.projection.def)}）不是等面积的：面积大小会误导读者，宜用 albers 或 laea`);
+          else if (equal === 'sphere') notes.push(`地图 ${path.replace(/^objects\./, '')}：Mollweide 只在球面上等面积（相对椭球，赤道到极地差约 1.3%）`);
+          if (keyCol?.text && zs && zr && !ce) {
+            const look = choroplethLookup(src, keyCol.text, o.by ?? 'iso_a3');
+            if (look.unmatched.length) err(`${path}.key`, `数据里的 ${look.unmatched.slice(0, 8).join('、')}${look.unmatched.length > 8 ? ` 等 ${look.unmatched.length} 个` : ''} 在地图上找不到`);
+            if (look.duplicates.length) err(`${path}.key`, `数据里 ${look.duplicates.join('、')} 出现了不止一次`);
+            if (look.missing.length) notes.push(`地图 ${path.replace(/^objects\./, '')}：${look.missing.length} 个地区没有数据，画成无填色`);
+            colourOf = (v, i) => {
+              const r = look.row[i];
+              if (r === null) return null;
+              const lo = zr.lo(v);
+              const hi = zr.hi(v);
+              const z = zs[r];
+              const tol = 1e-12 * Math.max(Math.abs(lo), Math.abs(hi));
+              if (z < lo - tol || z > hi + tol) throw new Error(`${path}：第 ${rowNumber(table, r)} 行（${keyCol.text![r]}）的值在 range 之外`);
+              const k = Math.min(255, Math.max(0, Math.floor(((z - lo) / (hi - lo)) * 256)));
+              return COLORMAPS[cmap as ColormapName][k];
+            };
+          }
+        }
+        if (src) {
+          const source = src;
+          const fill = colour(o.fill as string);
+          // the outlines do not change with parameters: projected once per compiled frame
+          let cached: ReturnType<typeof geoShapes> | null = null;
+          draw = (v, _an, out) => {
+            const shapes = (cached ??= geoShapes(source, m, { clip: o.clip }));
+            for (const sh of shapes) {
+              const c = colourOf ? colourOf(v, sh.index) : fill;
+              if (sh.rings.length && c && c !== 'none') out.item({ d: sh.fill, fill: c, fillRule: 'evenodd', stroke: 'none', opacity: o.opacity });
+              sh.rings.forEach((r) => out.extend(r, 0));
+            }
+            const lines = shapes.map((sh) => sh.stroke).join('');
+            if (lines && o.stroke !== 'none') out.item({ ...st0, stroke: colour(o.stroke as string) ?? '#000000', width: (o.width ?? 0.35) * PT, fill: 'none', d: lines });
+            if (o.outline) out.item({ ...st0, stroke: colour(o.stroke as string) ?? '#000000', width: (o.width ?? 0.35) * PT, fill: 'none', d: mapOutline(m).d });
+          };
+        }
+        break;
+      }
+      case 'scene3d': {
+        // exploded 3-D views: three.ts
+        const s3 = compileScene3d({
+          id: path.replace(/^objects\./, ''),
+          path,
+          o,
+          scalar: (p, e, dims, fb) => scalar(p, e, dims, fb, 'mm'),
+          origin: point(`${path}.origin`, o.origin as Point, f, deps),
+          err,
+          colour,
+          st: strokeStyle(o as Style),
+        });
+        if (s3) {
+          draw = s3.draw as Draw;
+          scenes3d.set(path.replace(/^objects\./, ''), s3);
+        }
         break;
       }
       case 'table': {
@@ -2325,7 +2515,12 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           break;
         }
         const cmap = o.colormap ?? 'viridis';
-        if (!(cmap in COLORMAPS)) err(`${path}.colormap`, `没有色表 ${cmap}（有：${Object.keys(COLORMAPS).join('、')}）`);
+        {
+          const e = colormapAllowed(cmap, (o as { acknowledge?: string }).acknowledge);
+          if (e) err(`${path}.colormap`, e);
+          const note = colormapNote(cmap);
+          if (note && !notes.includes(note)) notes.push(note);
+        }
         const zr = heatRange(path, o);
         // values of the cells, row by row: { rect in page mm, value in SI }
         let cells: ((v: Values) => { r: [number, number, number, number]; z: number; at: string }[]) | null = null;
@@ -3661,7 +3856,12 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         if (o.type === 'points' && o.colorBy !== undefined) {
           const cb = o.colorBy;
           const cmap = cb?.colormap ?? 'viridis';
-          if (!(cmap in COLORMAPS)) err(`${path}.colorBy.colormap`, `没有色表 ${cmap}（有：${Object.keys(COLORMAPS).join('、')}）`);
+          {
+            const e = colormapAllowed(cmap, cb?.acknowledge);
+            if (e) err(`${path}.colorBy.colormap`, e);
+            const note = colormapNote(cmap);
+            if (note && !notes.includes(note)) notes.push(note);
+          }
           const zr = cb ? heatRange(`${path}.colorBy`, { type: 'heatmap', range: cb.range } as Extract<DiagramObject, { type: 'heatmap' }>) : null;
           const zs = zr ? column(`${path}.colorBy.column`, table, cb.column, zr.dims) : null;
           if (zs && cmap in COLORMAPS)
@@ -3795,7 +3995,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     const hint = f === frames.get('page') ? 'mm' : 'cm';
     const sx = scalar(`${path}.step[0]`, o.step?.[0], f.x.dims, undefined, hint);
     const sy = scalar(`${path}.step[1]`, o.step?.[1], f.y.dims, undefined, hint);
-    const shape = fi && compileShape(`${path}.of`, inner, fi, deps, strokeStyle(inner));
+    const shape = fi && compileShape(`${path}.of`, inner, fi, deps, strokeStyle(inner as Style));
     if (!shape || !count || !sx || !sy) return null;
     return (v, an, out) => {
       const nRaw = count(v);
@@ -3846,9 +4046,13 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     const reads = new Set<string>();
     collect = reads;
     let draw: Draw | null = null;
-    if (o.type === 'repeat') draw = compileRepeat(path, o, f, deps);
+    // a gradient in fill or stroke (schematic objects only): drawn with a stand-in colour, then painted
+    const grad = gradientOf(path, o, f, deps);
+    const oc = grad ? ({ ...o, [grad.key]: GRADIENT_STANDIN } as DiagramObject) : o;
+    if (oc.type === 'repeat') draw = compileRepeat(path, oc, f, deps);
     // bars, box plots, nodes and icons use `width` for their size: their line width is `lineWidth`
-    else draw = compileShape(path, o, f, deps, strokeStyle(SIZED.has(o.type) ? { ...o, width: (o as { lineWidth?: number }).lineWidth } : o));
+    else draw = compileShape(path, oc as Shape, f, deps, strokeStyle((SIZED.has(oc.type) ? { ...oc, width: (oc as { lineWidth?: number }).lineWidth } : oc) as Style));
+    if (draw && grad) draw = paintGradient(id, draw, grad);
     collect = null;
     if (o.drag !== undefined) {
       const q = model.quantities.get(o.drag);
@@ -3963,6 +4167,31 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             const limit = c.tolerance === undefined ? 1e-3 : tol(v) * 1000;
             return result(d <= limit, `${c.a} 与 ${c.b} 相连（相距 ${n(d)} mm）`, limit - d);
           });
+        break;
+      }
+      case 'touch3d':
+      case 'apart3d':
+      case 'inside3d': {
+        const s3 = scenes3d.get(c.scene);
+        if (!s3) {
+          err(path, `没有三维场景 ${c.scene}`);
+          break;
+        }
+        const tol = c.kind === 'touch3d' && c.tolerance !== undefined ? scalar(`${path}.tolerance`, c.tolerance, LENGTH) : null;
+        lookAt(index, [c.scene]);
+        checks.push((v, scene) => {
+          try {
+            const r =
+              c.kind === 'touch3d'
+                ? s3.touch(v, scene.anchors, c.pairs, tol ? tol(v) : undefined)
+                : c.kind === 'apart3d'
+                  ? s3.apart(v, scene.anchors, c.parts)
+                  : s3.inside(v, scene.anchors, scene.width, scene.height, c.parts);
+            return result(r.ok, r.message, r.margin);
+          } catch (e) {
+            return result(false, e instanceof Error ? e.message : String(e));
+          }
+        });
         break;
       }
       case 'inside':

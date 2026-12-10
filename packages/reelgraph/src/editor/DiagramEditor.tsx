@@ -9,6 +9,7 @@
  * Checks run three ways: at the current time (live), over the time the diagram
  * is shown, and over the parameter ranges (scan.ts, in the background).
  */
+import { gradientDefs } from '../core/diagram/gradient';
 import { ImageItemView } from '../core/diagram/view';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { fromSI, parseUnit, toSI } from '../core/expr';
@@ -194,6 +195,7 @@ function ItemView({ item, red, faint }: { item: Item; red?: boolean; faint?: boo
     strokeLinejoin: 'round' as const,
     strokeDasharray: red ? undefined : item.dash,
     opacity: faint ? 0.45 : item.opacity,
+    fillRule: item.fillRule,
   };
   if (item.image) return <ImageItemView image={item.image} opacity={common.opacity} />;
   if (item.icon) return <g dangerouslySetInnerHTML={{ __html: item.body ?? '' }} />;
@@ -553,6 +555,7 @@ export function DiagramEditor() {
               className={cx(drag.current && 'is-dragging')}
             >
               <rect x={0} y={0} width={scene.width} height={scene.height} fill="#fff" />
+              {scene.items.some((i) => i.gradient) && <g dangerouslySetInnerHTML={{ __html: gradientDefs(scene.items) }} />}
               {groups(scene).map((g, gi) => (
                 <g key={`${g.id}-${gi}`} data-object={g.id}>
                   {g.items.map((item, i) => (

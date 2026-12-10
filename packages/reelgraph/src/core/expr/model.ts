@@ -12,6 +12,7 @@ import { CONSTANTS, ExprError, FUNCTIONS, locate, namesIn, parseExpr, type Node 
 import { DIMENSIONLESS, UnitError, describeDims, dimsEqual, mulDims, parseUnit, toSI, toSIDelta, type Dims, type UnitDef } from './units';
 import { OdeError, solveOde, type OdeSolution } from '../numeric/ode';
 import { FitError, levmar, type FitResult } from '../numeric/fit';
+import { QuadError, integrateTabulated, integrateTabulatedProduct } from '../numeric/quad';
 
 export interface ParamSpec {
   /** In `unit`. A literal number, so the editor can write a changed value back into the code. */
@@ -78,6 +79,37 @@ export interface FitSpec {
   where?: Record<string, unknown>;
 }
 
+/**
+ * ∫ y dx of tabulated data (e.g. ΔEQE(λ) × photon flux(λ) over λ): the quantity `name` of
+ * `integrals: { name: spec }`. The curve is the straight-line curve through the rows, and the
+ * integral of it is exact (trapezoid rule; src/core/numeric/quad.ts); with `times`, the product
+ * of two such curves on their own grids is integrated exactly too (a quadratic between merged knots).
+ * The result's dimension is dims(y)·dims(x) (·dims(times.y)).
+ */
+export interface IntegralSpec {
+  /** The table. */
+  data: string;
+  /** Column of the variable of integration: strictly increasing or strictly decreasing (then read backwards). */
+  x: string;
+  /**
+   * The integrand: a column, or an expression of the table's columns and of model quantities,
+   * e.g. 'eqe3 - eqe1'. It is computed at every row, and those values are joined by straight
+   * lines (for a linear expression, such as a difference of columns, that is the same curve as the
+   * difference of the columns' lines). For a product of two curves use `times`.
+   */
+  y: string;
+  /** A second curve multiplying the first, on its own grid: { data, x, y } (data and x default to the first's). */
+  times?: { data?: string; x?: string; y: string; where?: Record<string, unknown> };
+  /** Limits, with units (e.g. '700 nm'); default: the whole table (with `times`: where both tables overlap). No extrapolation. */
+  from?: string | number;
+  to?: string | number;
+  /** Declared unit: checked against the result, and used to show it. */
+  unit?: string;
+  label?: string;
+  /** Rows of `data` to use (see `where` on objects); resolved before the model is compiled. */
+  where?: Record<string, unknown>;
+}
+
 /** A fit as the diagram sees it: its data and its curve. */
 export interface FitInfo {
   name: string;
@@ -112,8 +144,13 @@ export interface ModelInput {
   derived?: Record<string, DerivedSpec>;
   odes?: Record<string, OdeSpec>;
   fits?: Record<string, FitSpec>;
-  /** Data tables fits read: values as written, with each column's unit. */
-  data?: Record<string, { columns: Record<string, { unit: string; values: number[] }> }>;
+  /** Integrals of tabulated data; each becomes a quantity. */
+  integrals?: Record<string, IntegralSpec>;
+  /**
+   * Data tables fits and integrals read: values as written, with each column's unit.
+   * `rows`: for a selection of another table's rows, their 1-based numbers there (for messages).
+   */
+  data?: Record<string, { columns: Record<string, { unit: string; values: number[] }>; rows?: number[] }>;
 }
 
 /** A problem in the model, with where it is. */
@@ -133,8 +170,8 @@ export class ModelError extends Error {
 
 export interface Quantity {
   name: string;
-  /** state: of an ODE (depends on t); event: a time an ODE found; fit: a fitted parameter or statistic. */
-  kind: 'param' | 'derived' | 'time' | 'state' | 'event' | 'fit';
+  /** state: of an ODE (depends on t); event: a time an ODE found; fit: a fitted parameter or statistic; integral: of tabulated data. */
+  kind: 'param' | 'derived' | 'time' | 'state' | 'event' | 'fit' | 'integral';
   dims: Dims;
   /** The unit it was written in (params) or declared with (derived); SI otherwise. */
   unit: UnitDef & { text: string };
@@ -486,6 +523,71 @@ export function compileModel(input: ModelInput): CompiledModel {
     });
   }
 
+  // ---- integrals of tabulated data -----------------------------------------------------
+  interface CurveParsed {
+    path: string;
+    table: string;
+    /** Column names of the table (names in y that are columns are read from the row). */
+    columns: Set<string>;
+    xName: string;
+    x?: { dims: Dims; values: number[] };
+    y: Src | null;
+    rows: number[];
+  }
+  interface IntegralParsed {
+    name: string;
+    curves: CurveParsed[];
+    from: Src | null;
+    to: Src | null;
+    declared: (UnitDef & { text: string }) | null;
+    label?: string;
+  }
+  const integralParsed = new Map<string, IntegralParsed>();
+  const curveOf = (path: string, table: unknown, x: unknown, y: unknown, where: unknown): CurveParsed | null => {
+    if (where !== undefined) {
+      errors.push(new ModelError(`${path}.where`, 'where 要在编译模型之前由图示选出行（where.ts），这里没有被处理，不能忽略它而对全部行积分'));
+      return null;
+    }
+    if (typeof table !== 'string' || typeof x !== 'string' || typeof y !== 'string') {
+      errors.push(new ModelError(path, "要写 data（数据名）、x（积分变量的列）和 y（被积的列或列的表达式），例如 { data: 'eqe', x: 'lambda', y: 'dEQE' }"));
+      return null;
+    }
+    const t = input.data?.[table];
+    if (!t) {
+      errors.push(new ModelError(`${path}.data`, `没有名为 ${table} 的数据`));
+      return null;
+    }
+    const xc = columnOf(`${path}.x`, table, x);
+    const n = t.columns[x]?.values.length ?? 0;
+    return { path, table, columns: new Set(Object.keys(t.columns ?? {})), xName: x, x: xc, y: parseAt(`${path}.y`, y), rows: t.rows ?? [...Array(n).keys()].map((i) => i + 1) };
+  };
+  for (const [name, spec] of Object.entries(input.integrals ?? {})) {
+    const path = `integrals.${name}`;
+    if (!claim(path, name, `int:${name}`)) continue;
+    if (!spec || typeof spec !== 'object') {
+      errors.push(new ModelError(path, "积分要写成 { data, x, y }，可加 times、from、to、unit"));
+      continue;
+    }
+    const first = curveOf(path, spec.data, spec.x, spec.y, spec.where);
+    const curves = [first];
+    if (spec.times !== undefined) {
+      const tm = spec.times;
+      if (!tm || typeof tm !== 'object') {
+        errors.push(new ModelError(`${path}.times`, "times 写成 { y }，或 { data, x, y }（另一张表）"));
+        curves.push(null);
+      } else curves.push(curveOf(`${path}.times`, tm.data ?? spec.data, tm.x ?? spec.x, tm.y, tm.where));
+    }
+    if (curves.some((c) => !c)) continue;
+    integralParsed.set(name, {
+      name,
+      curves: curves as CurveParsed[],
+      from: spec.from === undefined ? null : parseAt(`${path}.from`, spec.from),
+      to: spec.to === undefined ? null : parseAt(`${path}.to`, spec.to),
+      declared: spec.unit === undefined ? null : unitOf(`${path}.unit`, spec.unit),
+      label: spec.label,
+    });
+  }
+
   const known = () => [...quantities.keys(), ...parsed.keys(), ...provider.keys()];
   const unknownName = (path: string, src: string, name: string, span: { start: number; end: number }) => {
     const near = suggest(name, known());
@@ -508,15 +610,20 @@ export function compileModel(input: ModelInput): CompiledModel {
     const all = [f.model, ...f.guess, ...f.starts.flat()].flatMap(namesOf);
     nodeReads.set(`fit:${f.name}`, [...new Set(all)].filter((n) => !own.has(n)));
   }
+  for (const I of integralParsed.values()) {
+    const all = [...I.curves.flatMap((c) => namesOf(c.y).filter((n) => !c.columns.has(n))), ...namesOf(I.from), ...namesOf(I.to)];
+    nodeReads.set(`int:${I.name}`, [...new Set(all)]);
+  }
   const nodeOrder: string[] = [];
   const state = new Map<string, 'visiting' | 'done'>();
   const broken = new Set<string>();
-  const nodeLabel = (n: string) => (n.startsWith('ode:') ? `odes.${n.slice(4)}` : n.startsWith('fit:') ? `fits.${n.slice(4)}` : `derived.${n}`);
+  const nodeLabel = (n: string) =>
+    n.startsWith('ode:') ? `odes.${n.slice(4)}` : n.startsWith('fit:') ? `fits.${n.slice(4)}` : n.startsWith('int:') ? `integrals.${n.slice(4)}` : `derived.${n}`;
   const visit = (node: string, stack: string[]) => {
     if (state.get(node) === 'done') return;
     if (state.get(node) === 'visiting') {
       const cycle = [...stack.slice(stack.indexOf(node)), node];
-      errors.push(new ModelError(nodeLabel(node), `循环依赖：${cycle.map((c) => c.replace(/^(ode|fit):/, '')).join(' → ')}`));
+      errors.push(new ModelError(nodeLabel(node), `循环依赖：${cycle.map((c) => c.replace(/^(ode|fit|int):/, '')).join(' → ')}`));
       cycle.forEach((c) => broken.add(c));
       return;
     }
@@ -548,7 +655,7 @@ export function compileModel(input: ModelInput): CompiledModel {
       if (!nodeOf(n)) unknownName(s.path, s.src, n, span);
       missing = true; // unknown, or provided by something that failed: reported where it is
       return undefined;
-    });
+    }, { isName: (n) => n in locals || quantities.has(n) || !!nodeOf(n) });
     result.errors.forEach((e) => errors.push(withPlace(s.path, s.src, e)));
     if (!result.type || missing) return null;
     const types = result.types;
@@ -580,6 +687,10 @@ export function compileModel(input: ModelInput): CompiledModel {
     }
     if (node.startsWith('fit:')) {
       compileFit(fitParsed.get(node.slice(4))!);
+      continue;
+    }
+    if (node.startsWith('int:')) {
+      compileIntegral(integralParsed.get(node.slice(4))!);
       continue;
     }
     const name = node;
@@ -890,6 +1001,135 @@ export function compileModel(input: ModelInput): CompiledModel {
     });
   }
 
+  function compileIntegral(I: IntegralParsed): void {
+    const path = `integrals.${I.name}`;
+    const before = errors.length;
+    const raw = (c: CurveParsed, col: string) => input.data![c.table].columns[col];
+    const ys = I.curves.map((c) => {
+      if (!c.y || !c.x) return null;
+      // names in y that are columns are read from the row; one that is also a quantity is ambiguous
+      const used = namesOf(c.y).filter((n) => c.columns.has(n));
+      const locals: Record<string, Dims> = {};
+      const cols: { name: string; values: number[] }[] = [];
+      for (const n of used) {
+        if (quantities.has(n) || nodeOf(n)) {
+          errors.push(new ModelError(`${c.path}.y`, `"${n}" 既是数据 ${c.table} 的列，又是模型里的量，含义不明确：请给其中一个改名`, c.y.src));
+          continue;
+        }
+        const col = columnOf(`${c.path}.y`, c.table, n);
+        if (!col) continue;
+        locals[n] = col.dims;
+        cols.push({ name: n, values: col.values });
+      }
+      if (errors.length > before) return null;
+      const y = numOf(c.y, locals, '被积的 y');
+      return y ? { y, cols } : null;
+    });
+    if (ys.some((y) => !y) || errors.length > before) return;
+    const [A, B] = I.curves;
+    const xDims = A.x!.dims;
+    if (B && !dimsEqual(B.x!.dims, xDims)) {
+      errors.push(new ModelError(`${B.path}.x`, `两条曲线的 x 量纲不同：${describeDims(xDims)} 和 ${describeDims(B.x!.dims)}`));
+      return;
+    }
+    let dims = mulDims(ys[0]!.y.type.dims, xDims);
+    if (ys[1]) dims = mulDims(dims, ys[1].y.type.dims);
+    const lims = [I.from, I.to].map((s) => numOf(s, {}, '积分限'));
+    [I.from, I.to].forEach((s, k) => {
+      const l = lims[k];
+      if (s && l && !dimsEqual(l.type.dims, xDims)) {
+        errors.push(new ModelError(s.path, `积分限要和 x 列（${A.xName}）一样是 ${describeDims(xDims)}，这里是 ${describeDims(l.type.dims)}`, s.src));
+      }
+    });
+    if (I.declared && !dimsEqual(I.declared.dims, dims)) {
+      errors.push(new ModelError(`${path}.unit`, `声明的单位 ${I.declared.text} 是 ${describeDims(I.declared.dims)}，但积分是 ${describeDims(dims)}（y 乘以 x${B ? '，再乘以 times 的 y' : ''}）`));
+    }
+    // x: finite and strictly monotonic (a decreasing column is read backwards), checked once
+    const direction = I.curves.map((c) => {
+      const xs = c.x!.values;
+      const col = raw(c, c.xName);
+      const at = (i: number) => `第 ${c.rows[i]} 行（${c.xName} = ${col.values[i]} ${col.unit}）`;
+      if (xs.length < 2) {
+        errors.push(new ModelError(`${c.path}.x`, `数据 ${c.table} 至少要两行才能积分`));
+        return 1;
+      }
+      for (let i = 0; i < xs.length; i++) {
+        if (!Number.isFinite(xs[i])) {
+          errors.push(new ModelError(`${c.path}.x`, `${at(i)} 不是有限数`));
+          return 1;
+        }
+      }
+      const dir = Math.sign(xs[1] - xs[0]);
+      for (let i = 1; i < xs.length; i++) {
+        if (!(Math.sign(xs[i] - xs[i - 1]) === dir && dir !== 0)) {
+          errors.push(new ModelError(`${c.path}.x`, `${c.xName} 列要严格单调（递增或递减，没有重复），${at(i - 1)} 和${at(i)}不是（请先排序并合并重复的 x）`));
+          return 1;
+        }
+      }
+      return dir;
+    });
+    if (errors.length > before) return;
+    const inputs = nodeReads.get(`int:${I.name}`)!;
+    const moving = timeDependent(inputs);
+    if (moving.length || inputs.includes('t')) {
+      errors.push(new ModelError(path, `数据的积分不能读随时间变化的量 ${[...moving, ...(inputs.includes('t') ? ['t'] : [])].join('、')}`));
+      return;
+    }
+    let cache: { key: number[]; value: number } | null = null;
+    const curveAt = (k: number, values: Record<string, number>): { x: number[]; y: number[] } => {
+      const c = I.curves[k];
+      const { y, cols } = ys[k]!;
+      const vals: Record<string, number> = { ...values };
+      const n = c.x!.values.length;
+      const out: number[] = new Array(n);
+      for (let i = 0; i < n; i++) {
+        for (const col of cols) vals[col.name] = col.values[i];
+        const v = runAt(`${c.path}.y`, c.y!.src, y.fn, vals);
+        if (!Number.isFinite(v)) throw new ModelError(`${c.path}.y`, `数据 ${c.table} 第 ${c.rows[i]} 行的被积值是 ${v}，不是有限数`);
+        out[i] = v;
+      }
+      const x = c.x!.values.slice();
+      if (direction[k] < 0) {
+        x.reverse();
+        out.reverse();
+      }
+      return { x, y: out };
+    };
+    compiled.set(I.name, (values) => {
+      const key = inputs.map((n) => values[n]);
+      if (cache && cache.key.every((v, i) => Object.is(v, key[i]))) return cache.value;
+      const lim = [I.from, I.to].map((s, k) => (s ? runAt(s.path, s.src, lims[k]!.fn, values) : undefined));
+      let value: number;
+      try {
+        const a = curveAt(0, values);
+        if (I.curves.length === 1) value = integrateTabulated(a.x, a.y, lim[0], lim[1]);
+        else {
+          const b = curveAt(1, values);
+          value = integrateTabulatedProduct(a.x, a.y, b.x, b.y, lim[0], lim[1]).value;
+        }
+      } catch (err) {
+        if (err instanceof QuadError) throw new ModelError(path, `积分无法计算（x 用 SI 单位）：${err.message}`);
+        throw err;
+      }
+      cache = { key, value };
+      return value;
+    });
+    const unit = I.declared && dimsEqual(I.declared.dims, dims) ? I.declared : SI_UNIT(dims);
+    const desc = (c: CurveParsed) => `${c.table}: ${c.y!.src}`;
+    quantities.set(I.name, {
+      name: I.name,
+      kind: 'integral',
+      dims,
+      unit,
+      show: unit,
+      label: I.label,
+      reads: inputs,
+      usesTime: false,
+      expr: `∫ ${I.curves.map(desc).join(' × ')} d${A.xName}`,
+    });
+    order.push(I.name);
+  }
+
   const ok = errors.length === 0;
   const derivedOrder = order;
   const timeOrder = order.filter((n) => quantities.get(n)?.usesTime);
@@ -968,7 +1208,7 @@ export function compileModel(input: ModelInput): CompiledModel {
         const near = suggest(n, [...Object.keys(locals), ...known()]);
         errs.push(withPlace(path, src, new ExprError(`没有 ${n} 这个量${near ? `，是不是 ${near}？` : ''}`, span)));
         return undefined;
-      });
+      }, { isName: (n) => n in locals || quantities.has(n) });
       result.errors.forEach((e) => errs.push(withPlace(path, src, e)));
       const r = [...new Set(namesIn(node).map((x) => x.name))].filter((n) => !(n in CONSTANTS));
       const fn = errs.length ? null : compile(node, (sub) => (result.types.get(sub) as { dims?: Dims } | undefined)?.dims);

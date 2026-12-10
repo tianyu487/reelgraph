@@ -101,5 +101,13 @@ legend `with`, direct labels of data lines, `events` `side`, `intervals` rows an
 `toSIDelta` for differences), unit strings with spaces, `step`/`if`/`piecewise` and hyperbolic functions are in
 `src/core/expr`, tested in `tests/expr-units.test.ts`. Confidence-interval text (`{k:ci}`) is in `format.ts`
 (`tests/format-ci.test.ts`); adaptive Gauss–Kronrod and tabulated integrals are in `src/core/numeric/quad.ts`
-(`tests/numeric-quad.test.ts`, mpmath values), not yet reachable from expressions. The inset-cover check and the
+(`tests/numeric-quad.test.ts`, mpmath values), reached from expressions as `integral(f, x, a, b)` and from data as
+`integrals` (`src/core/expr/model.ts`, `tests/expr-integral.test.ts`). The inset-cover check and the
 colour screen limited to one plot area or legend (`seriesRelations`) are in `audit.ts` (`tests/diagram-audit2.test.ts`).
+Formulas in the text font are typeset by `src/core/diagram/sansmath.ts` (a TeX subset; anything else falls back to MathJax,
+`style.math: 'tex'` forces it), laid out in `drawText`; `tests/sansmath.test.ts` checks the item trees, spacing, font
+metrics against fontkit and every formula in the examples. Tables are `table.ts` (`tests/diagram-table.test.ts`),
+facets `facet.ts`, expanded at the top of `compileDiagram` before the layout (`tests/diagram-facet.test.ts`, which also
+compiles a facet and its hand-written equivalent to identical scenes). `brace`, panel letters naming frames and the
+legend sample shared with table swatches (`legendSample`) are in `build.ts`, tested in `tests/diagram-elements.test.ts`.
+

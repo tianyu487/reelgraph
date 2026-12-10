@@ -304,6 +304,11 @@ export function formatTemplate(template: string, model: CompiledModel, values: R
         const se = r.stderr[owner.params.indexOf(name)];
         return formatConfidenceInterval(values[name], se, unit ?? '', { ...ci, dof: r.absoluteSigma ? null : r.dof });
       }
+      // '#': the number alone, in the unit given (a table column whose header names the unit)
+      if (format?.startsWith('#')) {
+        if (unit === undefined) return formatValue(values[name], '', format.slice(1) || undefined);
+        return formatValue(fromSI(values[name], parseUnit(unit, { affine: true })), '', format.slice(1) || undefined);
+      }
       return formatValue(values[name], unit ?? '', format);
     } catch (err) {
       throw new FormatError(`占位符 {${inner}}：${err instanceof Error ? err.message : err}`);

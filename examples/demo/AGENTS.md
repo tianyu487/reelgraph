@@ -213,6 +213,20 @@ figures with your own SVG or components: the diagram engine checks units and geo
   'v' the value at the interval's rounding), Student's t with the fit's degrees of freedom.
 - Automatic checks also fail when an inset covers data of the frame it is in; colour warnings only compare series
   in the same plot area or legend.
+- Formulas `$…$` are set in the text font by default (italic symbols, upright digits and `\mathrm{}`, Greek lower
+  case italic, TeX spacing); `\frac`, `\sqrt`, sums and the like fall back to TeX; `style: { math: 'tex' }` always
+  uses TeX. `brace({ from, to, side: 'left', text: 'dorsal' })` draws a curly (or `shape: 'bracket'`) brace beside a
+  vertical or horizontal stretch with its text. `panelLabels({ of: ['timeline', 'axB'] })` may name a frame
+  (a schematic or timeline panel needs no hidden axes for its letter).
+  `vector({ …, textAt: 'left' | 'right' })` puts its text beside the shaft instead of beyond the tip.
+- Tables: `table({ frame, at, header, rows, swatches })`: every cell is a template (`{x in V:#.2f}`: '#' prints the
+  number without its unit, for a column whose header names it), numeric columns align on the decimal point, rules
+  in the journal style; a typed number in a numeric column is an error.
+- Integrals: `integral(f, x, a, b)` in any expression (x is local to f); `integrals: { name: { data, x, y, times?, from?,
+  to? } }` integrates tabulated curves exactly (straight lines through the rows), also the product of two curves.
+- Repeated panels: `facets: { panel: { groups, cells, frame, vars, fits, objects, over } }` writes the panel once;
+  each group gets frame `panel·g`, objects `key·g`, fits `key_g`; `[[name]]` fills in a var, `[[group]]`, `[[@key]]`;
+  `over` patches one group's copy; `panelLabels({ of: ['Ax'] })` names every group's axes.
 - Multi-panel figures: a grid `layout: { cols: [2, 1], rows: [1.6, 1], gap: [6, 5], cells: { a: [0, 0], b: [0, 1],
   c: [1, 0, 1, 2] } }` ([row, col] or [row, col, rows spanned, cols spanned]) and frames placed by `cell`
   instead of `box`: `frame({ cell: 'a', x: …, y: … })`, `imageFrame(img, { cell: 'b', region })`. The layout

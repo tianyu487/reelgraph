@@ -5,6 +5,7 @@
  */
 import { type BoxFrameSpec, type CellFrameSpec, type InsetFrameSpec, FIT_METHOD_TEXT, constantQuantity, dimsEqual, describeDims, parseUnit, toSI, param, type DerivedSpec, type FitSpec, type FrameSpec, type OdeSpec, type ParamSpec } from '../expr';
 import { buildFigure, compileDiagram, italicRuns, scriptRuns, type CompiledDiagram } from './build';
+import { sansMathNeeds } from './sansmath';
 import { measureMargins, measureTitles, sameMargins, sameTitles } from './layout';
 import { loadMath, mathReady } from './math';
 import { browserFaceSources } from './fonts-browser';
@@ -65,7 +66,9 @@ export const axes = make('axes');
 export const legend = make('legend');
 export const panelLabels = make('panelLabels');
 export const band = make('band')
-export const span = make('span');
+export const span = make('span')
+export const table = make('table')
+export const brace = make('brace');
 export const bars = make('bars');
 export const histogram = make('histogram');
 export const boxplot = make('boxplot')
@@ -210,9 +213,11 @@ function needs(c: CompiledDiagram) {
       .map((r) => r.text)
       .join(''),
   );
-  const chars = runs.filter((r) => !r.italic).map((r) => r.text).join('');
+  // formulas set in the text font (style.math 'sans', the default): their upright and italic characters
+  const sm = (c.asset.style?.math ?? 'sans') === 'sans' ? sansMathNeeds(c.texts) : { upright: '', italic: '' };
+  const chars = runs.filter((r) => !r.italic).map((r) => r.text).join('') + sm.upright;
   // italic text (<i>…</i>) and the numbers and letters a placeholder inside it may print
-  const italic = runs.some((r) => r.italic) ? ALWAYS + runs.filter((r) => r.italic).map((r) => r.text).join('') : '';
+  const italic = runs.some((r) => r.italic) || sm.italic ? ALWAYS + runs.filter((r) => r.italic).map((r) => r.text).join('') + sm.italic : '';
   const families = new Set<'sans' | 'mono'>(['sans']);
   for (const o of Object.values(c.asset.objects ?? {})) if ((o as TextStyle).family === 'mono') families.add('mono');
   return { chars, italic, families: [...families] };
@@ -280,3 +285,5 @@ export function isDiagram(asset: unknown): asset is DiagramAsset {
 export type { CompiledDiagram as Compiled };
 export { compileDiagram as compile };
 export type { Style as DiagramStyle };
+export { expandFacets, facetOrigins, type FacetSpec } from './facet';
+export type { TableSpec } from './table';

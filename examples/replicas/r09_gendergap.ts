@@ -67,12 +67,12 @@ export const gendergap = diagram({
     w1: node({ frame: 'a', at: [0.5, 0.5], text: 'T1\nSeptember, Year 1\n8 language tests\n6 maths tests', shape: 'rect' }),
     w2: node({ frame: 'a', at: [1.5, 0.5], text: 'T2\nJanuary, Year 1\n7 language tests\n6 maths tests', shape: 'rect' }),
     w3: node({ frame: 'a', at: [2.5, 0.5], text: 'T3\nSeptember, Year 2\n8 language tests\n9 maths tests', shape: 'rect' }),
-    axTime: axes({ frame: 'a', x: { hidden: true }, y: { hidden: true }, box: false }),
     ...wave('b1', 't1', 'c1', 'T1', true),
     ...wave('b2', 't2', 'c2', 'T2', false),
     ...wave('b3', 't3', 'c3', 'T3', false),
     keyB: legend({ frame: 'b3', at: [7.6, 0.45], title: 'Gender', entries: [{ of: 'b3Pts' }] }),
     keyC: legend({ frame: 'c1', at: [55, 19800], entries: [{ of: 'c1BoysBars', text: 'Boys' }, { of: 'c1GirlsBars', text: 'Girls' }] }),
-    letters: panelLabels({ of: ['axTime', 'b1Ax', 'c1Ax'] }),
+    // a's letter names its frame: a schematic panel needs no axes for it
+    letters: panelLabels({ of: ['a', 'b1Ax', 'c1Ax'] }),
   },
 });

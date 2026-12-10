@@ -1,8 +1,9 @@
-import { axes, band, csv, dataLine, diagram, frame, intervals, label, panelLabels, points } from 'reelgraph/diagram';
+import { axes, legend, band, csv, dataLine, diagram, frame, intervals, label, panelLabels, points } from 'reelgraph/diagram';
 import d18Csv from './data/r05_d18o.csv?raw';
 import c4Csv from './data/r05_c4.csv?raw';
 import agesCsv from './data/r05_ages.csv?raw';
 import freqCsv from './data/r05_freq.csv?raw';
+import freqThCsv from './data/r05_freq_uth.csv?raw';
 
 /**
  * Replica of Nature 2025 (recurrent humid phases in Arabia over the past 8 Myr), Fig. 1: records stacked on
@@ -24,6 +25,7 @@ export const arabia = diagram({
     c4: csv(c4Csv, { columns: { age: '', c4: '' }, source: src }),
     ages: csv(agesCsv, { columns: { age: '', row: '', err: '' }, source: src }),
     freq: csv(freqCsv, { columns: { age: '', f: '' }, source: src }),
+    freqTh: csv(freqThCsv, { columns: { age: '', f: '' }, source: src }),
   },
   layout: { cols: [1], rows: [0.35, 1, 1.1, 1, 1, 1], gap: [0, 2.5], cells: { t: [0, 0], a: [1, 0], b: [2, 0], c: [3, 0], f: [4, 0], g: [5, 0] } },
   frames: {
@@ -33,6 +35,8 @@ export const arabia = diagram({
     c: frame({ cell: 'c', x: { same: 't' }, y: { range: [10, 75] } }),
     f: frame({ cell: 'f', x: { same: 't' }, y: { range: [0, 11.5] } }),
     g: frame({ cell: 'g', x: { same: 't' }, y: { range: [0, 0.001] } }),
+    // the twin axis: U–Th frequencies on their own scale, right
+    gR: frame({ cell: 'g', x: { same: 't' }, y: { range: [0, 0.01] } }),
   },
   objects: {
     // the time scale: epochs above, ages below (ICS 2023 boundaries, ka)
@@ -76,6 +80,9 @@ export const arabia = diagram({
 
     freqArea: band({ frame: 'g', data: 'freq', x: 'age', hi: 'f', fill: '#9AD8EE' }),
     freqLine: dataLine({ frame: 'g', data: 'freq', x: 'age', y: 'f', stroke: '#5DADE2', width: 0.6 }),
+    thLine: dataLine({ frame: 'gR', data: 'freqTh', x: 'age', y: 'f', step: 'mid', stroke: '#E67E22', width: 0.7 }),
+    axGR: axes({ frame: 'gR', y: { side: 'right', ticks: 0.002, format: '.3f', title: 'U-Th age frequency' } }),
+    keyG: legend({ frame: 'g', at: [5200, 0.00095], entries: [{ of: 'freqArea', text: 'U-Pb' }, { of: 'thLine', text: 'U-Th' }] }),
     axG: axes({ frame: 'g', x: { ticks: 1000, format: ',', title: 'Age (ka)' }, y: { ticks: 0.0002, format: '.4f', title: 'U-Pb age frequency' }, box: false }),
 
     // d and e of the original (not redrawn) are skipped

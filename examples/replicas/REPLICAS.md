@@ -8,12 +8,12 @@ physics panels are made-up functions. Export them with `npm run figures` (or `np
 | file | original | field | panels redrawn | how close |
 |---|---|---|---|---|
 | `r01_vaccine.ts` | Nature 2025, herpes zoster vaccination and dementia, Fig. 1 | medicine (regression discontinuity) | a–f | very close (CI text done: `{J:ci…}`) |
-| `r02_solar.ts` | Nature 2025, triple-junction solar cells, Fig. 2 | materials / energy | a–f of a–j | close; parameter table and EQE gain number missing (inset photo done) |
+| `r02_solar.ts` | Nature 2025, triple-junction solar cells, Fig. 2 | materials / energy | a–f of a–j | close (inset photo, parameter table, EQE gain computed) |
 | `r03_hydrogen.ts` | Nature 2025, Standard Model test with atomic hydrogen, Fig. 3 | atomic physics | a–d | very close |
 | `r04_blackhole.ts` | Nature 2025, black hole at cosmic dawn, Fig. 2 | astronomy | a, b | close (step spectrum and shaded windows done) |
-| `r05_arabia.ts` | Nature 2025, humid phases in Arabia over 8 Myr, Fig. 1 | palaeoclimate | a–c, f, g (no d, e) | partial; twin axis missing (x error bars, ‰, italic names, letters f, g, 8,000 done) |
+| `r05_arabia.ts` | Nature 2025, humid phases in Arabia over 8 Myr, Fig. 1 | palaeoclimate | a–c, f, g (no d, e) | close (twin axis, x error bars, ‰, italic names, letters f, g, 8,000 done) |
 | `r06_insects.ts` | Nature 2025, thermal tolerance of tropical insects, Fig. 3 | ecology | a, b of a–h | partial; map silhouettes missing (density insets, colour by group done) |
-| `r07_myelin.ts` | Science 2025, myelin sheaths remodel, Fig. 2 | neuroscience / cell biology | A–D of A–H | close; side braces missing (median/IQR marks, timeline as the original done) |
+| `r07_myelin.ts` | Science 2025, myelin sheaths remodel, Fig. 2 | neuroscience / cell biology | A–D of A–H | close (median/IQR marks, timeline with its letter A; braces available) |
 | `r08_training.ts` | Nature 2025, DeepSeek-R1, Fig. 1 | computer science / ML | a, b | very close |
 | `r09_gendergap.ts` | Nature 2025, maths gender gap in first grade, Fig. 1 | social science | a–c | close (45° category labels, school-type brackets and 20,000 done) |
 | `r10_iodine.ts` | Nature 2025, aqueous iodine batteries, Fig. 3 | electrochemistry | a–c, e–i (no d) | close; jet colour map missing (colour bar beside i, letters e–i done) |
@@ -45,24 +45,23 @@ timelines and the geological time scale as `intervals`, heat maps from functions
 **Legends** — ~~combined entries~~ (done: `with`).
 
 **Text (r01 r04 r05 r07 r09 r10)**
-- ~~No italic in plain text~~ (done: `<i>…</i>`); `$…$` still switches to the TeX serif instead of the sans italic.
+- ~~No italic in plain text, formulas in the TeX serif~~ (done: `<i>…</i>`; `$…$` in Arimo italic by default).
 - ~~No thousands separators, no ‰~~ (done: `format: ','`; ‰ from the next font file).
-- ~~No rotated tick labels, no group brackets~~ (done: axis `rotate`, `groups`); no side braces.
+- ~~No rotated tick labels, no group brackets~~ (done: axis `rotate`, `groups`); side braces done (`brace`).
 
 **Layout (r02 r05 r06 r07 r09 r10)**
 - ~~No insets~~ (done: `inset` frames).
 - ~~Panel letters cannot skip~~ (done: `letters`); a timeline gets its letter through a plot frame with hidden axes.
-- Page objects are outside the layout (colour bars beside a frame are in it now); repeated panels need a TypeScript helper
-  (which the editor cannot write back into): a panel template / facet is missing.
+- ~~Repeated panels need a TypeScript helper~~ (done: `facets`); page objects still need a frame in a cell, which can
+  now carry its panel letter itself.
 
 **Statistics and numbers (r01 r02 r05 r07)**
-- ~~CI text, summary marks, horizontal error bars, area under a line~~ (done); integrals: the numerics are done
-  (`numeric/quad.ts`) but not yet reachable from expressions.
+- ~~CI text, summary marks, horizontal error bars, area under a line, integrals~~ (done).
 
 **Units and expressions (r01 r02 r03 r05 r06 r10)**
 - ~~Units with spaces, %, ‰, mrad, ka/Ma, °C~~ (done; °C as an absolute temperature only).
 - ~~Step function, conditional expressions, tanh~~ (done).
 
-**Not attempted** — tables inside figures, maps, gradient fills, a rainbow colour map (deliberately absent).
+**Not attempted** — maps, gradient fills, a rainbow colour map (deliberately absent), 3-D drawings.
 
 The working notes with every item (G1–G59, per replica) are in `GAPS.md`.

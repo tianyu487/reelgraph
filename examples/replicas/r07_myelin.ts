@@ -66,6 +66,6 @@ export const myelin = diagram({
     axD: axes({ frame: 'd', x: { categories: ['control', 'OMR'] }, y: { ticks: 5, title: '# ventral swellings/100 µm' }, box: false }),
     method: label({ at: ['0 mm', '99.5 mm'], text: 'C, D: lines show median and interquartile range; {sigC:method_en}', size: 6, anchor: 'start', baseline: 'bottom' }),
 
-    letters: panelLabels({ of: ['picC', 'axC', 'axD'], format: 'A', size: 10, start: 1 }),
+    letters: panelLabels({ of: ['t', 'picC', 'axC', 'axD'], format: 'A', size: 10 }),
   },
 });

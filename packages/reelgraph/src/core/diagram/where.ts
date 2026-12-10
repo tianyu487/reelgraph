@@ -135,7 +135,8 @@ export function selectAndGroup(asset: DiagramAsset, err: (path: string, msg: str
   const hasWhere = (o: unknown) => !!o && typeof o === 'object' && ('where' in o || ('by' in o && (o as { type?: string }).type! in GROUPABLE));
   const anyObj = Object.values(asset.objects ?? {}).some(hasWhere);
   const anyFit = Object.values(asset.fits ?? {}).some((f) => !!f && typeof f === 'object' && 'where' in f);
-  if (!anyObj && !anyFit) return asset;
+  const anyIntegral = Object.values(asset.integrals ?? {}).some((f) => !!f && typeof f === 'object' && ('where' in f || (!!f.times && typeof f.times === 'object' && 'where' in f.times)));
+  if (!anyObj && !anyFit && !anyIntegral) return asset;
   const data: Record<string, TableView> = { ...(asset.data ?? {}) };
   const view = (path: string, name: unknown, where: unknown, id: string): string | null => {
     const table = typeof name === 'string' ? data[name] : undefined;
@@ -153,6 +154,27 @@ export function selectAndGroup(asset: DiagramAsset, err: (path: string, msg: str
     const { where, ...rest } = f as typeof f & { where: unknown };
     const key = view(`fits.${k}`, rest.data, where, `fit ${k}`);
     fits[k] = key ? { ...rest, data: key } : rest;
+  }
+
+  // integrals of tabulated data: the curve's rows (and the second curve's, `times.where`) as views
+  const integrals = asset.integrals ? { ...asset.integrals } : undefined;
+  for (const [k, f] of Object.entries(integrals ?? {})) {
+    if (!f || typeof f !== 'object') continue;
+    let spec = f as typeof f & { where?: unknown };
+    const original = spec.data;
+    if ('where' in spec) {
+      const { where, ...rest } = spec;
+      const key = view(`integrals.${k}`, rest.data, where, `integral ${k}`);
+      spec = key ? { ...rest, data: key } : rest;
+    }
+    if (spec.times && typeof spec.times === 'object' && 'where' in spec.times) {
+      const { where, ...trest } = spec.times as typeof spec.times & { where?: unknown };
+      // the second curve reads its own table (or the first curve's original, never the first one's view)
+      const from = trest.data ?? original;
+      const key = view(`integrals.${k}.times`, from, where, `integral ${k} times`);
+      spec = { ...spec, times: key ? { ...trest, data: key } : { ...trest, data: from } };
+    } else if (spec.times && typeof spec.times === 'object' && spec.times.data === undefined && spec.data !== original) spec = { ...spec, times: { ...spec.times, data: original } };
+    integrals![k] = spec;
   }
 
   const objects: DiagramAsset['objects'] = {};
@@ -269,5 +291,5 @@ export function selectAndGroup(asset: DiagramAsset, err: (path: string, msg: str
     });
     objects[id] = { ...dl, entries } as DiagramAsset['objects'][string];
   }
-  return { ...asset, data, fits, objects };
+  return { ...asset, data, fits, objects, ...(integrals ? { integrals } : {}) };
 }

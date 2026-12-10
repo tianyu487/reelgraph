@@ -4,7 +4,7 @@
  * or an expression, is checked for units, and is computed deterministically.
  */
 export { parseExpr, locate, namesIn, ExprError, FUNCTIONS, CONSTANTS, type Node, type Span } from './parse';
-export { analyze, compile, constValue, type Type, type Compiled } from './compile';
+export { analyze, compile, constValue, INTEGRAL_EPSREL, type Type, type Compiled } from './compile';
 export {
   UNITS,
   DIMENSIONLESS,
@@ -34,6 +34,7 @@ export {
   type OdeSpec,
   type FitSpec,
   type FitInfo,
+  type IntegralSpec,
 } from './model';
 export { formatValue, formatTemplate, formatWithUncertainty, FormatError, FIT_METHOD_TEXT } from './format';
 export { makeFrame, parseScale, constantQuantity, FrameError, type Frame, type FrameSpec, type BoxFrameSpec, type CellFrameSpec, type InsetFrameSpec, type ScaleFrameSpec, type AxisRange, type SameAxis, type FramePiece, type Scale, type PageUnit } from './frame';

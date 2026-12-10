@@ -8,7 +8,7 @@ Items marked **Done** have been fixed since; the replicas use the fix.
 - G3 `line` in a plot frame is not clipped to the box: a line from y=0 on a 5–20 axis ran below the box (the collision check did report it crossing the tick label). **Done:** a line in a plot frame with an end outside the box is an error; `clip: true` cuts it to the box.
 - G4 no confidence-interval format: the original writes "Coef., 47.2 / 95% CI = 46.1 to 48.7"; only value(uncertainty) exists. **Done:** `{k in unit:ci}` (95%; `ci99`…; `b` brackets, `r` range only), Student t with the fit's dof (normal with given σ), PDG rounding.
 - G5 no row filtering: points inside/outside the window and each side of the cutoff need their own CSV files (12 files for 6 panels). **Done:** `where` on objects and fits.
-- G6 six identical panels: only a TypeScript helper function avoids repeating 13 objects × 6 (and the editor/bake cannot write into helper-generated objects). Needs a panel template / facet.
+- G6 six identical panels: only a TypeScript helper function avoids repeating 13 objects × 6 (and the editor/bake cannot write into helper-generated objects). Needs a panel template / facet. **Done:** `facets` (one panel per group or table, written once; ids `key·group`, `[[name]]` templates, per-group `vars` and `over` patches); r01 is one facet now.
 - G7 '%' is not a unit; the column is unitless. **Done:** `%`, `‰`, `ppm` are units.
 - G8 '0 1/week' as a parameter start value fails with a confusing message; 'week^-1' works. **Done:** `0 1/week` is read as 0 week⁻¹.
 - G9 a fit cannot be named 'e' (reserved), the error is clear.
@@ -18,8 +18,8 @@ Items marked **Done** have been fixed since; the replicas use the fix.
 - B1 (bug, fixed) when the layout ran out of room only after measuring, `reelgraph figure` wrote a blank SVG/PNG and `check` passed: the error added by prepareDiagram was never read. Now reported (and only the layout error, not the frames that follow from it).
 - G11 units with a space ("mA cm^-2", as journals write them) are refused; 'mA/cm^2' works. Axis unit and tick strings the same. **Done:** a space between units multiplies (`mA cm^-2`); in expressions when the next unit has an exponent.
 - G12 per-group colours in a box plot need one boxplot and one CSV per group (no colour by group). **Done:** boxplot `colors` / `fills` per group; points `by`.
-- G13 no table object: the J–V parameters table inside panel d (Jsc, FF, Voc, PCE for two devices) cannot be drawn (only by placing 15 labels by hand).
-- G14 no integral of curves: the EQE gain "+0.53 mA cm⁻²" (∫ ΔEQE × photon flux) cannot be computed, so it is left out rather than typed. **Partly done:** adaptive Gauss–Kronrod (`integrate` in `numeric/quad.ts`) and exact integrals of tabulated curves and of their product; not yet an expression function `integral(…)` or a placeholder, so the EQE gain is still left out.
+- G13 no table object: the J–V parameters table inside panel d (Jsc, FF, Voc, PCE for two devices) cannot be drawn (only by placing 15 labels by hand). **Done:** `table` (text templates from the model, decimal alignment, journal rules, swatches); r02 d has its parameter table.
+- G14 no integral of curves: the EQE gain "+0.53 mA cm⁻²" (∫ ΔEQE × photon flux) cannot be computed, so it is left out rather than typed. **Done:** `integral(f, x, a, b)` in expressions and `integrals` of tabulated curves (exact for the lines through the rows); r02 e shows the gain (photon flux taken constant, as noted in the file).
 - G15 no inset in a panel: the device photo inside a (and the device schematic inside g/h) needs a frame placed relative to another panel's box; imageFrame takes page mm or a whole cell. **Done:** inset frames: `frame({ inset: { in, box: [left, top, width, height] } })` in fractions of the parent's box; `imageFrame(img, { inset })` (r02's device photo, r06's density insets).
 - G16 the figure's third row (g–j: EQE with an inset cross-section drawing, reflectance, tandem EQE, J–V with table) was not redone: the inset schematic is a free drawing (polygons, circles) that the replica would have to place by hand.
 - G17 the colour audit compares series across different panels (jvHba in a vs eqeOne in e), where nobody needs to tell them apart; it should compare within a panel (frame) or legend. **Done:** colours are compared only within a plot area (frames sharing a box) or a legend.
@@ -33,7 +33,7 @@ Items marked **Done** have been fixed since; the replicas use the fix.
 ## r04 black hole (p37 Fig. 2, astronomy)
 - G22 no step (histogram-style) line for binned spectra; dataLine joins the points. **Done:** dataLine `step: 'mid' | 'pre' | 'post'` (r04's spectrum).
 - G23 no star (or triangle) marker; only circle, square, cross. **Done:** `star` (and triangle, diamond) markers.
-- G24 symbols in $…$ are set in the TeX serif italic, while the text is Arimo: journals set z, f_ν, λ in the sans italic of the text.
+- G24 symbols in $…$ are set in the TeX serif italic, while the text is Arimo: journals set z, f_ν, λ in the sans italic of the text. **Done:** formulas are set in Arimo (italic symbols, upright digits and \mathrm, TeX spacing) by default (`style.math: 'sans'`); \frac, \sqrt and the like still fall back to TeX.
 - G25 shading an x interval over the full height needs a rect with centre and size in data units; no x-span / y-span object. **Done:** `span({ x: [a, b] })` / `y` (r04's windows).
 
 ## r05 Arabia (p12 Fig. 1, palaeoclimate / earth science)
@@ -49,7 +49,7 @@ Items marked **Done** have been fixed since; the replicas use the fix.
 - G35 no thousands separator in tick numbers (journal style "8,000"). **Done:** a leading comma in `format` (',.0f'), or `format: ','` on an axis.
 - G36 no italic in plain text (Homo erectus, Australopithecus) except through $…$, which changes the font. **Done:** `<i>…</i>` in any text, set in Arimo Italic.
 - G37 colour by value (C4 fraction on a continuous colour map) needs binning into separate CSVs. **Done:** points `colorBy` (colour map by value), `colorbar({ of })` for them.
-- G38 the twin y axis of g (U–Th and U–Pb frequencies) was not redone.
+- G38 the twin y axis of g (U–Th and U–Pb frequencies) was not redone. **Done:** a second frame `gR` in cell g with the y axis on the right (U–Th frequency, a step line).
 
 ## r06 insects (p33 Fig. 3, ecology)
 - G39 no maps or outlines (the Peru and Kenya silhouettes), see also the 26 map panels of the census.
@@ -61,7 +61,7 @@ Items marked **Done** have been fixed since; the replicas use the fix.
 - G42 no summary marks over a strip plot (mean ± SD or median with IQR as a line and whiskers): the original's black bars cannot be drawn from the data. **Done:** `summary` (mean ± SD / SEM / 95% CI, median with IQR) (r07).
 - G44 panel letters only for axes and pictures: the timeline (A) gets no letter (here B–D only). **Done** in effect: a timeline in a plot frame with hidden axes gets its letter (r09's a).
 - G45 `events` always puts markers pointing down with labels above: the original has the bar on top and the markers below it, labels underneath. **Done:** events `side: 'below'` (r07).
-- G46 no rotated side labels with braces ("dorsal"/"ventral" brackets, "+mtz"/"−OMR" boxes along the image rows).
+- G46 no rotated side labels with braces ("dorsal"/"ventral" brackets, "+mtz"/"−OMR" boxes along the image rows). **Done (braces):** `brace({ from, to, side, text })` (curly or square, text turned along a vertical brace); the boxes along image rows remain labels.
 - (fine) zoom outlines and magnified regions, two-channel images with magenta, P values from the data all worked.
 
 ## r08 training curves (p25 Fig. 1, computer science / ML)
@@ -73,7 +73,7 @@ Items marked **Done** have been fixed since; the replicas use the fix.
 - B2 (bug, fixed) `node({ width })` is the box width in mm but is also read as the line width in pt: a 52 mm box was drawn with a 52 pt outline and the preset check reported "最粗的是 52 pt". Same for bars and box plots (`width` 0.5 in data units became a 0.5 pt line). Now `width` is the size for bars, boxplot, node and icon, and `lineWidth` their line width.
 - G49 no line through the points of each group (dumbbells / connected categories): dataLine joins every row of a table, so the lines between school levels were left out. **Done:** `by` on dataLine: one line per group.
 - G50 no rotated category labels (Higher, Lower… at 45°) and no group brackets under the axis (Private, Regular public, PE, HPE): the group names were placed as plain labels. **Done:** axis `rotate: 45` for category labels, `groups: [{ text, from, to }]` brackets under them.
-- G52 objects on the page are not part of the layout: the time arrow and boxes of a had to become a frame in its own grid row (with an invisible axes object just to get a panel letter).
+- G52 objects on the page are not part of the layout: the time arrow and boxes of a had to become a frame in its own grid row (with an invisible axes object just to get a panel letter). **Done in part:** `panelLabels` can name a frame (r09's a, r07's A need no invisible axes); page objects still need a frame in a cell.
 - (G20 again) legend title "Gender" (done); book and abacus icons in a (Bioicons could supply them) not added.
 
 ## r10 iodine (p40 Fig. 3, electrochemistry)

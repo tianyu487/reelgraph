@@ -40,6 +40,9 @@ import { COLORMAPS, colourAt, type ColormapName } from './colormaps';
 import { contourLines } from './contour';
 import { boxStats, quantile7 } from './boxstats';
 import { compileSignificance, fillSignificance } from './significance';
+import { compileTable } from './table';
+import { layoutSansMath, sansMath, type SansRun } from './sansmath';
+import { expandFacets } from './facet';
 import { applyLayout, guessMargins, resolveInsets, withTitles, type Margins, type TitleOffsets } from './layout';
 import { decodeImage, fullScale, pngDataUri, renderWindow, type ChannelPlan, type DecodedImage } from './raster';
 import { insetCoverMessage, insetCovers, segmentHitsBox, segmentsCross, segmentsOf, textCollisions, type TextRecord } from './audit';
@@ -412,7 +415,7 @@ export function markerPath(marker: Marker, x: number, y: number, R: number, n: (
 /** Objects whose `width` is a size (data units or mm), not a line width. */
 const SIZED = new Set(['bars', 'boxplot', 'summary', 'node', 'icon']);
 
-const ANCHOR = /^([\p{L}_][\p{L}\p{N}_]*)\.([\p{L}_][\p{L}\p{N}_]*)$/u;
+const ANCHOR = /^([\p{L}_][\p{L}\p{N}_·]*)\.([\p{L}_][\p{L}\p{N}_]*)$/u;
 
 function intersects(a: Box, b: Box) {
   return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
@@ -423,7 +426,16 @@ function intersects(a: Box, b: Box) {
  * guessed margins; prepareDiagram measures what each cell draws outside its data area and compiles again
  * until the boxes settle (`layout.done`).
  */
-export function compileDiagram(source: DiagramAsset, options: { margins?: Record<string, Margins>; titles?: TitleOffsets } = {}): CompiledDiagram {
+export function compileDiagram(input: DiagramAsset, options: { margins?: Record<string, Margins>; titles?: TitleOffsets } = {}): CompiledDiagram {
+  // facets first: the layout places the frames they make (later rounds get the expanded asset as `source`)
+  const facetErrors: string[] = [];
+  const source = input.facets ? expandFacets(input, (p, m) => facetErrors.push(`${p}：${m}`)) : input;
+  const c0 = compileLaidOut(source, options);
+  if (facetErrors.length) c0.errors.unshift(...facetErrors);
+  return c0;
+}
+
+function compileLaidOut(source: DiagramAsset, options: { margins?: Record<string, Margins>; titles?: TitleOffsets }): CompiledDiagram {
   const cellFrames = Object.entries(source.frames ?? {}).filter(([, f]) => f && 'cell' in f);
   if (!source.layout) {
     const c = compileAsset(source);
@@ -461,7 +473,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   if (!(size.width > 0 && size.height > 0)) err('size', '画幅的宽和高必须是正数');
   if (size.unit !== 'mm') err('size.unit', '画幅单位目前只支持 mm');
 
-  const model = compileModel({ params: asset.params, derived: asset.derived, odes: asset.odes, fits: asset.fits, data: asset.data });
+  const model = compileModel({ params: asset.params, derived: asset.derived, odes: asset.odes, fits: asset.fits, integrals: asset.integrals, data: asset.data });
   model.errors.forEach((e) => errors.push(e.message));
   /** Whether a quantity comes from a differential equation (directly or through others). */
   const memo = new Map<string, boolean>();
@@ -649,6 +661,54 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     return groups;
   };
 
+  /** The sample of an object in a legend row (or a table swatch): `sw` mm wide, `half` mm above and below `cy`. */
+  function legendSample(t: DiagramObject, x: number, cy: number, sw: number, half: number, out: Out) {
+      const ts = strokeStyle(t);
+      if (t.type === 'points') {
+        // the same marker, at its size
+        const R = ((t.size ?? 3.4) * PT) / 2;
+        const cx = x + sw / 2;
+        const marker = (t.marker ?? 'circle') as Marker;
+        const fill = colour(t.fill) ?? ts.stroke;
+        const d = markerPath(marker, cx, cy, R, n);
+        const edge = t.edge !== undefined ? { stroke: colour(t.edge), width: (t.edgeWidth ?? 0.5) * PT } : { stroke: 'none' };
+        if (t.yerr !== undefined) {
+          // a sample error bar through the marker, as tall as two markers
+          const e: [number, number][] = [[cx, cy - 2 * R], [cx, cy + 2 * R]];
+          out.item({ ...ts, d: `${polyline(e)}M${n(cx - R)} ${n(cy - 2 * R)}H${n(cx + R)}M${n(cx - R)} ${n(cy + 2 * R)}H${n(cx + R)}`, fill: 'none' });
+        }
+        if (t.xerr !== undefined) {
+          // a horizontal one, as wide as two markers each side (within the sample width)
+          const w = Math.min(2 * R, sw / 2);
+          const e: [number, number][] = [[cx - w, cy], [cx + w, cy]];
+          out.item({ ...ts, d: `${polyline(e)}M${n(cx - w)} ${n(cy - R)}V${n(cy + R)}M${n(cx + w)} ${n(cy - R)}V${n(cy + R)}`, fill: 'none' });
+        }
+        out.item(LINE_MARKERS.has(marker) ? { ...ts, d, fill: 'none' } : { ...ts, ...edge, d, fill: t.colorBy ? '#9A9A9A' : fill });
+        out.extend([[cx - R, cy - R], [cx + R, cy + R]]);
+      } else if (t.type === 'span') {
+        // a shaded interval: a small box filled as it is
+        const r: [number, number][] = [[x, cy - half], [x + sw, cy - half], [x + sw, cy + half], [x, cy + half]];
+        out.item({ d: polyline(r, true), fill: colour(t.fill) ?? '#E6E6E6', opacity: t.opacity, stroke: t.stroke ? ts.stroke : 'none', width: ts.width });
+        out.extend(r, 0);
+      } else if (t.type === 'band' || t.type === 'bars' || t.type === 'histogram' || (t.fill && t.fill !== 'none')) {
+        // filled things (bands, bars, areas): a small box filled as they are
+        const r: [number, number][] = [[x, cy - half], [x + sw, cy - half], [x + sw, cy + half], [x, cy + half]];
+        const filled = t.type === 'band' || t.type === 'bars' || t.type === 'histogram';
+        out.item(
+          filled
+            ? { d: polyline(r, true), fill: bandFill(t), opacity: t.opacity ?? (t.type === 'band' ? 0.25 : undefined), stroke: t.type !== 'band' && t.stroke ? ts.stroke : 'none', width: ts.width }
+            : { ...ts, d: polyline(r, true) },
+        );
+        out.extend(r, ts.width! / 2);
+      } else {
+        const l: [number, number][] = [[x, cy], [x + sw, cy]];
+        out.item({ ...ts, d: polyline(l), fill: 'none' });
+        out.extend(l, ts.width! / 2);
+      }
+    }
+
+  const quietOut: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
+
   // ---- text ---------------------------------------------------------------------
   const textOf = (path: string, template: string | undefined) => {
     if (template === undefined) return null;
@@ -691,10 +751,41 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     const color = colour(ts.color) ?? colour(style.stroke) ?? '#000000';
     // placeholders are filled in plain text only: inside $…$ braces belong to TeX
     const segments = splitMath(template).map((seg, i) => (i % 2 === 0 ? formatTemplate(fillSignificance(seg.includes('{icons:credit}') ? seg.split('{icons:credit}').join(iconCredit()) : seg, sigRegistry), model, v) : seg));
-    const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; inkUp?: number; inkDown?: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[]; rise?: number; size?: number; italic?: boolean }[] = [];
+    const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; inkUp?: number; inkDown?: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[]; rise?: number; size?: number; italic?: boolean; weight?: number }[] = [];
     out.textSize(size / PT);
     segments.forEach((seg, i) => {
       if (!seg) return;
+      // a formula in the text font (sansmath.ts), unless it needs TeX
+      const sm = i % 2 === 1 && (style.math ?? 'sans') === 'sans' ? sansMath(seg, { weight }) : null;
+      if (sm) {
+        const fam = ts.family ?? 'sans';
+        const shapedOf = (r: SansRun) => shapeText(r.text, { family: fam, weight: r.bold ? 700 : weight, size: size * r.scale, italic: r.italic });
+        const { runs, width } = layoutSansMath(sm, (r) => shapedOf(r).width / size);
+        // each piece advances by the gap to the next run's x (negative for a superscript stacked over a subscript)
+        if (runs.length && runs[0].x) pieces.push({ kind: 'text', width: runs[0].x * size, ascent: 0, descent: 0 });
+        runs.forEach((r, k) => {
+          const sh = shapedOf(r);
+          const rise = r.rise * size;
+          const next = k + 1 < runs.length ? runs[k + 1].x : width;
+          pieces.push({
+            kind: 'text',
+            width: (next - r.x) * size,
+            ascent: Math.max(0, sh.ascent * 0.8 + rise),
+            descent: Math.max(0, sh.descent * 0.7 - rise),
+            inkUp: -sh.inkTop + rise,
+            inkDown: sh.inkBottom - rise,
+            d: sh.d,
+            content: r.text,
+            xs: sh.xs,
+            rise,
+            size: size * r.scale,
+            italic: r.italic,
+            weight: r.bold ? 700 : weight,
+          });
+        });
+        if (!runs.length && width) pieces.push({ kind: 'text', width: width * size, ascent: 0, descent: 0 });
+        return;
+      }
       if (i % 2 === 1) {
         const box = typeset(seg);
         const s = size / 1000;
@@ -743,7 +834,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             d: p.d,
             transform: `${turn}translate(${n(x)} ${n(by - (p.rise ?? 0))})`,
             fill: color,
-            text: { content: p.content!, xs: p.xs!, family: familyName(ts.family ?? 'sans'), weight, size: p.size ?? size, ...(p.italic ? { italic: true } : {}) },
+            text: { content: p.content!, xs: p.xs!, family: familyName(ts.family ?? 'sans'), weight: p.weight ?? weight, size: p.size ?? size, ...(p.italic ? { italic: true } : {}) },
           });
         }
       } else {
@@ -1370,6 +1461,49 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           };
         break;
       }
+      case 'brace': {
+        const a = point(`${path}.from`, o.from, f, deps);
+        const b = point(`${path}.to`, o.to, f, deps);
+        const SIDES = ['left', 'right', 'above', 'below'];
+        if (!SIDES.includes(o.side)) err(`${path}.side`, `side 写 ${SIDES.join('、')} 之一（竖直的用 left/right，水平的用 above/below）`);
+        if (o.shape !== undefined && o.shape !== 'brace' && o.shape !== 'bracket') err(`${path}.shape`, "shape 写 'brace'（花括号）或 'bracket'（方括号）");
+        const depth = o.depth ?? 1.6;
+        const gap = o.gap ?? 0.8;
+        if (!(depth > 0)) err(`${path}.depth`, 'depth 是括号的深度（mm），要大于 0');
+        if (!(gap >= 0)) err(`${path}.gap`, 'gap 是括号和文字的距离（mm），不小于 0');
+        const text = o.text === undefined ? null : textOf(`${path}.text`, o.text);
+        if (a && b && SIDES.includes(o.side))
+          draw = (v, an, out) => {
+            const p = a(v, an);
+            const q = b(v, an);
+            const vertical = o.side === 'left' || o.side === 'right';
+            if (vertical ? Math.abs(p[0] - q[0]) > 1e-6 : Math.abs(p[1] - q[1]) > 1e-6)
+              throw new Error(`${path}：side 是 ${o.side}，from 和 to 要在一条${vertical ? '竖' : '横'}线上（${vertical ? 'x' : 'y'} 相同）`);
+            // local coordinates: u along the stretch (from the smaller page coordinate), n outwards
+            const lo = vertical ? Math.min(p[1], q[1]) : Math.min(p[0], q[0]);
+            const L = vertical ? Math.abs(p[1] - q[1]) : Math.abs(p[0] - q[0]);
+            if (!(L > 0)) throw new Error(`${path}：from 和 to 是同一点`);
+            const out_ = o.side === 'left' || o.side === 'above' ? -1 : 1;
+            const base = vertical ? p[0] : p[1];
+            const at = (u: number, nn: number): [number, number] => (vertical ? [base + out_ * nn, lo + u] : [lo + u, base + out_ * nn]);
+            const P = (u: number, nn: number) => at(u, nn).map(n).join(' ');
+            const h = depth / 2;
+            const r = Math.min(h, L / 4);
+            const d =
+              o.shape === 'bracket'
+                ? `M${P(0, 0)}L${P(0, depth)}L${P(L, depth)}L${P(L, 0)}`
+                : `M${P(0, 0)}Q${P(0, h)} ${P(r, h)}L${P(L / 2 - r, h)}Q${P(L / 2, h)} ${P(L / 2, depth)}Q${P(L / 2, h)} ${P(L / 2 + r, h)}L${P(L - r, h)}Q${P(L, h)} ${P(L, 0)}`;
+            out.item({ ...st, d, fill: 'none' });
+            out.extend([at(0, 0), at(L, depth)], st.width! / 2);
+            out.anchor('tip', at(L / 2, depth));
+            if (text !== null) {
+              const t = at(L / 2, depth + gap);
+              if (vertical) drawText(text, v, t, o, out, { anchor: 'middle', baseline: 'bottom', rotate: o.side === 'left' ? -90 : 90 });
+              else drawText(text, v, t, o, out, { anchor: 'middle', baseline: o.side === 'above' ? 'bottom' : 'top' });
+            }
+          };
+        break;
+      }
       case 'polyline': {
         const pts = (o.points ?? []).map((p, i) => point(`${path}.points[${i}]`, p, f, deps));
         if (pts.length < 2) err(`${path}.points`, '至少要两个点');
@@ -1632,7 +1766,18 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             // a zero vector (no friction when μ = 0) has no arrow, so it gets no label either
             const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
             if (text && L > 0) {
-              drawText(text, v, [q[0] + ((q[0] - p[0]) / L) * 2, q[1] + ((q[1] - p[1]) / L) * 2], o, out, { anchor: 'middle' });
+              const side = o.textAt ?? 'tip';
+              if (side === 'tip') drawText(text, v, [q[0] + ((q[0] - p[0]) / L) * 2, q[1] + ((q[1] - p[1]) / L) * 2], o, out, { anchor: 'middle' });
+              else {
+                // beside the middle of the shaft: the text's box 1.2 mm clear of it, on the side asked (left of the direction on the page)
+                const ux = (q[0] - p[0]) / L;
+                const uy = (q[1] - p[1]) / L;
+                const [nx, ny] = side === 'left' ? [uy, -ux] : [-uy, ux];
+                const probe = drawText(text, v, [0, 0], o, quietOut, { anchor: 'middle', baseline: 'middle' });
+                const half = Math.abs(nx) * (probe.x1 - probe.x0) / 2 + Math.abs(ny) * (probe.y1 - probe.y0) / 2;
+                const m: [number, number] = [(p[0] + q[0]) / 2 + nx * (1.2 + half), (p[1] + q[1]) / 2 + ny * (1.2 + half)];
+                drawText(text, v, m, o, out, { anchor: 'middle', baseline: 'middle' });
+              }
             }
           };
         break;
@@ -1648,6 +1793,27 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             out.anchor('left', [box.x0, (box.y0 + box.y1) / 2]);
             out.anchor('right', [box.x1, (box.y0 + box.y1) / 2]);
           };
+        break;
+      }
+      case 'table': {
+        // rows and columns of text templates, journal-style rules: table.ts
+        const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
+        const tab = compileTable({
+          id: path.replace(/^objects\./, ''),
+          path,
+          o,
+          at: point(`${path}.at`, o.at, f, deps),
+          st: { ...strokeStyle(o), fill: 'none' },
+          err,
+          textOf,
+          // decimal columns have no $…$, so the whole template is plain text
+          fill: (t, v) => formatTemplate(fillSignificance(t, sigRegistry), model, v),
+          drawText: (t, v, at, ts, out, d) => drawText(t, v, at, ts, out as Out, d),
+          measureText: (t, v, ts) => drawText(t, v, [0, 0], ts, quiet, { anchor: 'start', baseline: 'baseline' }),
+          target: (name) => asset.objects?.[name] as DiagramObject | undefined,
+          sample: (of, box, out) => legendSample(asset.objects[of] as DiagramObject, box.x0, (box.y0 + box.y1) / 2, box.x1 - box.x0, (box.y1 - box.y0) / 2, out as Out),
+        });
+        if (tab) draw = tab as Draw;
         break;
       }
       case 'span': {
@@ -3185,10 +3351,13 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         // axes of that column, on one line per row just above the highest thing drawn in that row
         const ids = Array.isArray(o.of) ? o.of : [];
         if (!ids.length) err(`${path}.of`, "要列出各面板的坐标轴对象，例如 of: ['axA', 'axB']");
+        // a panel is named by its axes or picture, or by its frame (a schematic or timeline panel without axes)
+        const frameBox = (id: string) => (asset.objects[id] === undefined && frames.get(id)?.box) || null;
         for (const [i, id] of ids.entries()) {
+          if (frameBox(id)) continue;
           const t = asset.objects[id] as DiagramObject | undefined;
           const tf = t && 'frame' in t && t.frame !== undefined ? asset.frames?.[t.frame as string] : undefined;
-          if (!t || (t.type !== 'axes' && t.type !== 'picture') || !tf || !('box' in tf)) err(`${path}.of[${i}]`, `${id} 不是数据坐标系上的坐标轴（axes）或图像（picture）`);
+          if (!t || (t.type !== 'axes' && t.type !== 'picture') || !tf || !('box' in tf)) err(`${path}.of[${i}]`, `${id} 不是数据坐标系上的坐标轴（axes）、图像（picture），也不是有框的坐标系（frame）`);
           else deps.push(id);
         }
         const fmt = o.format ?? 'a';
@@ -3205,7 +3374,11 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const size = o.size ?? Math.max(8, (style.textSize ?? 9) + 1);
         if (m && ids.length)
           draw = (v, an, out) => {
-            const at = ids.map((id) => ({ top: an[`${id}.topLeft`], reach: an[`${id}.reach`] }));
+            const at = ids.map((id) => {
+              const B = frameBox(id);
+              // a frame: its box's corner, and whatever is drawn in it reaches no further left or up than that
+              return B ? { top: [B.x0, B.y0] as [number, number], reach: [B.x0, B.y0] as [number, number] } : { top: an[`${id}.topLeft`], reach: an[`${id}.reach`] };
+            });
             if (at.some((a) => !a.top || !a.reach)) throw new Error(`${path}：坐标轴还没画出来`);
             const same = (p: number, q: number) => Math.abs(p - q) < 1e-6;
             ids.forEach((_, i) => {
@@ -3255,54 +3428,10 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             rows.forEach(({ target, partner, text }, i) => {
               const cy = y + rowH * (i + first + 0.5);
               // a partner (`with`) first, underneath: a line through the marker
-              if (partner) sample(partner, x, cy);
-              sample(target!, x, cy);
+              if (partner) legendSample(partner, x, cy, sw, rowH * 0.3, out);
+              legendSample(target!, x, cy, sw, rowH * 0.3, out);
               drawText(text!, v, [x + sw + 1.5, cy], { ...o, size }, out, { anchor: 'start', baseline: 'middle' });
             });
-            function sample(t: DiagramObject, x: number, cy: number) {
-              const ts = strokeStyle(t);
-              if (t.type === 'points') {
-                // the same marker, at its size
-                const R = ((t.size ?? 3.4) * PT) / 2;
-                const cx = x + sw / 2;
-                const marker = (t.marker ?? 'circle') as Marker;
-                const fill = colour(t.fill) ?? ts.stroke;
-                const d = markerPath(marker, cx, cy, R, n);
-                const edge = t.edge !== undefined ? { stroke: colour(t.edge), width: (t.edgeWidth ?? 0.5) * PT } : { stroke: 'none' };
-                if (t.yerr !== undefined) {
-                  // a sample error bar through the marker, as tall as two markers
-                  const e: [number, number][] = [[cx, cy - 2 * R], [cx, cy + 2 * R]];
-                  out.item({ ...ts, d: `${polyline(e)}M${n(cx - R)} ${n(cy - 2 * R)}H${n(cx + R)}M${n(cx - R)} ${n(cy + 2 * R)}H${n(cx + R)}`, fill: 'none' });
-                }
-                if (t.xerr !== undefined) {
-                  // a horizontal one, as wide as two markers each side (within the sample width)
-                  const w = Math.min(2 * R, sw / 2);
-                  const e: [number, number][] = [[cx - w, cy], [cx + w, cy]];
-                  out.item({ ...ts, d: `${polyline(e)}M${n(cx - w)} ${n(cy - R)}V${n(cy + R)}M${n(cx + w)} ${n(cy - R)}V${n(cy + R)}`, fill: 'none' });
-                }
-                out.item(LINE_MARKERS.has(marker) ? { ...ts, d, fill: 'none' } : { ...ts, ...edge, d, fill: t.colorBy ? '#9A9A9A' : fill });
-                out.extend([[cx - R, cy - R], [cx + R, cy + R]]);
-              } else if (t.type === 'span') {
-                // a shaded interval: a small box filled as it is
-                const r: [number, number][] = [[x, cy - rowH * 0.3], [x + sw, cy - rowH * 0.3], [x + sw, cy + rowH * 0.3], [x, cy + rowH * 0.3]];
-                out.item({ d: polyline(r, true), fill: colour(t.fill) ?? '#E6E6E6', opacity: t.opacity, stroke: t.stroke ? ts.stroke : 'none', width: ts.width });
-                out.extend(r, 0);
-              } else if (t.type === 'band' || t.type === 'bars' || t.type === 'histogram' || (t.fill && t.fill !== 'none')) {
-                // filled things (bands, bars, areas): a small box filled as they are
-                const r: [number, number][] = [[x, cy - rowH * 0.3], [x + sw, cy - rowH * 0.3], [x + sw, cy + rowH * 0.3], [x, cy + rowH * 0.3]];
-                const filled = t.type === 'band' || t.type === 'bars' || t.type === 'histogram';
-                out.item(
-                  filled
-                    ? { d: polyline(r, true), fill: bandFill(t), opacity: t.opacity ?? (t.type === 'band' ? 0.25 : undefined), stroke: t.type !== 'band' && t.stroke ? ts.stroke : 'none', width: ts.width }
-                    : { ...ts, d: polyline(r, true) },
-                );
-                out.extend(r, ts.width! / 2);
-              } else {
-                const l: [number, number][] = [[x, cy], [x + sw, cy]];
-                out.item({ ...ts, d: polyline(l), fill: 'none' });
-                out.extend(l, ts.width! / 2);
-              }
-            }
           };
         break;
       }

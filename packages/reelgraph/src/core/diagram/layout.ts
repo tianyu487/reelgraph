@@ -241,7 +241,8 @@ export function measureMargins(
       const letters = (scene.texts ?? []).filter((t) => t.id === id);
       o.of.forEach((target, k) => {
         const t = asset.objects[target] as { frame?: string } | undefined;
-        add(t?.frame ? cellOfFrame[t.frame] : undefined, letters[k]?.box);
+        // a letter naming a frame directly belongs to that frame's cell
+        add(t?.frame ? cellOfFrame[t.frame] : !t ? cellOfFrame[target] : undefined, letters[k]?.box);
       });
       continue;
     }

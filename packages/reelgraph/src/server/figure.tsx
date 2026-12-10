@@ -73,7 +73,8 @@ async function fontFaceRules(scene: Scene): Promise<string> {
       const font = fontkit.create(raw instanceof Uint8Array ? raw : new Uint8Array(raw));
       const ttf = staticSubset(font as Parameters<typeof staticSubset>[0], weight, mine, staticName(family, weight, italic));
       const range = mine.map((ch) => `U+${ch.codePointAt(0)!.toString(16)}`).join(',');
-      rules.push(`@font-face{font-family:'${staticName(family, weight, italic)}';src:url(data:font/ttf;base64,${Buffer.from(ttf).toString('base64')}) format('truetype');unicode-range:${range};}`);
+      // declared italic, so the renderer uses this face as is (no slanting a face it takes for upright)
+      rules.push(`@font-face{font-family:'${staticName(family, weight, italic)}';${italic ? 'font-style:italic;' : ''}src:url(data:font/ttf;base64,${Buffer.from(ttf).toString('base64')}) format('truetype');unicode-range:${range};}`);
     }
   }
   return rules.length ? `  <style>${rules.join('')}</style>` : '';

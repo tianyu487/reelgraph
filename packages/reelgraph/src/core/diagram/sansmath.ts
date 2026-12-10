@@ -1,0 +1,731 @@
+/**
+ * Formulas in the text font (GAPS.md G24): the common subset of TeX found in figure labels, set the way
+ * Nature, Cell and Science set symbols, in the italic of the text font (Arimo, Arial's metrics) instead of
+ * MathJax's New Computer Modern serif. Anything outside the subset returns null: the caller then falls back
+ * to MathJax (math.ts), so nothing is ever drawn wrongly, only in the other style.
+ *
+ * Conventions (ISO 80000-2, which IUPAC and NIST follow, and TeX's own defaults):
+ * - Latin letters italic (variables); \mathrm{…}, \mathsf{…}, \text{…} upright (labels such as V_\mathrm{OC}).
+ * - Greek: lower case italic (a Greek variable is a variable: ISO; also TeX's default), upper case upright
+ *   (TeX's default; ISO). \mathrm{\mu}, \upmu, \mathit{\Gamma} switch. Literal Greek letters follow the same rule.
+ * - Digits, punctuation, operators and relations upright; '-' is the minus sign U+2212; ' is the prime U+2032 and
+ *   ^\circ the degree sign, both at text size (the text font's ′ and ° are already raised).
+ * - π, e, i, d are italic as TeX writes them; write \mathrm{e}, \mathrm{d}x where the upright ISO form is wanted.
+ * - Spacing between atoms is TeX's table (The TeXbook ch. 18, tex.web math_spacing): thin 3 mu, medium 4 mu,
+ *   thick 5 mu (1 mu = 1/18 em of the current style), with binary operators turned unary at the start, after an
+ *   operator, relation, opening bracket or punctuation; the medium and thick spaces are dropped inside scripts.
+ * - Scripts: 0.7 of the text size (as the plain-text superscripts of build.ts), second-level scripts 0.5 (TeX's
+ *   5/10). A superscript is raised 0.36 em, a subscript lowered 0.14 em (build.ts's SUP_RISE, SUB_DROP); with
+ *   both, the subscript goes down until 4 rule thicknesses (TeX's 4θ, θ = 0.04 em) separate a cap-height
+ *   subscript from the superscript. After the scripts, TeX's \scriptspace (0.05 em).
+ * - Italic correction (TeX's δ): after an italic letter whose ink runs past its advance, that overhang is added
+ *   (the superscript is shifted by it; with a subscript alone it is not, and between two italic letters it is
+ *   not either, as TeX does for a text font: the pair is shaped together, with the font's kerning).
+ * - Symbols the bundled Arimo subsets lack (≤ ≥ ≈ ≠ ≡ ∝ ∞ ∂ ∇ → ← ↔ ∈ ⊥ ∥ ≪ ≫ ⋯) come from Noto Sans SC, whose
+ *   advances are a full em: their side bearings are set to Arimo's '=' and the symmetric ones are centred on
+ *   Arimo's maths axis (the middle of its minus sign), the other relations moved by the axis difference.
+ *   ∓, ∘, ∼, ≃, ∗, ℏ, ⟨⟩, ‖ are in no bundled file: such formulas fall back.
+ *
+ * Every number about a glyph below was read from the font files with fontkit; tests/sansmath.test.ts reads
+ * them again and fails if a font changes.
+ */
+
+/** A piece of text in one style, as shapeText draws it. */
+export interface SansRun {
+  text: string;
+  italic: boolean;
+  /** \mathbf, \textbf: weight 700. */
+  bold: boolean;
+  /** Font size relative to the formula's: 1, 0.7 (scripts), 0.5 (scripts of scripts). */
+  scale: number;
+  /** Baseline shift, em of the formula's size, upward. */
+  rise: number;
+  script: 'base' | 'sup' | 'sub' | 'supsup' | 'supsub' | 'subsup' | 'subsub';
+}
+
+/** A run, a horizontal space (em of the formula's size, may be negative), or the scripts of an atom. */
+export type SansItem =
+  | ({ kind: 'run' } & SansRun)
+  | { kind: 'kern'; em: number }
+  | { kind: 'scripts'; sub: SansItem[] | null; sup: SansItem[] | null; /** where the superscript starts, after the subscript's start (em) */ supShift: number };
+
+export interface SansMath {
+  items: SansItem[];
+}
+
+/** A run placed: x from the start of the formula, em of the formula's size. */
+export interface PlacedSansRun extends SansRun {
+  x: number;
+}
+
+// ---- constants -----------------------------------------------------------------------------------
+
+/** Script sizes per level (text, script, scriptscript). */
+export const SANS_SCRIPT_SCALE = [1, 0.7, 0.5] as const;
+/** Superscript raise and subscript drop, em of the parent's size (as build.ts's plain-text scripts). */
+export const SANS_SUP_RISE = 0.36;
+export const SANS_SUB_DROP = 0.14;
+/** TeX's default rule thickness θ (cmex10 \fontdimen8), em: scripts are kept 4θ apart. */
+const RULE = 0.04;
+/** Arimo's cap height = digit height (OS/2 capHeight, '1'), em. */
+const ARIMO_CAP = 0.688;
+/** Subscript drop when there is a superscript too: a cap-height subscript stays 4θ below the superscript. */
+export const SANS_SUBSUP_DROP = Math.max(SANS_SUB_DROP, SANS_SCRIPT_SCALE[1] * ARIMO_CAP + 4 * RULE - SANS_SUP_RISE);
+/** TeX's \scriptspace (0.5 pt at 10 pt), em of the formula's size. */
+export const SANS_SCRIPT_SPACE = 0.05;
+/** 1 mu, em of the current style. */
+const MU = 1 / 18;
+/** Arimo's word space (hmtx of U+0020: 569/2048), em: "\ " and "~". */
+export const ARIMO_SPACE = 569 / 2048;
+
+/** Per weight (400, 700; interpolated between) metrics read from the fonts, em. */
+interface WeightMetrics {
+  /** Middle of Arimo's minus sign: the maths axis. */
+  axis: number;
+  /** Middle of Noto Sans SC's minus sign. */
+  notoAxis: number;
+  /** Arimo '=' left side bearing: the side bearing given to the Noto symbols. */
+  sb: number;
+  /** Arimo italic: ink beyond the advance (italic correction), letters with none omitted. */
+  ic: Record<string, number>;
+  /** Noto Sans SC symbols: [left bearing, right bearing, ink bottom, ink top]; advance 1 em. */
+  noto: Record<string, [number, number, number, number]>;
+}
+
+export const SANS_METRICS: Record<400 | 700, WeightMetrics> = {
+  400: {
+    axis: 0.3325,
+    notoAxis: 0.369,
+    sb: 0.0488,
+    ic: {
+      C: 0.0054, E: 0.0093, F: 0.0469, H: 0.001, J: 0.0078, K: 0.0366, N: 0.0005, T: 0.0591, U: 0.0049, V: 0.0776, W: 0.0786, X: 0.0313, Y: 0.0601, Z: 0.0278,
+      d: 0.0264, f: 0.0864, i: 0.0225, j: 0.0229, k: 0.042, l: 0.0225, r: 0.0337, t: 0.0347, v: 0.0479, w: 0.0537, x: 0.0293, y: 0.0503,
+      α: 0.0234, γ: 0.0474, δ: 0.0088, ε: 0.0117, ϵ: 0.0142, ζ: 0.041, ϑ: 0.0254, κ: 0.042, ξ: 0.0376, π: 0.0151, ϖ: 0.0137, σ: 0.0313, τ: 0.0513, χ: 0.0132,
+      Γ: 0.0356, Ξ: 0.0229, Π: 0.001, Σ: 0.0269, Υ: 0.0601, Ψ: 0.0142, ℓ: 0.0356,
+    },
+    noto: {
+      '≈': [0.126, 0.129, 0.17, 0.59], '≠': [0.137, 0.137, 0.022, 0.729], '≤': [0.103, 0.124, -0.024, 0.793], '≥': [0.124, 0.103, -0.024, 0.793],
+      '≡': [0.137, 0.137, 0.127, 0.624], '∝': [0.034, 0.148, 0.176, 0.575], '∞': [0.034, 0.035, 0.176, 0.575], '∂': [0.217, 0.215, -0.012, 0.763],
+      '∇': [0.151, 0.153, -0.016, 0.717], '→': [0.04, 0.035, 0.147, 0.613], '←': [0.035, 0.04, 0.147, 0.613], '↔': [0.035, 0.035, 0.143, 0.609],
+      '∈': [0.124, 0.128, 0.053, 0.698], '⊥': [0.105, 0.105, 0.036, 0.739], '∥': [0.205, 0.205, -0.012, 0.77], '≪': [0.054, 0.055, -0.012, 0.763],
+      '≫': [0.055, 0.054, -0.012, 0.763], '⋯': [0.101, 0.101, 0.314, 0.446],
+    },
+  },
+  700: {
+    axis: 0.3325,
+    notoAxis: 0.3745,
+    sb: 0.0415,
+    ic: {
+      C: 0.0117, E: 0.0249, F: 0.0215, H: 0.0171, I: 0.0171, J: 0.0171, K: 0.0605, M: 0.0176, N: 0.0171, P: 0.0015, T: 0.0703, U: 0.0205, V: 0.0698, W: 0.0713, X: 0.0498, Y: 0.0752, Z: 0.0313,
+      d: 0.0171, f: 0.0835, i: 0.0171, j: 0.0171, k: 0.0415, l: 0.0171, r: 0.0454, t: 0.0342, v: 0.0454, w: 0.0532, x: 0.0337, y: 0.0415,
+      α: 0.0347, γ: 0.0449, δ: 0.0015, ε: 0.0093, ϵ: 0.0107, ζ: 0.0396, ϑ: 0.019, κ: 0.0366, ξ: 0.0459, π: 0.0098, ϖ: 0.0186, σ: 0.0317, τ: 0.0425, χ: 0.0229,
+      Γ: 0.0396, Ξ: 0.0171, Π: 0.0166, Σ: 0.0161, Υ: 0.0752, Ψ: 0.0366, ℓ: 0.0044,
+    },
+    noto: {
+      '≈': [0.132, 0.137, 0.148, 0.612], '≠': [0.145, 0.145, 0.028, 0.73], '≤': [0.098, 0.119, -0.034, 0.802], '≥': [0.119, 0.098, -0.034, 0.802],
+      '≡': [0.145, 0.145, 0.113, 0.645], '∝': [0.028, 0.142, 0.17, 0.589], '∞': [0.028, 0.029, 0.17, 0.589], '∂': [0.195, 0.189, -0.011, 0.769],
+      '∇': [0.14, 0.14, -0.013, 0.727], '→': [0.04, 0.035, 0.142, 0.618], '←': [0.035, 0.04, 0.142, 0.618], '↔': [0.035, 0.035, 0.142, 0.618],
+      '∈': [0.121, 0.129, 0.058, 0.7], '⊥': [0.095, 0.095, 0.03, 0.737], '∥': [0.19, 0.19, -0.013, 0.773], '≪': [0.032, 0.033, -0.011, 0.769],
+      '≫': [0.033, 0.032, -0.011, 0.769], '⋯': [0.086, 0.086, 0.299, 0.461],
+    },
+  },
+};
+
+/**
+ * How a Noto symbol is set vertically: centred on Arimo's axis (symmetric about it in Noto too), moved by the
+ * difference of the two fonts' axes (≤ ≥: the '<' part is on the axis, the bar below), or left on the baseline.
+ */
+const NOTO_ALIGN: Record<string, 'centre' | 'axis' | 'baseline'> = {
+  '≈': 'centre', '≠': 'centre', '≡': 'centre', '∝': 'centre', '∞': 'centre', '→': 'centre', '←': 'centre', '↔': 'centre', '∈': 'centre', '≪': 'centre', '≫': 'centre', '⋯': 'centre',
+  '≤': 'axis', '≥': 'axis',
+  '∂': 'baseline', '∇': 'baseline', '⊥': 'baseline', '∥': 'baseline',
+};
+
+// ---- symbol tables -------------------------------------------------------------------------------
+
+type AtomType = 'ord' | 'op' | 'bin' | 'rel' | 'open' | 'close' | 'punct' | 'inner';
+interface Sym {
+  ch: string;
+  type: AtomType;
+  /** Set in italic (ℓ). Letters are decided by the font context, not here. */
+  italic?: boolean;
+}
+
+const sym = (ch: string, type: AtomType, italic?: boolean): Sym => ({ ch, type, ...(italic ? { italic } : {}) });
+
+/** Single characters in maths mode. Letters and digits are handled apart. */
+const CHARS: Record<string, Sym> = {
+  '+': sym('+', 'bin'),
+  '-': sym('−', 'bin'),
+  '−': sym('−', 'bin'),
+  '×': sym('×', 'bin'),
+  '±': sym('±', 'bin'),
+  '·': sym('·', 'bin'),
+  '÷': sym('÷', 'bin'),
+  '=': sym('=', 'rel'),
+  '<': sym('<', 'rel'),
+  '>': sym('>', 'rel'),
+  ':': sym(':', 'rel'),
+  ',': sym(',', 'punct'),
+  ';': sym(';', 'punct'),
+  '.': sym('.', 'ord'),
+  '/': sym('/', 'ord'),
+  '|': sym('|', 'ord'),
+  '(': sym('(', 'open'),
+  '[': sym('[', 'open'),
+  ')': sym(')', 'close'),
+  ']': sym(']', 'close'),
+  '!': sym('!', 'close'),
+  '?': sym('?', 'close'),
+  '$': sym('$', 'ord'),
+  '°': sym('°', 'ord'),
+  'Å': sym('Å', 'ord'),
+  'µ': sym('µ', 'ord'),
+  '′': sym('′', 'ord'),
+  '…': sym('…', 'inner'),
+};
+for (const [ch, type] of [['≈', 'rel'], ['≠', 'rel'], ['≤', 'rel'], ['≥', 'rel'], ['≡', 'rel'], ['∝', 'rel'], ['→', 'rel'], ['←', 'rel'], ['↔', 'rel'], ['∈', 'rel'], ['⊥', 'rel'], ['∥', 'rel'], ['≪', 'rel'], ['≫', 'rel'], ['∞', 'ord'], ['∂', 'ord'], ['∇', 'ord'], ['⋯', 'inner']] as const)
+  CHARS[ch] = sym(ch, type);
+
+/** Symbol commands. */
+const COMMANDS: Record<string, Sym> = {
+  times: CHARS['×'], pm: CHARS['±'], cdot: CHARS['·'], div: CHARS['÷'], bullet: sym('•', 'bin'),
+  approx: CHARS['≈'], ne: CHARS['≠'], neq: CHARS['≠'], le: CHARS['≤'], leq: CHARS['≤'], ge: CHARS['≥'], geq: CHARS['≥'], equiv: CHARS['≡'], propto: CHARS['∝'],
+  to: CHARS['→'], rightarrow: CHARS['→'], gets: CHARS['←'], leftarrow: CHARS['←'], leftrightarrow: CHARS['↔'], in: CHARS['∈'], perp: CHARS['⊥'], parallel: CHARS['∥'],
+  ll: CHARS['≪'], gg: CHARS['≫'], mid: sym('|', 'rel'), vert: CHARS['|'], colon: sym(':', 'punct'),
+  infty: CHARS['∞'], partial: CHARS['∂'], nabla: CHARS['∇'], ell: sym('ℓ', 'ord', true), prime: CHARS['′'], degree: CHARS['°'], AA: CHARS['Å'],
+  ldots: CHARS['…'], dots: CHARS['…'], cdots: CHARS['⋯'],
+  '%': sym('%', 'ord'), '$': CHARS['$'], '#': sym('#', 'ord'), '&': sym('&', 'ord'), _: sym('_', 'ord'), '{': sym('{', 'open'), '}': sym('}', 'close'),
+};
+
+/** Greek letters: TeX name → character (\epsilon is the lunate ϵ and \phi the stroked ϕ, as in TeX and MathJax). */
+const GREEK: Record<string, string> = {
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ϵ', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ', iota: 'ι', kappa: 'κ',
+  lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', varpi: 'ϖ', rho: 'ρ', varrho: 'ϱ', sigma: 'σ', varsigma: 'ς', tau: 'τ', upsilon: 'υ', phi: 'ϕ',
+  varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+  Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Upsilon: 'Υ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+};
+const isUpperGreek = (ch: string) => ch >= 'Α' && ch <= 'Ω';
+const isGreek = (ch: string) => (ch >= 'Α' && ch <= 'Ω' && ch !== '΢') || (ch >= 'α' && ch <= 'ω') || 'ϵϑϕϖϱ'.includes(ch);
+
+/** Operator names (upright, TeX's Op atoms; in a text-style formula their limits are scripts). */
+const OPERATORS = new Set(
+  'arccos arcsin arctan arg cos cosh cot coth csc deg det dim exp gcd hom inf ker lg lim liminf limsup ln log max min Pr sec sin sinh sup tan tanh'.split(' '),
+);
+
+/** Spaces: em of the current style (mu commands) or of the formula (text-font spaces). */
+const SPACES: Record<string, { em: number; mu: boolean }> = {
+  ',': { em: 3 * MU, mu: true }, thinspace: { em: 3 * MU, mu: true },
+  ':': { em: 4 * MU, mu: true }, '>': { em: 4 * MU, mu: true }, medspace: { em: 4 * MU, mu: true },
+  ';': { em: 5 * MU, mu: true }, thickspace: { em: 5 * MU, mu: true },
+  '!': { em: -3 * MU, mu: true }, negthinspace: { em: -3 * MU, mu: true },
+  ' ': { em: ARIMO_SPACE, mu: false }, quad: { em: 1, mu: false }, qquad: { em: 2, mu: false },
+};
+
+/** TeX's inter-atom spacing (tex.web math_spacing), rows left atom, columns right atom, in the order of ATOMS. */
+const ATOMS: AtomType[] = ['ord', 'op', 'bin', 'rel', 'open', 'close', 'punct', 'inner'];
+const SPACING = ['02340001', '22*40001', '33**3**3', '44*04004', '00*00000', '02340001', '11*11111', '12341011'];
+/** The space between two atoms, em of the current style: 0 none, 1 conditional thin, 2 thin, 3 conditional medium, 4 conditional thick. */
+function spaceBetween(left: AtomType, right: AtomType, level: number): number {
+  const code = SPACING[ATOMS.indexOf(left)][ATOMS.indexOf(right)];
+  const scripts = level > 0;
+  switch (code) {
+    case '1':
+      return scripts ? 0 : 3 * MU;
+    case '2':
+      return 3 * MU;
+    case '3':
+      return scripts ? 0 : 4 * MU;
+    case '4':
+      return scripts ? 0 : 5 * MU;
+    default:
+      return 0;
+  }
+}
+
+// ---- parsing -------------------------------------------------------------------------------------
+
+class Unsupported extends Error {}
+const unsupported = (): never => {
+  throw new Unsupported();
+};
+
+type Font = 'normal' | 'rm' | 'it' | 'bf';
+
+interface CharNucleus {
+  kind: 'char';
+  ch: string;
+  italic: boolean;
+  bold: boolean;
+  /** \circ in a superscript: a degree sign only when the superscript is nothing else. */
+  circ?: boolean;
+}
+interface Atom {
+  type: AtomType;
+  /** char: one character; list: a group, laid out on its own; text: \text{…}; none: an empty nucleus (^2 at the start). */
+  nucleus: CharNucleus | { kind: 'list'; atoms: Node[] } | { kind: 'text'; text: string; italic: boolean; bold: boolean } | { kind: 'op'; text: string } | { kind: 'none' };
+  sub?: Node[];
+  sup?: Node[];
+  /** Primes and degree signs written as superscripts: set at text size after the nucleus. */
+  marks?: string;
+}
+/** A list is atoms and explicit spaces (which do not change the spacing between the atoms around them). */
+type Node = { atom: Atom } | { space: number; mu: boolean };
+
+class Parser {
+  i = 0;
+  constructor(readonly s: string) {}
+
+  peek() {
+    return this.s[this.i];
+  }
+  skipSpaces() {
+    while (this.i < this.s.length && /\s/.test(this.s[this.i])) this.i++;
+  }
+  /** A control sequence after the backslash: letters, or one other character. */
+  command(): string {
+    this.i++; // backslash
+    if (this.i >= this.s.length) unsupported();
+    const m = /^[A-Za-z]+/.exec(this.s.slice(this.i));
+    if (m) {
+      this.i += m[0].length;
+      return m[0];
+    }
+    return this.s[this.i++];
+  }
+  /** Contents of a {…} argument, raw (for \text). */
+  rawGroup(): string {
+    this.skipSpaces();
+    if (this.peek() !== '{') unsupported();
+    let depth = 0;
+    const start = this.i;
+    for (; this.i < this.s.length; this.i++) {
+      const c = this.s[this.i];
+      if (c === '\\') {
+        this.i++;
+        continue;
+      }
+      if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) {
+        this.i++;
+        return this.s.slice(start + 1, this.i - 1);
+      }
+    }
+    return unsupported();
+  }
+
+  /** A list up to the end or a closing brace (not consumed). */
+  list(level: number, font: Font): Node[] {
+    const out: Node[] = [];
+    for (;;) {
+      this.skipSpaces();
+      const c = this.peek();
+      if (c === undefined || c === '}') return out;
+      if (c === '^' || c === '_' || c === "'") {
+        // scripts on the previous atom, or on an empty one
+        let last = out.length ? out[out.length - 1] : undefined;
+        if (!last || !('atom' in last)) {
+          last = { atom: { type: 'ord', nucleus: { kind: 'none' } } };
+          out.push(last);
+        }
+        this.scripts(last.atom, level, font);
+        continue;
+      }
+      const node = this.item(level, font);
+      if (node) out.push(node);
+    }
+  }
+
+  /** ^…, _… and primes after an atom. */
+  scripts(atom: Atom, level: number, font: Font) {
+    for (;;) {
+      this.skipSpaces();
+      const c = this.peek();
+      if (c === "'") {
+        if (atom.sup || atom.sub) unsupported(); // x^2' and x_i' : TeX errors or stacks; not in the subset
+        this.i++;
+        atom.marks = (atom.marks ?? '') + '′';
+      } else if (c === '^' || c === '_') {
+        this.i++;
+        const key = c === '^' ? 'sup' : 'sub';
+        if (atom[key]) unsupported(); // double superscript: a TeX error
+        if (level >= 2) unsupported(); // a third level
+        const arg = this.argument(level + 1, font);
+        // x^\prime, x^{\prime\prime}, 25^\circ: the text font's raised marks, at text size
+        const marks = key === 'sup' ? marksOf(arg) : null;
+        if (marks !== null) {
+          if (atom.sub) unsupported();
+          atom.marks = (atom.marks ?? '') + marks;
+        } else if (hasCirc(arg)) unsupported();
+        else atom[key] = arg;
+      } else return;
+    }
+  }
+
+  /** A script argument: one token or a {…} group. */
+  argument(level: number, font: Font): Node[] {
+    this.skipSpaces();
+    const c = this.peek();
+    if (c === undefined || c === '}' || c === '^' || c === '_') return unsupported();
+    if (c === '{') {
+      this.i++;
+      const inner = this.list(level, font);
+      if (this.peek() !== '}') unsupported();
+      this.i++;
+      return inner;
+    }
+    const node = this.item(level, font);
+    return node ? [node] : unsupported();
+  }
+
+  /** One atom or space. */
+  item(level: number, font: Font): Node | null {
+    const c = this.peek();
+    if (c === '{') {
+      this.i++;
+      const inner = this.list(level, font);
+      if (this.peek() !== '}') unsupported();
+      this.i++;
+      return { atom: { type: 'ord', nucleus: { kind: 'list', atoms: inner } } };
+    }
+    if (c === '\\') {
+      const name = this.command();
+      if (name in SPACES) return { space: SPACES[name].em, mu: SPACES[name].mu };
+      // ^\circ, ^{\circ}: the degree sign (marksOf); \circ anywhere else is the ring operator, which no bundled font has
+      if (name === 'circ' && level > 0) return { atom: { type: 'ord', nucleus: { kind: 'char', ch: '°', italic: false, bold: false, circ: true } } };
+      if (name in GREEK) return { atom: { type: 'ord', nucleus: letter(GREEK[name], font) } };
+      if (name.startsWith('up') && name.slice(2) in GREEK && !isUpperGreek(GREEK[name.slice(2)]))
+        return { atom: { type: 'ord', nucleus: { kind: 'char', ch: GREEK[name.slice(2)], italic: false, bold: font === 'bf' } } };
+      if (name in COMMANDS) return { atom: symbolAtom(COMMANDS[name]) };
+      if (OPERATORS.has(name)) return { atom: { type: 'op', nucleus: { kind: 'op', text: name } } };
+      const fonts: Record<string, Font> = { mathrm: 'rm', mathsf: 'rm', mathup: 'rm', mathit: 'it', mathbf: 'bf' };
+      if (name in fonts) {
+        this.skipSpaces();
+        if (this.peek() === '{') {
+          this.i++;
+          const inner = this.list(level, fonts[name]);
+          if (this.peek() !== '}') unsupported();
+          this.i++;
+          return { atom: { type: 'ord', nucleus: { kind: 'list', atoms: inner } } };
+        }
+        // \mathrm x: one token
+        const one = this.item(level, fonts[name]);
+        return one ? { atom: { type: 'ord', nucleus: { kind: 'list', atoms: [one] } } } : unsupported();
+      }
+      const texts: Record<string, { italic: boolean; bold: boolean }> = {
+        text: { italic: false, bold: false }, textrm: { italic: false, bold: false }, textup: { italic: false, bold: false }, textsf: { italic: false, bold: false },
+        mbox: { italic: false, bold: false }, textit: { italic: true, bold: false }, textbf: { italic: false, bold: true },
+      };
+      if (name in texts) return { atom: { type: 'ord', nucleus: { kind: 'text', text: textContent(this.rawGroup()), ...texts[name] } } };
+      if (name === 'operatorname') {
+        const body = this.rawGroup().trim();
+        if (!/^[A-Za-z]+$/.test(body)) unsupported();
+        return { atom: { type: 'op', nucleus: { kind: 'op', text: body } } };
+      }
+      return unsupported(); // \frac, \sqrt, \sum, \left, accents, environments, …
+    }
+    if (c === '~') {
+      this.i++;
+      return { space: ARIMO_SPACE, mu: false };
+    }
+    this.i += c.length;
+    if (/[A-Za-z]/.test(c) || isGreek(c)) return { atom: { type: 'ord', nucleus: letter(c, font) } };
+    if (/[0-9]/.test(c)) return { atom: { type: 'ord', nucleus: { kind: 'char', ch: c, italic: font === 'it', bold: font === 'bf' } } };
+    if (c in CHARS) return { atom: symbolAtom(CHARS[c]) };
+    return unsupported(); // %, &, #, *, ", @, \\, Chinese and other characters MathJax treats otherwise
+  }
+}
+
+/** Primes and degree signs only: x^\prime, x^{\prime\prime}, 25^\circ (as the text font's own marks). */
+function marksOf(nodes: Node[]): string | null {
+  let out = '';
+  for (const n of nodes) {
+    if (!('atom' in n) || n.atom.sub || n.atom.sup || n.atom.marks || n.atom.nucleus.kind !== 'char') return null;
+    const ch = n.atom.nucleus.ch;
+    if (ch !== '′' && ch !== '°') return null;
+    out += ch;
+  }
+  return out || null;
+}
+
+function hasCirc(nodes: Node[]): boolean {
+  return nodes.some((n) => 'atom' in n && ((n.atom.nucleus.kind === 'char' && !!n.atom.nucleus.circ) || (n.atom.nucleus.kind === 'list' && hasCirc(n.atom.nucleus.atoms)) || hasCirc(n.atom.sub ?? []) || hasCirc(n.atom.sup ?? [])));
+}
+
+function symbolAtom(s: Sym): Atom {
+  return { type: s.type, nucleus: { kind: 'char', ch: s.ch, italic: !!s.italic, bold: false } };
+}
+
+/** A letter in a font context. */
+function letter(ch: string, font: Font): CharNucleus {
+  if (font === 'bf' && isGreek(ch) && !isUpperGreek(ch)) unsupported(); // TeX leaves lower-case Greek alone in \mathbf; MathJax does not
+  const italic = font === 'it' || (font === 'normal' && !isUpperGreek(ch));
+  return { kind: 'char', ch, italic, bold: font === 'bf' };
+}
+
+/** \text{…}: literal, with TeX's escapes; no maths inside. */
+function textContent(raw: string): string {
+  if (/[$^_~%&#]|\\(?![%&#_{}$ ])/.test(raw.replace(/\\[%&#_{}$ ]/g, ''))) unsupported();
+  return raw.replace(/\\([%&#_{}$ ])/g, '$1').replace(/[{}]/g, '').replace(/\s+/g, ' ');
+}
+
+// ---- typesetting ---------------------------------------------------------------------------------
+
+/** Metrics at a weight, interpolated between the 400 and 700 instances (the fonts' variable axis). */
+function metricsAt(weight: number) {
+  const t = Math.min(1, Math.max(0, (weight - 400) / 300));
+  const lerp = (a: number, b: number) => a + (b - a) * t;
+  const a = SANS_METRICS[400];
+  const b = SANS_METRICS[700];
+  return {
+    axis: lerp(a.axis, b.axis),
+    notoAxis: lerp(a.notoAxis, b.notoAxis),
+    sb: lerp(a.sb, b.sb),
+    ic: (ch: string) => lerp(a.ic[ch] ?? 0, b.ic[ch] ?? 0),
+    noto: (ch: string): [number, number, number, number] | undefined => (a.noto[ch] ? (a.noto[ch].map((v, k) => lerp(v, b.noto[ch][k])) as [number, number, number, number]) : undefined),
+  };
+}
+type Metrics = ReturnType<typeof metricsAt>;
+
+const SCRIPT_NAMES: SansRun['script'][][] = [['base'], ['sup', 'sub'], ['supsup', 'supsub', 'subsup', 'subsub']];
+
+interface Ctx {
+  level: number;
+  rise: number;
+  script: SansRun['script'];
+  m: Metrics;
+  /** Weight of the formula's text: 700 makes bold runs no different. */
+  weight: number;
+}
+
+/** Lays a list out: atom spacing (TeX's Rules 5, 6 and the spacing table), nuclei, scripts. */
+function setList(nodes: Node[], ctx: Ctx): SansItem[] {
+  const scale = SANS_SCRIPT_SCALE[ctx.level];
+  // binary operators become ordinary where they cannot be binary (TeX Rules 5 and 6)
+  const atoms = nodes.filter((n): n is { atom: Atom } => 'atom' in n).map((n) => n.atom);
+  atoms.forEach((a, k) => {
+    if (a.type !== 'bin') return;
+    const prev = atoms[k - 1];
+    if (!prev || ['bin', 'op', 'rel', 'open', 'punct'].includes(prev.type)) a.type = 'ord';
+  });
+  atoms.forEach((a, k) => {
+    const next = atoms[k + 1];
+    if (a.type === 'bin' && (!next || ['rel', 'close', 'punct'].includes(next.type))) a.type = 'ord';
+  });
+
+  const out: SansItem[] = [];
+  let prev: Atom | null = null;
+  nodes.forEach((node, k) => {
+    if (!('atom' in node)) {
+      out.push({ kind: 'kern', em: node.space * (node.mu ? scale : 1) });
+      return;
+    }
+    const a = node.atom;
+    if (prev) {
+      const sp = spaceBetween(prev.type, a.type, ctx.level);
+      if (sp) out.push({ kind: 'kern', em: sp * scale });
+    }
+    prev = a;
+    // the next atom, to see whether an italic letter is followed by another (no italic correction mid-word)
+    const nextNode = nodes.slice(k + 1).find((n) => 'atom' in n) as { atom: Atom } | undefined;
+    const adjacent = nodes[k + 1] && 'atom' in nodes[k + 1];
+    setAtom(a, ctx, out, adjacent ? nextNode?.atom : undefined);
+  });
+  return merge(out);
+}
+
+function run(text: string, italic: boolean, bold: boolean, ctx: Ctx, rise = 0): SansItem {
+  return { kind: 'run', text, italic, bold: bold && ctx.weight < 700, scale: SANS_SCRIPT_SCALE[ctx.level], rise: ctx.rise + rise, script: ctx.script };
+}
+
+function setAtom(a: Atom, ctx: Ctx, out: SansItem[], next: Atom | undefined) {
+  const scale = SANS_SCRIPT_SCALE[ctx.level];
+  const n = a.nucleus;
+  let ic = 0;
+  switch (n.kind) {
+    case 'char': {
+      const noto = ctx.m.noto(n.ch);
+      if (noto) {
+        const [lsb, rsb, y0, y1] = noto;
+        const align = NOTO_ALIGN[n.ch];
+        const shift = align === 'centre' ? ctx.m.axis - (y0 + y1) / 2 : align === 'axis' ? ctx.m.axis - ctx.m.notoAxis : 0;
+        out.push({ kind: 'kern', em: -(lsb - ctx.m.sb) * scale });
+        out.push(run(n.ch, false, false, ctx, shift * scale));
+        out.push({ kind: 'kern', em: -(rsb - ctx.m.sb) * scale });
+      } else {
+        out.push(run(n.ch, n.italic, n.bold, ctx));
+        if (n.italic && !n.bold) ic = ctx.m.ic(n.ch) * scale;
+      }
+      break;
+    }
+    case 'op':
+      out.push(run(n.text, false, false, ctx));
+      break;
+    case 'text':
+      out.push(run(n.text, n.italic, n.bold, ctx));
+      break;
+    case 'list':
+      out.push(...setList(n.atoms, ctx));
+      break;
+    case 'none':
+      break;
+  }
+  if (a.marks) {
+    if (ic) out.push({ kind: 'kern', em: ic });
+    ic = 0;
+    out.push(run(a.marks, false, false, ctx));
+  }
+  if (!a.sub && !a.sup) {
+    // italic correction, except between two italic letters of a word (shaped together, with kerning)
+    const nn = next?.nucleus;
+    const midWord = !a.marks && next && next.type === 'ord' && nn?.kind === 'char' && nn.italic && !nn.bold && !ctx.m.noto(nn.ch) && n.kind === 'char';
+    if (ic && !midWord) out.push({ kind: 'kern', em: ic });
+    return;
+  }
+  const lvl = ctx.level + 1;
+  const sub = a.sub && setList(a.sub, { ...ctx, level: lvl, rise: ctx.rise - (a.sup ? SANS_SUBSUP_DROP : SANS_SUB_DROP) * scale, script: scriptName(ctx, 'sub') });
+  const sup = a.sup && setList(a.sup, { ...ctx, level: lvl, rise: ctx.rise + SANS_SUP_RISE * scale, script: scriptName(ctx, 'sup') });
+  // the superscript after the italic correction, the subscript tucked under (TeX Rule 18)
+  out.push({ kind: 'scripts', sub: sub ?? null, sup: sup ?? null, supShift: sup ? ic : 0 });
+  out.push({ kind: 'kern', em: SANS_SCRIPT_SPACE });
+}
+
+function scriptName(ctx: Ctx, which: 'sup' | 'sub'): SansRun['script'] {
+  if (ctx.level === 0) return which;
+  return `${ctx.script}${which}` as SansRun['script'];
+}
+
+/** Adjacent runs of one style, with nothing between them, become one (shaped with the font's kerning). */
+function merge(items: SansItem[]): SansItem[] {
+  const out: SansItem[] = [];
+  for (const it of items) {
+    const last = out[out.length - 1];
+    if (it.kind === 'kern' && it.em === 0) continue;
+    if (it.kind === 'kern' && last?.kind === 'kern') {
+      last.em += it.em;
+      continue;
+    }
+    if (
+      it.kind === 'run' &&
+      last?.kind === 'run' &&
+      last.italic === it.italic &&
+      last.bold === it.bold &&
+      last.scale === it.scale &&
+      last.rise === it.rise &&
+      // a Noto symbol is never merged: its bearings are kerns of its own
+      !hasNoto(last.text) &&
+      !hasNoto(it.text)
+    ) {
+      last.text += it.text;
+      continue;
+    }
+    out.push(it.kind === 'run' ? { ...it } : it.kind === 'kern' ? { ...it } : it);
+  }
+  return out;
+}
+const hasNoto = (t: string) => [...t].some((c) => c in SANS_METRICS[400].noto);
+
+// ---- API -----------------------------------------------------------------------------------------
+
+/**
+ * A formula (the inside of $…$) in the text font, or null when it uses TeX outside the subset (the caller
+ * then typesets it with MathJax). An empty formula gives no items.
+ * @param opts.weight the label's weight (400–700): the italic corrections and symbol bearings are read at it.
+ */
+export function sansMath(tex: string, opts: { weight?: number } = {}): SansMath | null {
+  const weight = opts.weight ?? 400;
+  try {
+    const p = new Parser(tex);
+    const nodes = p.list(0, 'normal');
+    if (p.i < tex.length) return null; // an unmatched }
+    const items = setList(nodes, { level: 0, rise: 0, script: 'base', m: metricsAt(weight), weight });
+    // no space at the very start or end (a lone \, aside, TeX adds none there either)
+    return { items };
+  } catch (e) {
+    if (e instanceof Unsupported) return null;
+    throw e;
+  }
+}
+
+/** Every run of a formula, in drawing order (sub before sup). */
+export function sansMathRuns(m: SansMath): SansRun[] {
+  const out: SansRun[] = [];
+  const walk = (items: SansItem[]) => {
+    for (const it of items) {
+      if (it.kind === 'run') {
+        const { kind: _k, ...r } = it;
+        out.push(r);
+      } else if (it.kind === 'scripts') {
+        if (it.sub) walk(it.sub);
+        if (it.sup) walk(it.sup);
+      }
+    }
+  };
+  walk(m.items);
+  return out;
+}
+
+/**
+ * Places the runs: x of each from the start of the formula and the formula's advance, em of its size.
+ * @param measure a run's advance in em of the formula's size, e.g. shapeText(run.text, { size: size * run.scale, … }).width / size
+ */
+export function layoutSansMath(m: SansMath, measure: (run: SansRun) => number): { runs: PlacedSansRun[]; width: number } {
+  const runs: PlacedSansRun[] = [];
+  const place = (items: SansItem[], x0: number): number => {
+    let x = x0;
+    for (const it of items) {
+      if (it.kind === 'kern') x += it.em;
+      else if (it.kind === 'run') {
+        const { kind: _k, ...r } = it;
+        runs.push({ ...r, x });
+        x += measure(r);
+      } else {
+        const subEnd = it.sub ? place(it.sub, x) : x;
+        const supEnd = it.sup ? place(it.sup, x + it.supShift) : x;
+        x = Math.max(subEnd, supEnd);
+      }
+    }
+    return x;
+  };
+  const width = place(m.items, 0);
+  return { runs, width };
+}
+
+/** Formulas of a text: "a $x$ b" → ["x"] (a literal dollar is \$, as build.ts's splitMath). */
+export function formulasOf(text: string): string[] {
+  return text
+    .split(/(?<!\\)\$/)
+    .filter((_, i) => i % 2 === 1)
+    .map((s) => s.replace(/\\\$/g, '$'));
+}
+
+/**
+ * Characters the formulas of these texts draw in the text font, upright and italic (for loadText), and
+ * whether any formula falls back to MathJax (then loadMath is needed).
+ */
+export function sansMathNeeds(texts: string[]): { upright: string; italic: string; fallback: boolean } {
+  const upright = new Set<string>();
+  const italic = new Set<string>();
+  let fallback = false;
+  for (const t of texts)
+    for (const f of formulasOf(t)) {
+      const m = sansMath(f);
+      if (!m) {
+        fallback = true;
+        continue;
+      }
+      for (const r of sansMathRuns(m)) for (const ch of r.text) (r.italic ? italic : upright).add(ch);
+    }
+  return { upright: [...upright].join(''), italic: [...italic].join(''), fallback };
+}
+
+/** Every character sansMath may draw outside \text{…} (whose contents are the user's own characters). */
+export const SANS_MATH_CHARS = (() => {
+  const latin = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const greek = Object.values(GREEK).join('');
+  const symbols = [...new Set([...Object.values(CHARS), ...Object.values(COMMANDS)].map((s) => s.ch))].join('');
+  return {
+    upright: latin + greek + '0123456789' + symbols + [...OPERATORS].join(''),
+    italic: latin + greek + '0123456789' + 'ℓ',
+  };
+})();

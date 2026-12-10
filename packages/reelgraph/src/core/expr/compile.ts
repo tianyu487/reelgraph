@@ -9,6 +9,7 @@
  */
 import { CONSTANTS, ExprError, type Node, type Span } from './parse';
 import { besselj0, besselj1, ellipe, ellipk, fresnelc, fresnels } from '../numeric/special';
+import { QuadError, integrate } from '../numeric/quad';
 import {
   DIMENSIONLESS,
   describeDims,
@@ -61,15 +62,29 @@ export function constValue(node: Node): number | undefined {
 }
 
 /**
+ * Relative tolerance of `integral(f, u, a, b)`: adaptive Gauss–Kronrod 7–15 (numeric/quad.ts)
+ * stops when its error estimate is ≤ max(1e-12·|I|, 100·ε·∫|f|) (the second term is the
+ * rounding limit of an integral that cancels to about zero).
+ */
+export const INTEGRAL_EPSREL = 1e-12;
+
+const INTEGRAL_USAGE = 'integral(被积式, 积分变量, 下限, 上限)，例如 integral(x^2, x, 0 m, L)';
+
+/**
  * Infers the type of an expression.
  * @param typeOf  the type of a name, or undefined when it does not exist (reported by the caller via onUnknown)
+ * @param options.isName  whether a name already means something (a quantity or a local): an integration
+ *                        variable must be a new name, so `integral(f, x, …)` is refused when x exists
  */
 export function analyze(
   node: Node,
   typeOf: (name: string, span: Span) => Type | undefined,
+  options: { isName?: (name: string) => boolean } = {},
 ): { type: Type | null; errors: ExprError[]; types: WeakMap<Node, Type> } {
   const errors: ExprError[] = [];
   const types = new WeakMap<Node, Type>();
+  /** Integration variables in scope (inside the integrand of an enclosing integral), with their dimension. */
+  const bound = new Map<string, Dims>();
   const fail = (message: string, span: Span): Result => {
     errors.push(new ExprError(message, span));
     return POISON;
@@ -94,6 +109,8 @@ export function analyze(
       case 'num':
         return num(n.dims);
       case 'name': {
+        const b = bound.get(n.name);
+        if (b) return num(b);
         if (n.name in CONSTANTS) return NUM1;
         const t = typeOf(n.name, n.span);
         return t ?? POISON; // the caller reported it
@@ -138,6 +155,7 @@ export function analyze(
         }
       }
       case 'call': {
+        if (n.fn === 'integral') return visitIntegral(n);
         const args = n.args.map(visit);
         if (args.some((a) => a === POISON)) return POISON;
         const ts = args as Type[];
@@ -237,6 +255,31 @@ export function analyze(
     }
   };
 
+  /** integral(f, u, a, b): u has the dimension of a and b and is bound inside f only; result dims(f)·dims(u). */
+  function visitIntegral(n: Extract<Node, { k: 'call' }>): Result {
+    if (n.args.length !== 4) return fail(`integral 要写成 ${INTEGRAL_USAGE}，这里有 ${n.args.length} 个参数`, n.span);
+    const [body, v, lo, hi] = n.args;
+    if (v.k !== 'name') return fail(`integral 的第 2 个参数是积分变量，要写一个新名字：${INTEGRAL_USAGE}`, v.span);
+    const name = v.name;
+    if (name.includes('.')) return fail(`积分变量 ${name} 不能带点，请用一个简单的名字`, v.span);
+    if (name in CONSTANTS) return fail(`${name} 是常数，不能作积分变量`, v.span);
+    if (bound.has(name)) return fail(`外层的积分已经用 ${name} 作积分变量，内层请换一个名字`, v.span);
+    if (options.isName?.(name)) return fail(`已经有叫 ${name} 的量，积分变量要用一个新名字（它只在被积式里有意义）`, v.span);
+    const a = visit(lo);
+    const b = visit(hi);
+    if (a === POISON || b === POISON) return POISON;
+    if (!needNum(a, lo.span, 'integral 的下限') || !needNum(b, hi.span, 'integral 的上限')) return POISON;
+    if (!dimsEqual(a.dims, b.dims)) {
+      return fail(`integral 的上下限量纲不同：下限是 ${describe(a)}，上限是 ${describe(b)}（0 也要写单位，如 0 m）`, n.span);
+    }
+    bound.set(name, a.dims);
+    types.set(v, num(a.dims));
+    const f = visit(body);
+    bound.delete(name);
+    if (f === POISON || !needNum(f, body.span, '被积式')) return POISON;
+    return num(mulDims(f.dims, a.dims));
+  }
+
   const t = visit(node);
   checkAffine(node, true, errors);
   return { type: t === POISON ? null : t, errors, types };
@@ -275,6 +318,15 @@ function checkAffine(n: Node, allowed: boolean, errors: ExprError[]): void {
       return;
     }
     case 'call':
+      if (n.fn === 'integral' && n.args.length === 4) {
+        // the limits are values: a °C limit is an absolute temperature, and so is the variable
+        // between them (in K, like every temperature in the model), so the integral is exact;
+        // in the integrand a °C literal is arithmetic as anywhere else
+        checkAffine(n.args[0], false, errors);
+        checkAffine(n.args[2], true, errors);
+        checkAffine(n.args[3], true, errors);
+        return;
+      }
       n.args.forEach((a, i) => {
         const value =
           PASS_THROUGH.has(n.fn) ||
@@ -369,6 +421,7 @@ export function compile(node: Node, dimsOf: (n: Node) => Dims | undefined = () =
         throw new Error('unknown operator');
       }
       case 'call': {
+        if (n.fn === 'integral') return buildIntegral(n);
         const args = n.args.map(build);
         const a0 = args[0];
         const arg = (i: number) => n.args[i];
@@ -475,5 +528,35 @@ export function compile(node: Node, dimsOf: (n: Node) => Dims | undefined = () =
       }
     }
   };
+  function buildIntegral(n: Extract<Node, { k: 'call' }>): Compiled {
+    const v = (n.args[1] as { name: string }).name;
+    const vd = dimsOf(n.args[2]) ?? DIMENSIONLESS;
+    const body = build(n.args[0]);
+    const lo = build(n.args[2]);
+    const hi = build(n.args[3]);
+    return (get) => {
+      const a = lo(get) as number;
+      const b = hi(get) as number;
+      let at = NaN;
+      const inner: Lookup = (name) => (name === v ? at : get(name));
+      let r;
+      try {
+        r = integrate(
+          (x) => {
+            at = x;
+            return body(inner) as number;
+          },
+          a,
+          b,
+          { epsrel: INTEGRAL_EPSREL },
+        );
+      } catch (err) {
+        if (err instanceof QuadError) throw new ExprError(`对 ${v} 从 ${show(a, vd)} 到 ${show(b, vd)} 积分：${err.message}`, n.span);
+        if (err instanceof ExprError) throw new ExprError(`${err.message}（积分变量 ${v} = ${show(at, vd)} 处）`, err.span);
+        throw err;
+      }
+      return finite(r.value, n, 'integral()');
+    };
+  }
   return build(node);
 }

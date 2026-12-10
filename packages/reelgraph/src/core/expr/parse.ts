@@ -80,6 +80,8 @@ export const FUNCTIONS = new Set([
   // step(x): Heaviside, 0 for x < 0, 1 for x > 0, 1/2 at x = 0 (or step(x, h0): h0 at 0);
   // if(condition, a, b) and piecewise(c1, v1, c2, v2, …, otherwise): only the chosen value is computed
   'step', 'if', 'piecewise',
+  // integral(f, u, a, b) = ∫ₐᵇ f du: u is a new name bound inside f only (compile.ts)
+  'integral',
 ]);
 
 export const CONSTANTS: Record<string, number> = { pi: Math.PI, e: Math.E };
@@ -432,9 +434,16 @@ export function namesIn(node: Node, out: { name: string; span: Span }[] = []): {
     case 'name':
       out.push({ name: node.name, span: node.span });
       break;
-    case 'call':
-      node.args.forEach((a) => namesIn(a, out));
+    case 'call': {
+      // integral(f, u, a, b): u is bound inside f, so neither it nor its uses in f are names read
+      const bound = node.fn === 'integral' && node.args.length === 4 && node.args[1].k === 'name' ? node.args[1].name : null;
+      node.args.forEach((a, i) => {
+        if (bound === null) namesIn(a, out);
+        else if (i === 0) out.push(...namesIn(a).filter((r) => r.name !== bound));
+        else if (i > 1) namesIn(a, out);
+      });
       break;
+    }
     case 'unary':
       namesIn(node.arg, out);
       break;

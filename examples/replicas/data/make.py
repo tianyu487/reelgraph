@@ -156,6 +156,11 @@ bins = np.arange(0, 8001, 200.0)
 hist, _ = np.histogram(ages[ages > 500], bins)
 freq = hist / hist.sum() / 200 * 1.0
 write('r05_freq.csv', ['age', 'f'], [(float(b + 100), float(v)) for b, v in zip(bins[:-1], freq)], fmt='{:.6g}')
+# the U–Th ages (younger than 500 ka) on their own scale, in 50 ka bins: the twin axis of panel g
+bins_th = np.arange(0, 501, 50.0)
+hist_th, _ = np.histogram(ages[ages <= 500], bins_th)
+freq_th = hist_th / hist_th.sum() / 50
+write('r05_freq_uth.csv', ['age', 'f'], [(float(b + 25), float(v)) for b, v in zip(bins_th[:-1], freq_th)], fmt='{:.6g}')
 
 
 # ---- r06: thermal exposure along elevation transects (imitates Nature 2025, limited thermal tolerance in

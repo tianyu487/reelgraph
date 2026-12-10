@@ -1,4 +1,4 @@
-import { axes, band, boxplot, csv, diagram, frame, image, imageFrame, label, legend, panelLabels, picture, plot, points, scaleBar } from 'reelgraph/diagram';
+import { axes, band, boxplot, csv, diagram, frame, image, imageFrame, label, legend, panelLabels, picture, plot, points, scaleBar, table } from 'reelgraph/diagram';
 import devicesCsv from './data/r02_devices.csv?raw';
 import crossOne from './images/r02_cross_one.png?inline';
 import crossThree from './images/r02_cross_three.png?inline';
@@ -34,6 +34,20 @@ export const solar = diagram({
   derived: {
     // thermal voltage at 25 °C times an ideality factor of 1.5
     nVt: '1.5 * 25.69 mV',
+    // d: the two devices (synthetic, data/make.py style values); the curves and the table read the same numbers
+    JscOne: '23.36 mA/cm^2',
+    VocOne: '1.18 V',
+    FFOne: '0.80',
+    JscThree: '23.76 mA/cm^2',
+    VocThree: '1.15 V',
+    FFThree: '0.82',
+    PCEOne: 'JscOne * VocOne * FFOne / (100 mW/cm^2)',
+    PCEThree: 'JscThree * VocThree * FFThree / (100 mW/cm^2)',
+    // e: the current the EQE gain adds, q ∫ ΔEQE · Φ dλ, with Φ the photon flux of AM1.5G taken as constant over
+    // 700–850 nm (≈ 4.4e18 photons m⁻² s⁻¹ nm⁻¹ near 800 nm: an approximation for this synthetic replica)
+    qe: '1.602176634e-19 C',
+    phi: '4.4e18 m^-2 s^-1 nm^-1',
+    gainJ: 'qe * phi * integral(0.87 / (1 + exp((x - 797 nm) / 8 nm)) - 0.87 / (1 + exp((x - 785 nm) / 9 nm)), x, 700 nm, 850 nm)',
   },
   layout: { cols: [1, 1, 1, 1], rows: [1, 1], gap: [5, 8], cells: { a: [0, 0], b: [0, 1], c1: [0, 2], c2: [0, 3], d: [1, 0], e: [1, 1], f1: [1, 2], f2: [1, 3] } },
   frames: {
@@ -73,16 +87,24 @@ export const solar = diagram({
     tagThree: label({ frame: 'c2', at: ['40 nm', '1120 nm'], text: 'Three step', color: 'white', anchor: 'start', baseline: 'bottom' }),
 
     // d: one step and three step
-    jvOne: plot({ frame: 'd', fn: '-23.36 mA/cm^2 * (1 - exp((x - 1.18 V) / nVt))', range: ['0 V', '1.19 V'], stroke: '#E8A0A0', width: 1 }),
-    jvThree: plot({ frame: 'd', fn: '-23.76 mA/cm^2 * (1 - exp((x - 1.15 V) / nVt))', range: ['0 V', '1.17 V'], stroke: '#B03A3A', width: 1, dash: '0.8 0.8' }),
+    jvOne: plot({ frame: 'd', fn: '-JscOne * (1 - exp((x - VocOne) / nVt))', range: ['0 V', '1.19 V'], stroke: '#E8A0A0', width: 1 }),
+    jvThree: plot({ frame: 'd', fn: '-JscThree * (1 - exp((x - VocThree) / nVt))', range: ['0 V', '1.17 V'], stroke: '#B03A3A', width: 1, dash: '0.8 0.8' }),
     titleD: label({ frame: 'd', at: ['0.6 V', '0 mA/cm^2'], text: 'Single-junction MBG', anchor: 'middle', baseline: 'bottom' }),
-    keyD: legend({ frame: 'd', at: ['0.05 V', '-1.5 mA/cm^2'], entries: [{ of: 'jvOne', text: 'One step' }, { of: 'jvThree', text: 'Three step' }] }),
+    // the device parameters as a table (values from derived, never typed), with the curves' samples
+    tableD: table({ frame: 'd', at: ['0.03 V', '-2 mA/cm^2'], size: 5, padding: [0.7, 0.3], swatches: [null, 'jvOne', 'jvThree'], swatchWidth: 3.5, empty: 'blank',
+      header: ['Step', '$J_\\mathrm{sc}$', '$V_\\mathrm{oc}$', 'FF', 'PCE'],
+      rows: [
+        ['', 'mA cm⁻²', 'V', '%', '%'],
+        ['One', '{JscOne in mA/cm^2:#.2f}', '{VocOne in V:#.2f}', '{FFOne in %:#.0f}', '{PCEOne in %:#.1f}'],
+        ['Three', '{JscThree in mA/cm^2:#.2f}', '{VocThree in V:#.2f}', '{FFThree in %:#.0f}', '{PCEThree in %:#.1f}'],
+      ] }),
     axD: axes({ frame: 'd', x: { unit: 'V', ticks: '0.2 V', title: 'Voltage (V)' }, y: { unit: 'mA/cm^2', ticks: '5 mA/cm^2', title: 'Current density (mA cm⁻²)' }, box: false }),
 
     // e: EQE, the gain between the two spectra filled
     gain: band({ frame: 'e', var: 'x', fn: ['0.87 / (1 + exp((x - 785 nm) / 9 nm))', '0.87 / (1 + exp((x - 797 nm) / 8 nm))'], range: ['700 nm', '850 nm'], fill: '#F2B8B8' }),
     eqeOne: plot({ frame: 'e', fn: '0.87 / (1 + exp((x - 785 nm) / 9 nm))', range: ['700 nm', '850 nm'], stroke: '#B03A3A', width: 1 }),
     eqeThree: plot({ frame: 'e', fn: '0.87 / (1 + exp((x - 797 nm) / 8 nm))', range: ['700 nm', '850 nm'], stroke: '#B03A3A', width: 1, dash: '0.8 0.8' }),
+    gainText: label({ frame: 'e', at: ['805 nm', '0.55'], text: '+{gainJ in mA/cm^2:.2f}', size: 6, anchor: 'start', color: '#B03A3A' }),
     keyE: legend({ frame: 'e', at: ['702 nm', '0.25'], size: 6, entries: [{ of: 'eqeOne', text: 'One step: 1.53 eV' }, { of: 'eqeThree', text: 'Three step: 1.52 eV' }] }),
     axE: axes({ frame: 'e', x: { unit: 'nm', ticks: '50 nm', title: 'Wavelength (nm)' }, y: { ticks: 0.2, title: 'EQE (a.u.)' }, box: false }),
 

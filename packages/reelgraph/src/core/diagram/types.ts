@@ -10,7 +10,9 @@
  *   earlier: 'block.left'.
  */
 import type { WhereSpec } from './where';
-import type { DerivedSpec, FitSpec, FrameSpec, OdeSpec, ParamSpec } from '../expr';
+import type { DerivedSpec, FitSpec, FrameSpec, IntegralSpec, OdeSpec, ParamSpec } from '../expr';
+import type { FacetSpec } from './facet';
+import type { TableSpec } from './table';
 
 export type Expr = number | string;
 /** A point on the outline of another object, at fraction `s` (0–1) of its length. */
@@ -76,6 +78,14 @@ export interface TextStyle {
 /** Everything that can be drawn once. */
 export type Shape =
   /**
+   * A brace or square bracket beside a stretch from `from` to `to` (both points in its frame; the stretch must
+   * be vertical or horizontal on the page), with `text` outside it: 'dorsal' / 'ventral' beside rows of an image,
+   * a group of panels. `side`: where the brace and text go ('left' | 'right' for a vertical stretch, 'above' |
+   * 'below' for a horizontal one). Text beside a vertical brace is turned to run along it (reading upwards on
+   * the left, downwards on the right). `depth` mm (default 1.6), `gap` mm between brace and text (default 0.8).
+   */
+  | (Base & { type: 'brace'; from: Point; to: Point; text?: string; side: 'left' | 'right' | 'above' | 'below'; shape?: 'brace' | 'bracket'; depth?: number; gap?: number } & TextStyle)
+  /**
    * A straight line. In a plot frame both ends must lie inside the box (an end outside is an error, not cut
    * off quietly); `clip: true` cuts the line to the box instead (a reference line across the panel).
    */
@@ -88,7 +98,11 @@ export type Shape =
   | (Base & { type: 'ground'; from: Point; to: Point; side?: 'left' | 'right'; spacing?: Expr; depth?: Expr })
   | (Base & { type: 'guide'; x?: Expr; y?: Expr; extent?: readonly [Expr, Expr]; text?: string } & TextStyle)
   | (Base & { type: 'dimension'; from: Point; to: Point; offset?: Expr; text?: string } & TextStyle)
-  | (Base & { type: 'vector'; from: Point; value: readonly [Expr, Expr]; scale: string; text?: string } & TextStyle)
+  /**
+   * An arrow for a vector quantity, `scale` page length per unit. Its `text` goes beyond the tip (`textAt: 'tip'`,
+   * default) or beside the middle of the arrow (`'left'` / `'right'` of its direction, 1.2 mm clear of the shaft).
+   */
+  | (Base & { type: 'vector'; from: Point; value: readonly [Expr, Expr]; scale: string; text?: string; textAt?: 'tip' | 'left' | 'right' } & TextStyle)
   | (Base & { type: 'angle'; at: Point; from: Expr; to: Expr; r: Expr; text?: string } & TextStyle)
   | (Base & { type: 'label'; at: Point; text: string } & TextStyle)
   /** Plot frames (`box`): axes on the box edges; `box` (default when both axes are given) draws all four edges. */
@@ -119,6 +133,8 @@ export type Shape =
    * window), `y: [from, to]` over the full width (a normal range), or both (a rectangle). Ends with units,
    * inside the axis ranges. Default fill light grey; put it first so the data are drawn over it.
    */
+  /** A table of text templates (values from the model), journal-style rules: see table.ts. */
+  | (Base & TableSpec & TextStyle)
   | (Base & { type: 'span'; x?: readonly [Expr, Expr]; y?: readonly [Expr, Expr] })
   /** Bars from data: centred on x, `width` in x units, from `base` (default 0; the bottom of a log axis) to y. */
   | (Base & ByGroup & { type: 'bars'; data: string; x: string; y: string; width: Expr; base?: Expr; yerr?: string })
@@ -581,6 +597,10 @@ export interface DiagramAsset {
   odes?: Record<string, OdeSpec>;
   /** Least-squares fits to `data`; the fitted parameters become quantities. */
   fits?: Record<string, FitSpec>;
+  /** Integrals of tabulated curves (exact for the straight lines through the rows), as quantities. See IntegralSpec. */
+  integrals?: Record<string, IntegralSpec>;
+  /** The same panel per group, written once: expanded (frames `facet·group`, objects `key·group`, fits `key_group`) before layout. See facet.ts. */
+  facets?: Record<string, FacetSpec>;
   frames?: Record<string, FrameSpec>;
   /** Places frames written with `cell` (grid layout; see LayoutSpec). */
   layout?: LayoutSpec;
@@ -592,7 +612,12 @@ export interface DiagramAsset {
   objects: Record<string, DiagramObject>;
   checks?: Check[];
   /** Defaults for every object. */
-  style?: Style & { textSize?: number };
+  /**
+   * `math`: how `$…$` is set. 'sans' (default): in the italic of the text font (Arimo), as journals set symbols,
+   * for the subset sansmath.ts covers (letters, Greek, scripts, operators); anything else falls back to TeX.
+   * 'tex': always TeX (New Computer Modern), to match a LaTeX manuscript.
+   */
+  style?: Style & { textSize?: number; math?: 'sans' | 'tex' };
   /** Time shown in a static export, seconds. */
   at?: number;
   /**

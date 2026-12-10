@@ -4,7 +4,7 @@
  * Page positions are worked out here from the frame (box [10, 10, 60, 40] mm, x 0…5, y 0…6).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { axes, band, buildFigure, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
+import { axes, band, brace, buildFigure, panelLabels, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
 import { nodeFaceSources } from '../src/core/diagram/fonts-node';
 
 beforeAll(() => {
@@ -180,5 +180,44 @@ describe('temperatures in °C', () => {
     expect(await problems({ ax: axes({ frame: 'p', y: { unit: 'degC', ticks: '10 degC' } }) }, { frames: fr, data: tdata })).toMatch(/刻度间隔是温差/);
     const bad = { w: csv('x,T,e\n1,20,0.5', { columns: { x: '', T: 'degC', e: 'degC' }, source: 'test' }) };
     expect(await problems({ p1: points({ frame: 'p', data: 'w', x: 'x', y: 'T', yerr: 'e' }) }, { frames: fr, data: bad })).toMatch(/列是误差（温差），单位要写 K/);
+  });
+});
+
+describe('braces', () => {
+  it('a brace left of a vertical stretch: its ends at the stretch, its tip depth mm out at the middle, the text turned beyond it', async () => {
+    const s = await build({ b: brace({ frame: 'p', from: [0, 1], to: [0, 4], side: 'left', text: 'dorsal', depth: 2, gap: 1 }) });
+    near(s.anchors['b.tip'][0], X(0) - 2);
+    near(s.anchors['b.tip'][1], (Y(1) + Y(4)) / 2);
+    const v = nums(s.items.find((i) => i.id === 'b' && !i.text)!.d!);
+    // starts at the upper end (smaller page y) on the stretch, ends at the lower end
+    near(v[0], X(0));
+    near(v[1], Y(4));
+    near(v[v.length - 2], X(0));
+    near(v[v.length - 1], Y(1));
+    const t = s.texts!.find((r) => r.id === 'b')!.box;
+    near(t.x1, X(0) - 3);
+    expect(t.y1 - t.y0).toBeGreaterThan(t.x1 - t.x0); // turned: taller than wide
+    expect(await problems({ b: brace({ frame: 'p', from: [0, 1], to: [1, 4], side: 'left' }) })).toMatch(/from 和 to 要在一条竖线上/);
+  });
+
+  it('a square bracket below a horizontal stretch', async () => {
+    const s = await build({ b: brace({ frame: 'p', from: [1, 0], to: [3, 0], side: 'below', shape: 'bracket', depth: 1 }) }, { frames: { p: frame({ box: [10, 10, 60, 40], x: { range: [0, 5] }, y: { range: [0, 6] } }) } });
+    close(nums(s.items.find((i) => i.id === 'b')!.d!), [X(1), Y(0), X(1), Y(0) + 1, X(3), Y(0) + 1, X(3), Y(0)]);
+  });
+});
+
+describe('panel letters for frames', () => {
+  it('a letter can name a frame (a schematic panel without axes): in its column, above its box', async () => {
+    const s = await build(
+      { ax: axes({ frame: 'p', x: { ticks: 1 }, y: { ticks: 1 } }), n1: line({ frame: 's', from: [0, 0.5], to: [1, 0.5] }), lab: panelLabels({ of: ['s', 'ax'] }) },
+      { frames: { ...frames, s: frame({ box: [10, 55, 60, 4], x: { range: [0, 1] }, y: { range: [0, 1] } }) } },
+    );
+    const a = s.texts!.filter((t) => t.id === 'lab')[0];
+    expect(a.content).toBe('a');
+    // same column as the axes (their boxes start at x = 10 mm): both letters line up with the axes' tick numbers
+    const b = s.texts!.filter((t) => t.id === 'lab')[1];
+    near(a.box.x0, b.box.x0);
+    expect(a.box.x0).toBeLessThan(10);
+    expect(a.box.y1).toBeLessThanOrEqual(55);
   });
 });

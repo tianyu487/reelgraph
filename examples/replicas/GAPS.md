@@ -98,3 +98,22 @@ Items marked **Done** have been fixed since; the replicas use the fix.
   cone, disc, holes) with flat shading from one colour per module, hidden faces ordered correctly, explode offsets
   as parameters (so parts can move apart in a video), guide lines and arrows along 3-D axes, and checks (parts
   that should touch do, exploded parts do not overlap on the page, real dimensions kept to scale).
+
+## Design decisions for the remaining gaps (agreed 2026-12-10)
+
+- **G39 maps: bundled outlines plus the user's own GeoJSON.** Natural Earth coastlines and country borders (public
+  domain; 1:110m and 1:50m) ship with the package; `geo({ source: 'natural-earth:countries' | file.geojson })` draws
+  them. Map frames take a projection: equirectangular, Robinson, Mollweide, Albers equal-area, Lambert azimuthal
+  equal-area, with longitude/latitude as data coordinates, so points, choropleths and labels go on maps like any plot.
+  Projections are tested against PROJ (pyproj) values. Checks: a choropleth on a projection that is not equal-area gets
+  a warning; the caption/scale names the projection and standard parallels.
+- **G41 gradient fill: schematic objects only.** Shapes, arrows and nodes may take `fill: { gradient: [c1, c2], from, to }`
+  (linear, page or object coordinates); objects that encode data (points, bars, bands, heat maps…) refuse it: values in
+  colour go through a colour map and a colour bar.
+- **G53 rainbow maps: `turbo` available; `jet` only with explicit consent.** `colormap: 'turbo'` as any other map (values
+  from Google's published table); `colormap: 'jet'` needs `acknowledge: 'rainbow'` and the check report notes that it is
+  not perceptually uniform.
+- **G59 3-D: schematic exploded views first.** Orthographic/isometric frames in length units, solids (box, cylinder,
+  cone, disc, hole), flat shading from one colour per module (light/mid/dark faces), correct hidden-face order, explode
+  offsets as parameters, 3-D guide lines and arrows, checks that parts meant to touch do and exploded parts do not
+  overlap on the page. 3-D data plots (surfaces, 3-D scatter) come later.

@@ -205,7 +205,7 @@ export const noOverlap = (objects: string[], message?: string): Check => ({ kind
 /** 3-D scenes: these parts touch when assembled (within `tolerance`, default 0.01 mm). */
 export const touch3d = (scene: string, pairs: [string, string][], tolerance?: Expr): Check => ({ kind: 'touch3d', scene, pairs, ...(tolerance !== undefined ? { tolerance } : {}) });
 /** 3-D scenes: these parts (default all) do not overlap on the page. */
-export const apart3d = (scene: string, parts?: string[]): Check => ({ kind: 'apart3d', scene, ...(parts ? { parts } : {}) });
+export const apart3d = (scene: string, parts?: string[], when?: string): Check => ({ kind: 'apart3d', scene, ...(parts ? { parts } : {}), ...(when ? { when } : {}) });
 /** 3-D scenes: these parts (default all) lie on the page. */
 export const inside3d = (scene: string, parts?: string[]): Check => ({ kind: 'inside3d', scene, ...(parts ? { parts } : {}) });
 

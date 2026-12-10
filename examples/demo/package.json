@@ -14,7 +14,7 @@
   "dependencies": {
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "reelgraph": "0.5.0"
+    "reelgraph": "0.6.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",

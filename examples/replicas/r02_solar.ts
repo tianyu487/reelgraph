@@ -1,5 +1,6 @@
 import { axes, band, boxplot, csv, diagram, frame, image, imageFrame, label, legend, panelLabels, picture, plot, points, scaleBar, table } from 'reelgraph/diagram';
 import devicesCsv from './data/r02_devices.csv?raw';
+import am15Csv from './data/r02_am15g.csv?raw';
 import crossOne from './images/r02_cross_one.png?inline';
 import crossThree from './images/r02_cross_three.png?inline';
 import topWide from './images/r02_top_wide.png?inline';
@@ -29,6 +30,7 @@ export const solar = diagram({
   images: { one, three, wide, zoomed },
   data: {
     devices: csv(devicesCsv, { columns: cols, source: src }),
+    am15: csv(am15Csv, { columns: { lam: 'nm', E: 'W m^-2 nm^-1' }, source: 'ASTM G173-03（pvlib 0.16.1 附带）' }),
   },
   params: {},
   derived: {
@@ -43,11 +45,19 @@ export const solar = diagram({
     FFThree: '0.82',
     PCEOne: 'JscOne * VocOne * FFOne / (100 mW/cm^2)',
     PCEThree: 'JscThree * VocThree * FFThree / (100 mW/cm^2)',
-    // e: the current the EQE gain adds, q ∫ ΔEQE · Φ dλ, with Φ the photon flux of AM1.5G taken as constant over
-    // 700–850 nm (≈ 4.4e18 photons m⁻² s⁻¹ nm⁻¹ near 800 nm: an approximation for this synthetic replica)
+    // e: the current the EQE gain adds, q ∫ ΔEQE(λ) Φ(λ) dλ, Φ = E λ / (h c) the photon flux of the AM1.5G
+    // reference spectrum (ASTM G173, 1 nm steps here; exact SI constants)
     qe: '1.602176634e-19 C',
-    phi: '4.4e18 m^-2 s^-1 nm^-1',
-    gainJ: 'qe * phi * integral(0.87 / (1 + exp((x - 797 nm) / 8 nm)) - 0.87 / (1 + exp((x - 785 nm) / 9 nm)), x, 700 nm, 850 nm)',
+    hP: '6.62607015e-34 J*s',
+    cL: '299792458 m/s',
+    gainJ: 'qe * photons',
+  },
+  integrals: {
+    photons: {
+      data: 'am15',
+      x: 'lam',
+      y: '(0.87 / (1 + exp((lam - 797 nm) / 8 nm)) - 0.87 / (1 + exp((lam - 785 nm) / 9 nm))) * E * lam / (hP * cL)',
+    },
   },
   layout: { cols: [1, 1, 1, 1], rows: [1, 1], gap: [5, 8], cells: { a: [0, 0], b: [0, 1], c1: [0, 2], c2: [0, 3], d: [1, 0], e: [1, 1], f1: [1, 2], f2: [1, 3] } },
   frames: {

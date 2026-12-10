@@ -25,7 +25,7 @@ export const explode = diagram({
   alt: '光片显微镜的等轴测爆炸图：中间是带五个孔的样品腔，下方样品台，上方样品针，x 方向两只照明物镜（蓝），y 方向两只探测物镜（橙），各部件沿轴向分开，虚线标出原位置。示意，不是真实仪器图纸。',
   size: { width: 160, height: 120, unit: 'mm' },
   style: { textSize: 7 },
-  params: { k: param(1, '', { min: 0.9, max: 1.2, label: '分开程度' }) },
+  params: { k: param(1, '', { min: 0, max: 1.2, label: '分开程度（0 为装配好）' }) },
   objects: {
     mic: scene3d({
       origin: ['80 mm', '58 mm'],
@@ -58,7 +58,8 @@ export const explode = diagram({
   },
   checks: [
     touch3d('mic', [['chamber', 'stage'], ['chamber', 'tipxp'], ['tipxp', 'bodyxp'], ['chamber', 'tipym'], ['tipym', 'bodyym'], ['chamber', 'needle']]),
-    apart3d('mic', ['chamber', 'tipxp', 'tipxm', 'tipyp', 'tipym', 'needle']),
+    // apart on the page once exploded (assembled, the parts overlap on the page as they should)
+    apart3d('mic', ['chamber', 'tipxp', 'tipxm', 'tipyp', 'tipym', 'needle'], 'k >= 0.9'),
     inside3d('mic'),
   ],
 });

@@ -497,10 +497,25 @@ export function seriesRelations(asset: DiagramAsset): SeriesRelations {
 }
 
 /**
+ * The marker of each points object for the colour audit: its shape, and 'open' when it is not filled (an
+ * outlined marker reads differently from a filled one of the same colour).
+ */
+export const markersOf = (asset: DiagramAsset): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(asset.objects ?? {}).flatMap(([id, o]) => {
+      const p = o as { type?: string; marker?: string; fill?: string; edge?: string };
+      if (p.type !== 'points') return [];
+      const white = p.fill === 'white' || p.fill?.toLowerCase() === '#ffffff';
+      const open = p.fill === 'none' || (white && p.edge !== undefined);
+      return [[id, `${p.marker ?? 'circle'}${open ? '-open' : ''}`]];
+    }),
+  );
+
+/**
  * `kinds` maps object id → type (ids `name·group` are found through `name`). With `relations`, only
  * series a reader must tell apart are compared (same plot area or same legend); without, all of them.
  */
-export function colourAudit(scene: Scene, kinds: Record<string, string>, relations?: SeriesRelations): string[] {
+export function colourAudit(scene: Scene, kinds: Record<string, string>, relations?: SeriesRelations, markers: Record<string, string> = {}): string[] {
   const notes: string[] = [];
   const textColours = new Map<string, Set<string>>();
   // text on a picture or an icon is read against it, not the white page: left to the eye
@@ -525,6 +540,28 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>, relatio
     if (ux.length !== 2 || uy.length !== 2) return;
     rects.push({ k, fill: i.fill.toLowerCase(), x0: Math.min(...ux), x1: Math.max(...ux), y0: Math.min(...uy), y1: Math.max(...uy) });
   });
+  // shapes filled with a gradient: text inside one is read against every colour of it (the worst one counts)
+  const grads: { k: number; colours: string[]; x0: number; y0: number; x1: number; y1: number }[] = [];
+  scene.items.forEach((i, k) => {
+    const g = (i as { gradient?: { stops: { color: string }[] } }).gradient;
+    if (!g || !i.d || i.text || !i.fill?.startsWith('url(')) return;
+    // absolute M/L/H/V/Z paths, moved by a translate at most (rects are drawn about their centre)
+    const tr = i.transform ? /^translate\(([-\d.e]+)[ ,]+([-\d.e]+)\)$/.exec(i.transform.trim()) : null;
+    if ((i.transform && !tr) || /[a-z]/.test(i.d.replace(/e-?\d/gi, '')) || /[AQCS]/.test(i.d)) return;
+    const [dx, dy] = tr ? [+tr[1], +tr[2]] : [0, 0];
+    const xs: number[] = [];
+    const ys: number[] = [];
+    let x = 0;
+    let y = 0;
+    for (const m of i.d.matchAll(/([MLHVZ])([^MLHVZ]*)/g)) {
+      const v = (m[2].match(/-?\d*\.?\d+(?:e-?\d+)?/gi) ?? []).map(Number);
+      if (m[1] === 'H') v.forEach((h) => ((x = h), xs.push(x + dx), ys.push(y + dy)));
+      else if (m[1] === 'V') v.forEach((w) => ((y = w), xs.push(x + dx), ys.push(y + dy)));
+      else if (m[1] !== 'Z') for (let j = 0; j + 1 < v.length; j += 2) ((x = v[j]), (y = v[j + 1]), xs.push(x + dx), ys.push(y + dy));
+    }
+    if (xs.length < 3) return;
+    grads.push({ k, colours: [...new Set(g.stops.map((st) => st.color.toLowerCase()))], x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
+  });
   const records = scene.texts ?? [];
   const pairs = new Map<string, [number, number, number]>();
   scene.items.forEach((i, k) => {
@@ -537,8 +574,16 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>, relatio
     const at = /translate\(([-\d.e]+)[ ,]+([-\d.e]+)\)/.exec(i.transform ?? '');
     const cands = records.filter((t) => t.id === i.id && (content === undefined || t.content.includes(content)));
     const box = (at ? cands.find((t) => +at[1] >= t.box.x0 - 0.5 && +at[1] <= t.box.x1 + 0.5 && +at[2] >= t.box.y0 - 2 && +at[2] <= t.box.y1 + 2) : undefined)?.box ?? (cands.length === 1 ? cands[0].box : undefined);
-    const under = box ? [...rects].reverse().find((r) => r.k < k && box.x0 >= r.x0 && box.x1 <= r.x1 && box.y0 >= r.y0 && box.y1 <= r.y1) : undefined;
-    const bg = under ? under.fill : '#ffffff';
+    const inside = (r: { k: number; x0: number; y0: number; x1: number; y1: number }) => !!box && r.k < k && box.x0 >= r.x0 && box.x1 <= r.x1 && box.y0 >= r.y0 && box.y1 <= r.y1;
+    const under = box ? [...rects].reverse().find(inside) : undefined;
+    const overGrad = box ? [...grads].reverse().find(inside) : undefined;
+    // a gradient drawn after the plain rectangle is what lies under the text: its worst colour
+    const bg =
+      overGrad && (!under || overGrad.k > under.k)
+        ? overGrad.colours.reduce((worst, col) => (contrast(rgb, hex(col)!) < contrast(rgb, hex(worst)!) ? col : worst), overGrad.colours[0])
+        : under
+          ? under.fill
+          : '#ffffff';
     const key = `${c}|${bg}`;
     (textColours.get(key) ?? textColours.set(key, new Set()).get(key)!).add(i.id);
     pairs.set(key, rgb);
@@ -557,7 +602,9 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>, relatio
   for (const i of scene.items) {
     if (i.aux || !DATA.has(kindOf(i.id)) || series.has(i.id)) continue;
     const c = [i.stroke, i.fill].find((x) => x && hex(x));
-    if (c) series.set(i.id, { colour: c.toLowerCase(), look: `${markOf(kindOf(i.id))}|${i.dash ? 'dashed' : 'solid'}` });
+    // markers of different shapes (circle vs square, open vs filled) are told apart without colour
+    const shape = kindOf(i.id) === 'points' ? `:${markers[i.id] ?? markers[baseOf(i.id)] ?? 'circle'}` : '';
+    if (c) series.set(i.id, { colour: c.toLowerCase(), look: `${markOf(kindOf(i.id))}${shape}|${i.dash ? 'dashed' : 'solid'}` });
   }
   const related = (a: string, b: string) => !relations || relations.area(a) === relations.area(b) || relations.sameLegend(a, b);
   const groups = new Map<string, { colour: string; look: string; ids: string[] }>();

@@ -4178,8 +4178,21 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           break;
         }
         const tol = c.kind === 'touch3d' && c.tolerance !== undefined ? scalar(`${path}.tolerance`, c.tolerance, LENGTH) : null;
-        lookAt(index, [c.scene]);
+        // apart3d `when`: only while the condition holds (an exploded state), not while the parts are assembled
+        let when: ((v: Values) => boolean) | null = null;
+        let whenReads: string[] = [];
+        if (c.kind === 'apart3d' && c.when !== undefined) {
+          const x = model.expression(`${path}.when`, c.when);
+          x.errors.forEach((m) => errors.push(m.message));
+          if (!x.errors.length && x.type?.kind !== 'bool') err(`${path}.when`, "when 是一个判断，例如 'k >= 0.9'");
+          else if (!x.errors.length) {
+            when = (v) => x.run(v) === true;
+            whenReads = x.reads;
+          }
+        }
+        lookAt(index, [c.scene], whenReads);
         checks.push((v, scene) => {
+          if (when && !when(v)) return result(true, `${(c as { when?: string }).when} 不成立，未检查是否分开`);
           try {
             const r =
               c.kind === 'touch3d'

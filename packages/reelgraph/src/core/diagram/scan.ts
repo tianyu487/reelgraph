@@ -252,17 +252,27 @@ export interface TextScanFailure {
   /** Where it was found, in words (parameter values), empty at the current values. */
   where: string;
   t: number;
+  /** Which whole-picture check: -2 text collisions, -3 insets over data. */
+  index: number;
 }
 
 /**
- * The text collision check (which needs the whole picture, so the other scans leave it out) over
+ * The text collision and inset checks (which needs the whole picture, so the other scans leave it out) over
  * time and over the parameter ranges: every parameter that can change (not fixed, with min–max, not
  * keyframed) at its current value and alone at each end of its range, at each of `times`.
  * Returns the first collision found, or null.
  */
 export function* scanText(
   c: CompiledDiagram,
-  options: { times: number[]; overrides?: Record<string, number>; overridesAt?: (t: number) => Record<string, number>; animated?: string[]; ranges?: boolean },
+  options: {
+    times: number[];
+    overrides?: Record<string, number>;
+    overridesAt?: (t: number) => Record<string, number>;
+    animated?: string[];
+    ranges?: boolean;
+    /** Checks already reported as failing (not looked for again). */
+    skip?: number[];
+  },
 ): Generator<number, TextScanFailure | null> {
   const overrides = options.overrides ?? {};
   const animated = new Set(options.animated ?? []);
@@ -283,8 +293,9 @@ export function* scanText(
     for (const t of times) {
       const scene = buildScene(c, t, { ...overrides, ...points[k].values, ...options.overridesAt?.(t) });
       if (scene.errors.length) continue; // reported by the other checks
-      const r = scene.checks.find((x) => x.index === -2);
-      if (r && !r.ok) return { message: r.message, where: points[k].where, t };
+      // the checks that need the whole picture: text collisions (-2), insets covering data (-3)
+      const r = scene.checks.find((x) => (x.index === -2 || x.index === -3) && !x.ok && !(options.skip ?? []).includes(x.index));
+      if (r) return { message: r.message, where: points[k].where, t, index: r.index };
     }
     yield (k + 1) / points.length;
   }

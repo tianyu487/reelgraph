@@ -237,7 +237,8 @@ figures with your own SVG or components: the diagram engine checks units and geo
   map). Colour maps: viridis, cividis, magma, coolwarm, gray, turbo; jet only with `acknowledge: 'rainbow'`.
 - 3-D schematics: `scene3d({ origin, scale: '1 cm = 10 mm', view: 'isometric', parts: { name: { shape: 'box' |
   'cylinder' | 'cone' | 'disc', …, color, explode: [dx, dy, dz] } }, lines })` with `touch3d`, `apart3d`, `inside3d`
-  checks; see examples/figures/explode.ts. Solids must not intersect; a part cannot sit inside a hole yet.
+  checks (`apart3d(scene, parts, 'k >= 0.9')` checks only while exploded); see examples/figures/explode.ts. Solids must
+  not intersect; a part cannot sit inside a hole yet.
 - Multi-panel figures: a grid `layout: { cols: [2, 1], rows: [1.6, 1], gap: [6, 5], cells: { a: [0, 0], b: [0, 1],
   c: [1, 0, 1, 2] } }` ([row, col] or [row, col, rows spanned, cols spanned]) and frames placed by `cell`
   instead of `box`: `frame({ cell: 'a', x: …, y: … })`, `imageFrame(img, { cell: 'b', region })`. The layout

@@ -606,7 +606,8 @@ export type Check =
   | { kind: 'noOverlap'; objects: string[]; message?: string }
   /** 3-D scenes (three.ts): parts that touch when assembled, parts apart on the page, parts on the page. */
   | { kind: 'touch3d'; scene: string; pairs: [string, string][]; tolerance?: Expr }
-  | { kind: 'apart3d'; scene: string; parts?: string[] }
+  /** `when`: a condition (e.g. 'k >= 0.9'): checked only while it holds (parts overlap while assembling). */
+  | { kind: 'apart3d'; scene: string; parts?: string[]; when?: string }
   | { kind: 'inside3d'; scene: string; parts?: string[] };
 
 /**

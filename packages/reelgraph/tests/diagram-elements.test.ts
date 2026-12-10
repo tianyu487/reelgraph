@@ -4,8 +4,10 @@
  * Page positions are worked out here from the frame (box [10, 10, 60, 40] mm, x 0…5, y 0…6).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { axes, band, brace, buildFigure, geo, heatmap, panelLabels, rect, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
+import { axes, band, brace, buildFigure, geo, label, param, plot, heatmap, panelLabels, rect, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
 import { nodeFaceSources } from '../src/core/diagram/fonts-node';
+import { run, scanText } from '../src/core/diagram/scan';
+import { colourAudit, markersOf } from '../src/core/diagram/audit';
 
 beforeAll(() => {
   setFaceSources(nodeFaceSources(import.meta.url));
@@ -286,5 +288,51 @@ describe('maps', () => {
     const c2 = compileDiagram(diagram({ label: 't', size: { width: 100, height: 60, unit: 'mm' }, data: bad, frames: world, objects: { m: geo({ frame: 'w', source: 'natural-earth:countries', data: 'v', key: 'iso', value: 'val', range: [0, 2] }) } }));
     await prepareDiagram(c2);
     expect(c2.errors.join()).toMatch(/XXX 在地图上找不到/);
+  });
+});
+
+describe('whole-picture checks over the parameter ranges', () => {
+  it('an inset that covers a curve only at the end of a parameter range is found by the scan', async () => {
+    const asset = diagram({
+      label: 't',
+      size: { width: 100, height: 60, unit: 'mm' },
+      params: { a: param(1, '', { min: 1, max: 5.5 }) },
+      frames: { ...frames, q: frame({ inset: { in: 'p', box: [0.6, 0.05, 0.35, 0.2] }, x: { range: [0, 1] }, y: { range: [0, 1] } }) },
+      objects: { c: plot({ frame: 'p', fn: 'a', range: [0, 5] }), qa: axes({ frame: 'q', x: { hidden: true }, y: { hidden: true } }) },
+    });
+    const c = compileDiagram(asset);
+    await prepareDiagram(c);
+    expect(buildFigure(c).checks.find((r) => r.index === -3)!.ok).toBe(true);
+    const found = run(scanText(c, { times: [0] }));
+    expect(found?.index).toBe(-3);
+    expect(found?.where).toMatch(/a = 5\.5/);
+  });
+});
+
+describe('text over a gradient', () => {
+  it('is read against the worst colour of the gradient', async () => {
+    const s = await build({
+      r: rect({ frame: 'p', center: [2.5, 3], size: [4, 2], fill: { gradient: ['#ffffff', '#1a1a1a'], space: 'object' } as never }),
+      t: label({ frame: 'p', at: [2.5, 3], text: 'Text', color: '#000000', anchor: 'middle' }),
+    });
+    const notes = colourAudit(s, { r: 'rect', t: 'label' });
+    expect(notes.join()).toMatch(/文字颜色 #000000（t）与底色 #1a1a1a的对比度/);
+    const plain = await build({ t: label({ frame: 'p', at: [2.5, 3], text: 'Text', color: '#000000', anchor: 'middle' }) });
+    expect(colourAudit(plain, { t: 'label' }).join()).not.toMatch(/对比度/);
+  });
+});
+
+describe('colour audit and marker shapes', () => {
+  it('two series of close colours with different markers (or open vs filled) are not reported; the same marker is', async () => {
+    const two = (m1: string, m2: string, fill2 = '#d55e00') => ({
+      a: points({ frame: 'p', data: 't', x: 'x', y: 'y', fill: '#e05a00', marker: m1 as never }),
+      b: points({ frame: 'p', data: 't', x: 'x', y: 'ex', fill: fill2, marker: m2 as never }),
+    });
+    const kinds = { a: 'points', b: 'points' };
+    const same = await build(two('circle', 'circle'));
+    const sameNotes = colourAudit(same, kinds, undefined, markersOf({ objects: two('circle', 'circle') } as never));
+    expect(sameNotes.some((n) => /\ba（#e05a00）与 b/.test(n) || /\bb（#d55e00）与 a/.test(n))).toBe(true);
+    const differ = await build(two('circle', 'square'));
+    expect(colourAudit(differ, kinds, undefined, markersOf({ objects: two('circle', 'square') } as never))).toEqual([]);
   });
 });

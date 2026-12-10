@@ -501,6 +501,15 @@ ReelGraph 先按估计的边距排一次，字体加载后量出每个格子画�
 四个数是父框的比例；`imageFrame(img, { inset })` 按图像比例定高。`panelLabels` 可用 `letters` 指定每个面板的字母（如 a、b、c、f、g），
 `colorbar({ frame, of })` 不写 box 时放在该坐标系右侧，并计入网格布局。示例见 `examples/replicas`。
 
+### 绘图元素、单位与置信区间
+
+散点可加水平误差棒（`xerr`）；`summary` 在散点上画均值 ± SD / SEM / 95% CI 或中位数与四分位距；`band` 只写 `hi` 即为曲线下面积；
+`span` 给一段 x（或 y）区间整列着色；`dataLine` 的 `step` 画阶梯线；图例项 `with` 把线和标记画在一起；`directLabels` 也能标注数据线。
+plot 坐标系里的 `line` 端点出框会报错（`clip: true` 裁到框内）。单位新增 %、‰、ppm、mrad、counts、ka/Ma、mAh 等，
+可按期刊写法带空格（`mA cm^-2`）；`degC` 是绝对温度，温差（刻度间隔、误差列）要写 K。表达式有 `step`、`if`、`piecewise` 与双曲函数。
+拟合参数可写成置信区间：`{k in unit:ci}` → “47.2 (95% CI 46.1 to 48.7)”，按拟合自由度取 t 分位数。
+插图压住所在坐标系的数据时，自动检查不通过；颜色提醒只比较同一面板或同一图例里的系列。
+
 ### 示意图：流程图与时间线
 
 `node` 是一个按文字大小生成的框（圆角、直角、椭圆或胶囊形），可以用 `after` / `below` 等紧接在另一个框旁边；

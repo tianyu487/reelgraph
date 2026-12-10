@@ -5,45 +5,45 @@ Items marked **Done** have been fixed since; the replicas use the fix.
 ## r01 vaccine (p11 Fig. 1, medicine, regression discontinuity)
 - G1 markers have no outline: open circles (outside the bandwidth) impossible; used light grey fill. **Done:** open markers: `edge` (+ `edgeWidth`) with `fill: 'none'` or white.
 - G2 axis titles are one line: long titles ("Had the flu vaccine within 1 year before program start (%)") had to be shortened; '\n' is refused as a missing glyph. **Done:** axis titles take `\n`.
-- G3 `line` in a plot frame is not clipped to the box: a line from y=0 on a 5–20 axis ran below the box (the collision check did report it crossing the tick label).
-- G4 no confidence-interval format: the original writes "Coef., 47.2 / 95% CI = 46.1 to 48.7"; only value(uncertainty) exists.
+- G3 `line` in a plot frame is not clipped to the box: a line from y=0 on a 5–20 axis ran below the box (the collision check did report it crossing the tick label). **Done:** a line in a plot frame with an end outside the box is an error; `clip: true` cuts it to the box.
+- G4 no confidence-interval format: the original writes "Coef., 47.2 / 95% CI = 46.1 to 48.7"; only value(uncertainty) exists. **Done:** `{k in unit:ci}` (95%; `ci99`…; `b` brackets, `r` range only), Student t with the fit's dof (normal with given σ), PDG rounding.
 - G5 no row filtering: points inside/outside the window and each side of the cutoff need their own CSV files (12 files for 6 panels). **Done:** `where` on objects and fits.
 - G6 six identical panels: only a TypeScript helper function avoids repeating 13 objects × 6 (and the editor/bake cannot write into helper-generated objects). Needs a panel template / facet.
-- G7 '%' is not a unit; the column is unitless.
-- G8 '0 1/week' as a parameter start value fails with a confusing message; 'week^-1' works.
+- G7 '%' is not a unit; the column is unitless. **Done:** `%`, `‰`, `ppm` are units.
+- G8 '0 1/week' as a parameter start value fails with a confusing message; 'week^-1' works. **Done:** `0 1/week` is read as 0 week⁻¹.
 - G9 a fit cannot be named 'e' (reserved), the error is clear.
-- G10 no step function: used (w/abs(w)+1)/2 (undefined at 0).
+- G10 no step function: used (w/abs(w)+1)/2 (undefined at 0). **Done:** `step(x)` (Heaviside, 1/2 at 0; `step(x, h0)`).
 
 ## r02 solar (p34 Fig. 2, materials)
 - B1 (bug, fixed) when the layout ran out of room only after measuring, `reelgraph figure` wrote a blank SVG/PNG and `check` passed: the error added by prepareDiagram was never read. Now reported (and only the layout error, not the frames that follow from it).
-- G11 units with a space ("mA cm^-2", as journals write them) are refused; 'mA/cm^2' works. Axis unit and tick strings the same.
+- G11 units with a space ("mA cm^-2", as journals write them) are refused; 'mA/cm^2' works. Axis unit and tick strings the same. **Done:** a space between units multiplies (`mA cm^-2`); in expressions when the next unit has an exponent.
 - G12 per-group colours in a box plot need one boxplot and one CSV per group (no colour by group). **Done:** boxplot `colors` / `fills` per group; points `by`.
 - G13 no table object: the J–V parameters table inside panel d (Jsc, FF, Voc, PCE for two devices) cannot be drawn (only by placing 15 labels by hand).
-- G14 no integral of curves: the EQE gain "+0.53 mA cm⁻²" (∫ ΔEQE × photon flux) cannot be computed, so it is left out rather than typed.
+- G14 no integral of curves: the EQE gain "+0.53 mA cm⁻²" (∫ ΔEQE × photon flux) cannot be computed, so it is left out rather than typed. **Partly done:** adaptive Gauss–Kronrod (`integrate` in `numeric/quad.ts`) and exact integrals of tabulated curves and of their product; not yet an expression function `integral(…)` or a placeholder, so the EQE gain is still left out.
 - G15 no inset in a panel: the device photo inside a (and the device schematic inside g/h) needs a frame placed relative to another panel's box; imageFrame takes page mm or a whole cell. **Done:** inset frames: `frame({ inset: { in, box: [left, top, width, height] } })` in fractions of the parent's box; `imageFrame(img, { inset })` (r02's device photo, r06's density insets).
 - G16 the figure's third row (g–j: EQE with an inset cross-section drawing, reflectance, tandem EQE, J–V with table) was not redone: the inset schematic is a free drawing (polygons, circles) that the replica would have to place by hand.
-- G17 the colour audit compares series across different panels (jvHba in a vs eqeOne in e), where nobody needs to tell them apart; it should compare within a panel (frame) or legend.
+- G17 the colour audit compares series across different panels (jvHba in a vs eqeOne in e), where nobody needs to tell them apart; it should compare within a panel (frame) or legend. **Done:** colours are compared only within a plot area (frames sharing a box) or a legend.
 
 ## r03 hydrogen (p32 Fig. 3, atomic physics)
-- G18 no 'mrad', 'kcts' (counts) units; the axis is unitless with the unit in its title.
+- G18 no 'mrad', 'kcts' (counts) units; the axis is unitless with the unit in its title. **Done:** `mrad`, `counts`/`cts`/`kcts`.
 - G19 legend samples of points with error bars show the marker only, not the bar. **Done:** legend shows the error bar of points with `yerr`.
 - G20 legends have no title ("Velocity group, v̄"). **Done:** legend `title`.
-- G21 piecewise functions need one plot per piece (no conditional expression); curves with a pole need two ranges.
+- G21 piecewise functions need one plot per piece (no conditional expression); curves with a pole need two ranges. **Done:** `if(c, a, b)`, `piecewise(c1, v1, …, else)`; only the chosen branch is computed.
 
 ## r04 black hole (p37 Fig. 2, astronomy)
-- G22 no step (histogram-style) line for binned spectra; dataLine joins the points.
+- G22 no step (histogram-style) line for binned spectra; dataLine joins the points. **Done:** dataLine `step: 'mid' | 'pre' | 'post'` (r04's spectrum).
 - G23 no star (or triangle) marker; only circle, square, cross. **Done:** `star` (and triangle, diamond) markers.
 - G24 symbols in $…$ are set in the TeX serif italic, while the text is Arimo: journals set z, f_ν, λ in the sans italic of the text.
-- G25 shading an x interval over the full height needs a rect with centre and size in data units; no x-span / y-span object.
+- G25 shading an x interval over the full height needs a rect with centre and size in data units; no x-span / y-span object. **Done:** `span({ x: [a, b] })` / `y` (r04's windows).
 
 ## r05 Arabia (p12 Fig. 1, palaeoclimate / earth science)
 - G26 no triangle markers (panel d's ▲ symbols; also the C4/C3 legend arrows). **Done:** `triangle`, `triangleDown` markers.
-- G27 no horizontal error bars (xerr): the dated humid episodes (U–Th/U–Pb ages ± 2σ) lose their bars.
-- G28 `intervals` puts every item on one row: hominin ranges stacked on rows need one object per row.
-- G29 no 'ka'/'Ma' (geological ages) — years were left out of the units on purpose; the axis is unitless.
-- G30 no area under a data line: band needs a column of zeros as its lower edge.
+- G27 no horizontal error bars (xerr): the dated humid episodes (U–Th/U–Pb ages ± 2σ) lose their bars. **Done:** points `xerr` (r05's ages).
+- G28 `intervals` puts every item on one row: hominin ranges stacked on rows need one object per row. **Done:** intervals items `row` (r05's hominins in one object).
+- G29 no 'ka'/'Ma' (geological ages) — years were left out of the units on purpose; the axis is unitless. **Done:** `yr`, `ka`, `Ma`, `Ga` (Julian year); no bare `a`.
+- G30 no area under a data line: band needs a column of zeros as its lower edge. **Done:** band with `hi` and no `lo` fills down to `base` (default 0).
 - G31 the font has no "‰" (per mil): δ18O axes cannot be labelled as journals do. **Done:** a character a font file lacks is taken from the next file (‰ from Noto Sans SC).
-- G32 interval text that does not fit goes above its bar and collides with the row above; it should be refused with the room needed, or abbreviated by the author (done here).
+- G32 interval text that does not fit goes above its bar and collides with the row above; it should be refused with the room needed, or abbreviated by the author (done here). **Done:** a name that does not fit goes right of its bar (`textAt`), 'inside' that does not fit is an error with the room needed.
 - G33 an axis cannot be hidden: inner panels of a stack show x ticks (no numbers) and the hominin / ages panels a bare y axis; the original has neither. **Done:** axis `hidden: true`.
 - G34 panelLabels number consecutively: the original's a, b, c, f, g (d, e not redrawn) cannot be kept. **Done:** `panelLabels({ letters: ['a', 'b', 'c', 'f', 'g'] })`.
 - G35 no thousands separator in tick numbers (journal style "8,000"). **Done:** a leading comma in `format` (',.0f'), or `format: ','` on an axis.
@@ -53,20 +53,20 @@ Items marked **Done** have been fixed since; the replicas use the fix.
 
 ## r06 insects (p33 Fig. 3, ecology)
 - G39 no maps or outlines (the Peru and Kenya silhouettes), see also the 26 map panels of the census.
-- G40 °C is not a unit (temperatures are affine); the axis is unitless.
+- G40 °C is not a unit (temperatures are affine); the axis is unitless. **Done:** `degC` as an absolute temperature (20 °C = 293.15 K exactly); refused in compound units, in tick steps and in error columns (differences are K).
 - G41 no gradient fill (the SSP1-2.6 → SSP5-8.5 arrow).
-- (G15 again) the critical-temperature density insets inside each panel; (G20 again) the legend's two-column header (Air / Surface).
+- (G15 again) the critical-temperature density insets inside each panel; (G20 again) the legend's two-column header (Air / Surface). **Done** (insets; legend two-column header still open).
 
 ## r07 myelin (p49 Fig. 2, neuroscience / cell biology; Science)
-- G42 no summary marks over a strip plot (mean ± SD or median with IQR as a line and whiskers): the original's black bars cannot be drawn from the data.
+- G42 no summary marks over a strip plot (mean ± SD or median with IQR as a line and whiskers): the original's black bars cannot be drawn from the data. **Done:** `summary` (mean ± SD / SEM / 95% CI, median with IQR) (r07).
 - G44 panel letters only for axes and pictures: the timeline (A) gets no letter (here B–D only). **Done** in effect: a timeline in a plot frame with hidden axes gets its letter (r09's a).
-- G45 `events` always puts markers pointing down with labels above: the original has the bar on top and the markers below it, labels underneath.
+- G45 `events` always puts markers pointing down with labels above: the original has the bar on top and the markers below it, labels underneath. **Done:** events `side: 'below'` (r07).
 - G46 no rotated side labels with braces ("dorsal"/"ventral" brackets, "+mtz"/"−OMR" boxes along the image rows).
 - (fine) zoom outlines and magnified regions, two-channel images with magenta, P values from the data all worked.
 
 ## r08 training curves (p25 Fig. 1, computer science / ML)
-- G47 legend entries are one object each: a line with markers (dataLine + points) shows only the line sample.
-- (G35 again) "10,000" and "20,000" are written without separators.
+- G47 legend entries are one object each: a line with markers (dataLine + points) shows only the line sample. **Done:** legend entry `with` (a line under the marker; r08).
+- (G35 again) "10,000" and "20,000" are written without separators. **Done.**
 - Otherwise a faithful replica: lines with markers, a reference line, a spread band.
 
 ## r09 maths gender gap (p18 Fig. 1, social science)
@@ -74,19 +74,19 @@ Items marked **Done** have been fixed since; the replicas use the fix.
 - G49 no line through the points of each group (dumbbells / connected categories): dataLine joins every row of a table, so the lines between school levels were left out. **Done:** `by` on dataLine: one line per group.
 - G50 no rotated category labels (Higher, Lower… at 45°) and no group brackets under the axis (Private, Regular public, PE, HPE): the group names were placed as plain labels. **Done:** axis `rotate: 45` for category labels, `groups: [{ text, from, to }]` brackets under them.
 - G52 objects on the page are not part of the layout: the time arrow and boxes of a had to become a frame in its own grid row (with an invisible axes object just to get a panel letter).
-- (G20 again) legend title "Gender"; book and abacus icons in a (Bioicons could supply them) not added.
+- (G20 again) legend title "Gender" (done); book and abacus icons in a (Bioicons could supply them) not added.
 
 ## r10 iodine (p40 Fig. 3, electrochemistry)
 - G53 no rainbow ("jet") colour map: the in situ IR maps are in viridis. (Arguably right: rainbow maps mislead; the choice should be explicit.)
 - G54 a colour bar takes a page box: it cannot sit in the layout beside a heat-map cell, so it was left out. **Done:** `colorbar({ frame, of })` without a box sits beside the frame and its cell makes room.
-- G55 no tanh/sinh/cosh in expressions (written out with exp).
-- G56 directLabels names `plot` curves only: data lines (dataLine) had their names placed by hand.
-- (G34 again) without the simulation snapshot d, the letters run d–h instead of e–i.
+- G55 no tanh/sinh/cosh in expressions (written out with exp). **Done:** sinh, cosh, tanh and inverses.
+- G56 directLabels names `plot` curves only: data lines (dataLine) had their names placed by hand. **Done:** directLabels name data lines (and each group of a `by` line).
+- (G34 again) without the simulation snapshot d, the letters run d–h instead of e–i. **Done.**
 - Worked well: three stacked voltammograms in one column, a twin axis with a broken right axis, shaded layers, heat maps from functions.
 
 ## Found while closing the text, inset and letter gaps
 
-- G57 the collision check does not see an inset's axes or bars over the parent's points (a first try put r06's density inset on top of the data and passed); insets had to be moved by eye.
+- G57 the collision check does not see an inset's axes or bars over the parent's points (a first try put r06's density inset on top of the data and passed); insets had to be moved by eye. **Done:** the automatic inset check fails when an inset (box, axes, labels) covers data of its frame.
 - G58 an inset has no background: it cannot cover what is behind it (deliberately, nothing hides data), so it needs empty room; r06's y range was raised to 80 to make some.
 
 ## Found outside the replicas

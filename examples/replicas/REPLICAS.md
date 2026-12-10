@@ -7,13 +7,13 @@ physics panels are made-up functions. Export them with `npm run figures` (or `np
 
 | file | original | field | panels redrawn | how close |
 |---|---|---|---|---|
-| `r01_vaccine.ts` | Nature 2025, herpes zoster vaccination and dementia, Fig. 1 | medicine (regression discontinuity) | a–f | very close; only the CI text missing |
+| `r01_vaccine.ts` | Nature 2025, herpes zoster vaccination and dementia, Fig. 1 | medicine (regression discontinuity) | a–f | very close (CI text done: `{J:ci…}`) |
 | `r02_solar.ts` | Nature 2025, triple-junction solar cells, Fig. 2 | materials / energy | a–f of a–j | close; parameter table and EQE gain number missing (inset photo done) |
 | `r03_hydrogen.ts` | Nature 2025, Standard Model test with atomic hydrogen, Fig. 3 | atomic physics | a–d | very close |
-| `r04_blackhole.ts` | Nature 2025, black hole at cosmic dawn, Fig. 2 | astronomy | a, b | close; step spectrum missing |
-| `r05_arabia.ts` | Nature 2025, humid phases in Arabia over 8 Myr, Fig. 1 | palaeoclimate | a–c, f, g (no d, e) | partial; x error bars and twin axis missing (‰, italic names, letters f, g, 8,000 done) |
+| `r04_blackhole.ts` | Nature 2025, black hole at cosmic dawn, Fig. 2 | astronomy | a, b | close (step spectrum and shaded windows done) |
+| `r05_arabia.ts` | Nature 2025, humid phases in Arabia over 8 Myr, Fig. 1 | palaeoclimate | a–c, f, g (no d, e) | partial; twin axis missing (x error bars, ‰, italic names, letters f, g, 8,000 done) |
 | `r06_insects.ts` | Nature 2025, thermal tolerance of tropical insects, Fig. 3 | ecology | a, b of a–h | partial; map silhouettes missing (density insets, colour by group done) |
-| `r07_myelin.ts` | Science 2025, myelin sheaths remodel, Fig. 2 | neuroscience / cell biology | A–D of A–H | close; mean ± SD bars, side braces, letter for the timeline missing |
+| `r07_myelin.ts` | Science 2025, myelin sheaths remodel, Fig. 2 | neuroscience / cell biology | A–D of A–H | close; side braces missing (median/IQR marks, timeline as the original done) |
 | `r08_training.ts` | Nature 2025, DeepSeek-R1, Fig. 1 | computer science / ML | a, b | very close |
 | `r09_gendergap.ts` | Nature 2025, maths gender gap in first grade, Fig. 1 | social science | a–c | close (45° category labels, school-type brackets and 20,000 done) |
 | `r10_iodine.ts` | Nature 2025, aqueous iodine batteries, Fig. 3 | electrochemistry | a–c, e–i (no d) | close; jet colour map missing (colour bar beside i, letters e–i done) |
@@ -42,7 +42,7 @@ timelines and the geological time scale as `intervals`, heat maps from functions
 - Open markers (`edge`, `fill: 'none'`), triangle, diamond and star markers of equal area, legend titles
   and error-bar samples, two-line axis titles (`\n`), hidden axes (`hidden: true`).
 
-**Still open: legends** — combined entries (a line with markers).
+**Legends** — ~~combined entries~~ (done: `with`).
 
 **Text (r01 r04 r05 r07 r09 r10)**
 - ~~No italic in plain text~~ (done: `<i>…</i>`); `$…$` still switches to the TeX serif instead of the sans italic.
@@ -56,13 +56,13 @@ timelines and the geological time scale as `intervals`, heat maps from functions
   (which the editor cannot write back into): a panel template / facet is missing.
 
 **Statistics and numbers (r01 r02 r05 r07)**
-- No confidence-interval text format (only value(uncertainty)); no integrals of curves; no mean ± SD
-  summary marks over a strip plot; no horizontal error bars; no area under a line without a zero column.
+- ~~CI text, summary marks, horizontal error bars, area under a line~~ (done); integrals: the numerics are done
+  (`numeric/quad.ts`) but not yet reachable from expressions.
 
 **Units and expressions (r01 r02 r03 r05 r06 r10)**
-- Units written with a space ("mA cm^-2") are refused; no %, ‰, mrad, ka/Ma, °C (affine).
-- No step function, conditional expression or tanh.
+- ~~Units with spaces, %, ‰, mrad, ka/Ma, °C~~ (done; °C as an absolute temperature only).
+- ~~Step function, conditional expressions, tanh~~ (done).
 
 **Not attempted** — tables inside figures, maps, gradient fills, a rainbow colour map (deliberately absent).
 
-The working notes with every item (G1–G56, per replica) are in `GAPS.md`.
+The working notes with every item (G1–G59, per replica) are in `GAPS.md`.

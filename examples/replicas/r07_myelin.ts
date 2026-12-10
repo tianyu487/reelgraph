@@ -1,4 +1,4 @@
-import { axes, csv, diagram, events, frame, image, imageFrame, intervals, label, panelLabels, picture, points, scaleBar, significance, zoom } from 'reelgraph/diagram';
+import { axes, csv, diagram, events, frame, image, imageFrame, intervals, label, panelLabels, picture, points, scaleBar, significance, summary, zoom } from 'reelgraph/diagram';
 import ctrlSheath from './images/r07_ctrl_sheath.png?inline';
 import ctrlCells from './images/r07_ctrl_cells.png?inline';
 import omrSheath from './images/r07_omr_sheath.png?inline';
@@ -40,8 +40,9 @@ export const myelin = diagram({
     d: frame({ cell: 'd', x: { range: [0.4, 2.6] }, y: { range: [0, 12] } }),
   },
   objects: {
-    line: intervals({ frame: 't', y: 0.25, height: 3, items: [{ from: '0 d', to: '1 d', text: '1d ± OMR', fill: '#B8C7EE' }] }),
-    marks: events({ frame: 't', y: 0.55, items: [{ at: '0 d', text: 'addition of mtz, 4 dpf' }, { at: '1 d', text: 'image, 5 dpf' }] }),
+    line: intervals({ frame: 't', y: 0.78, height: 3, items: [{ from: '0 d', to: '1 d', text: '1d ± OMR', fill: '#B8C7EE' }] }),
+    // as the original: the bar on top, the markers under it pointing up, the texts below
+    marks: events({ frame: 't', y: 0.5, side: 'below', items: [{ at: '0 d', text: 'addition of mtz, 4 dpf' }, { at: '1 d', text: 'image, 5 dpf' }] }),
 
     picC: picture({ frame: 'b1', channels: [{ image: 'sheathC', color: 'gray', range: [0, 52000] }, { image: 'cellsC', color: 'magenta', range: [0, 60000] }] }),
     zoomC: picture({ frame: 'z1', channels: [{ image: 'sheathC', color: 'gray', range: [0, 52000] }] }),
@@ -55,12 +56,15 @@ export const myelin = diagram({
     tagO: label({ frame: 'b2', at: ['3 um', '3 um'], text: '+OMR', color: 'white', anchor: 'start', baseline: 'top' }),
 
     dotsC: points({ frame: 'c', data: 'dorsal', x: 'pos', y: 'swellings', size: 2.4, fill: '#B0307A' }),
+    // median and quartiles over each strip
+    sumC: summary({ frame: 'c', data: 'dorsal', column: 'swellings', by: 'group', groups: ['control', 'OMR'], width: 0.5, stat: 'median-iqr' }),
     sigC: significance({ frame: 'c', data: 'dorsal', column: 'swellings', by: 'group', groups: ['control', 'OMR'], pairs: [['control', 'OMR']], test: 'mannwhitney', size: 6 }),
     axC: axes({ frame: 'c', x: { categories: ['control', 'OMR'] }, y: { ticks: 5, title: '# dorsal swellings/100 µm' }, box: false }),
     dotsD: points({ frame: 'd', data: 'ventral', x: 'pos', y: 'swellings', size: 2.4, fill: '#B0307A' }),
+    sumD: summary({ frame: 'd', data: 'ventral', column: 'swellings', by: 'group', groups: ['control', 'OMR'], width: 0.5, stat: 'median-iqr' }),
     sigD: significance({ frame: 'd', data: 'ventral', column: 'swellings', by: 'group', groups: ['control', 'OMR'], pairs: [['control', 'OMR']], test: 'mannwhitney', size: 6 }),
     axD: axes({ frame: 'd', x: { categories: ['control', 'OMR'] }, y: { ticks: 5, title: '# ventral swellings/100 µm' }, box: false }),
-    method: label({ at: ['0 mm', '99.5 mm'], text: 'C, D: {sigC:method}', size: 6, anchor: 'start', baseline: 'bottom' }),
+    method: label({ at: ['0 mm', '99.5 mm'], text: 'C, D: lines show median and interquartile range; {sigC:method_en}', size: 6, anchor: 'start', baseline: 'bottom' }),
 
     letters: panelLabels({ of: ['picC', 'axC', 'axD'], format: 'A', size: 10, start: 1 }),
   },

@@ -46,6 +46,8 @@ export function parseScale(text: string): Scale {
     throw new FrameError(`比例 "${text}" 左边：${err instanceof ExprError ? err.message : err}`);
   }
   if (left.k !== 'num' || !(left.value > 0)) throw new FrameError(`比例 "${text}" 左边应是一个带单位的正数，例如 1 cm`);
+  // a scale is a length per difference: 1 °C would be read as 274.15 K
+  if (left.affine) throw new FrameError(`比例 "${text}" 左边是温差，请用 K 写，例如 1 K = 5 mm（温差 1 °C = 1 K）`);
   const right = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*([a-z]+)\s*$/.exec(m[2]);
   const page = right && PAGE_UNITS[right[2]];
   if (!right || !page || !(Number(right[1]) > 0)) {

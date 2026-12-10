@@ -1,4 +1,4 @@
-import { axes, band, csv, dataLine, diagram, frame, label, legend, line, panelLabels, points, rect } from 'reelgraph/diagram';
+import { axes, band, csv, dataLine, diagram, frame, label, legend, line, panelLabels, points, span } from 'reelgraph/diagram';
 import spectraCsv from './data/r04_spectra.csv?raw';
 import lrdCsv from './data/r04_lrd.csv?raw';
 import qgCsv from './data/r04_qg.csv?raw';
@@ -32,12 +32,13 @@ export const blackhole = diagram({
   },
   objects: {
     // the windows the break is measured in: rectangles over the whole height
-    win1: rect({ frame: 'a', center: ['0.3645 um', 14], size: ['0.009 um', 32], fill: '#DCEFD8', stroke: 'none' }),
-    win2: rect({ frame: 'a', center: ['0.405 um', 14], size: ['0.009 um', 32], fill: '#DCEFD8', stroke: 'none' }),
+    win1: span({ frame: 'a', x: ['0.36 um', '0.369 um'], fill: '#DCEFD8' }),
+    win2: span({ frame: 'a', x: ['0.4005 um', '0.4095 um'], fill: '#DCEFD8' }),
     err: band({ frame: 'a', data: 'sp', x: 'lam', lo: 'src_lo', hi: 'src_hi', fill: '#9EC9EE' }),
     qgLine: dataLine({ frame: 'a', data: 'sp', x: 'lam', y: 'qg', stroke: '#F39C12', width: 0.8 }),
     lrdLine: dataLine({ frame: 'a', data: 'sp', x: 'lam', y: 'lrd', stroke: '#E0245E', width: 0.8 }),
-    srcLine: dataLine({ frame: 'a', data: 'sp', x: 'lam', y: 'src', stroke: '#1A237E', width: 0.9 }),
+    // the measured spectrum in its bins (a step line), the models as lines
+    srcLine: dataLine({ frame: 'a', data: 'sp', x: 'lam', y: 'src', step: 'mid', stroke: '#1A237E', width: 0.9 }),
     keyA: legend({ frame: 'a', at: ['0.2 um', 29], entries: [
       { of: 'srcLine', text: '$z$ = 7.8, this source' },
       { of: 'lrdLine', text: '$z$ = 7.0, LRD, Furtak+24' },

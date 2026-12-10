@@ -8,12 +8,19 @@
  *
  * Rules that keep expressions unambiguous:
  * - Multiplication is written out: `A * cos(x)`. `A cos(x)` and `2pi` are errors.
- * - A unit follows a number: `3 cm`, `20 N/m`, `9.81 m/s^2`, `30°`. A compound
- *   unit has no spaces; after `*` or `/` it continues only with another unit,
- *   so `2 s*k` is 2 s times k.
+ * - A unit follows a number: `3 cm`, `20 N/m`, `9.81 m/s^2`, `30°`, `50 %`,
+ *   `0 1/week`. After `*` or `/` written without spaces it continues only with
+ *   another unit, so `2 s*k` is 2 s times k, and `3 cm / m` divides by the name m.
+ *   A space continues the unit only before a unit with an exponent, as journals
+ *   write: `5 mA cm^-2`, `2 W m^-2 K^-1`, `1 mAh g⁻¹` (`2 m g` stays an error:
+ *   g could be a name). Not after a `/`.
+ * - `20 degC` (°C, ℃) is an absolute temperature, 293.15 K. It may stand alone,
+ *   be compared, or be a value of min/max/clamp/if/piecewise; anywhere else
+ *   (`T + 5 degC`) it is refused by `analyze`, because a temperature difference
+ *   is written in K. `-10 degC` is −10 °C = 263.15 K.
  * - Comparisons do not chain: `a < b < c` is an error.
  */
-import { GLUED_UNITS, UNITS, mulDims, powDims, toSI, type Dims } from './units';
+import { AFFINE_COMPOUND, UNITS, isAffine, mulDims, powDims, readExponent, toSI, unitNameAt, type Dims } from './units';
 
 export interface Span {
   start: number;
@@ -21,7 +28,17 @@ export interface Span {
 }
 
 export type Node =
-  | { k: 'num'; value: number; dims: Dims; text: string; span: Span }
+  | {
+      k: 'num';
+      value: number;
+      dims: Dims;
+      text: string;
+      span: Span;
+      /** The unit as written after the number, if any ('cm', 'mA cm^-2', '%'). */
+      unit?: string;
+      /** An absolute temperature in °C: the number as written and the offset that was added (see analyze). */
+      affine?: { written: number; offset: number };
+    }
   | { k: 'name'; name: string; span: Span }
   | { k: 'call'; fn: string; args: Node[]; span: Span; nameSpan: Span }
   | { k: 'unary'; op: '-' | '+' | 'not'; arg: Node; span: Span }
@@ -58,6 +75,11 @@ export const FUNCTIONS = new Set([
   // special functions (src/core/numeric/special.ts): elliptic integrals with parameter m = k²,
   // Bessel J0 and J1, Fresnel integrals C and S
   'ellipk', 'ellipe', 'besselj0', 'besselj1', 'fresnelc', 'fresnels',
+  // hyperbolic functions and their inverses (dimensionless arguments)
+  'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh',
+  // step(x): Heaviside, 0 for x < 0, 1 for x > 0, 1/2 at x = 0 (or step(x, h0): h0 at 0);
+  // if(condition, a, b) and piecewise(c1, v1, c2, v2, …, otherwise): only the chosen value is computed
+  'step', 'if', 'piecewise',
 ]);
 
 export const CONSTANTS: Record<string, number> = { pi: Math.PI, e: Math.E };
@@ -111,7 +133,7 @@ class Parser {
       return { t: 'op', text: two, start, end: this.i };
     }
     const one = src[start];
-    if (GLUED_UNITS.has(one)) {
+    if (one === '°' || one === '%' || one === '‰' || one === '℃') {
       // read by parseNumber straight from the source; on its own it is an error there
       this.i++;
       return { t: 'op', text: one, start, end: this.i };
@@ -235,7 +257,14 @@ class Parser {
     if (this.isOp('-') || this.isOp('+')) {
       const t = this.next();
       const arg = this.parseUnary();
-      return { k: 'unary', op: t.text as '-' | '+', arg, span: { start: t.start, end: arg.span.end } };
+      const span = { start: t.start, end: arg.span.end };
+      if (arg.k === 'num' && arg.affine) {
+        // -10 degC is the temperature −10 °C (263.15 K), not −(283.15 K)
+        const written = t.text === '-' ? -arg.affine.written : arg.affine.written;
+        const value = toSI(written, { mul: 1, div: 1, offset: arg.affine.offset });
+        return { ...arg, value, affine: { written, offset: arg.affine.offset }, text: this.src.slice(span.start, span.end), span };
+      }
+      return { k: 'unary', op: t.text as '-' | '+', arg, span };
     }
     return this.parsePower();
   }
@@ -284,73 +313,110 @@ class Parser {
       return { ...inner, span: { start: open.start, end: close.end } };
     }
     if (t.t === 'eof') throw new ExprError('表达式在这里结束了，后面缺少一个量', { start: t.start, end: t.start });
+    if (t.text === '%' || t.text === '‰' || t.text === '℃') throw new ExprError(`"${t.text}" 是单位，要跟在数后面，例如 50 ${t.text}`, { start: t.start, end: t.end });
     throw new ExprError(`这里应是一个数、名字或括号，而不是 "${t.text}"`, { start: t.start, end: t.end });
   }
 
   /** A number, and the unit right after it if there is one. Scans the source directly. */
   private parseNumber(t: Tok): Node {
     const { src } = this;
-    let value = Number(t.text);
-    let dims: Dims = [0, 0, 0, 0, 0, 0, 0];
-    let j = t.end;
-    // glued symbol units: 30°
-    if (GLUED_UNITS.has(src[j])) {
-      const u = UNITS[src[j]];
-      j++;
-      this.i = j;
-      this.tok = this.lex();
-      return { k: 'num', value: toSI(value, u), dims: u.dims, text: src.slice(t.start, j), span: { start: t.start, end: j } };
-    }
-    let k = j;
-    while (k < src.length && (src[k] === ' ' || src[k] === '\t')) k++;
-    const word = /^[\p{L}_][\p{L}\p{N}_.]*/u.exec(src.slice(k))?.[0];
-    if (!word || KEYWORDS.has(word)) return { k: 'num', value, dims, text: t.text, span: { start: t.start, end: t.end } };
-    if (!UNITS[word]) {
-      // a name after a number: either an unknown unit or a missing *
-      throw new ExprError(
-        `"${word}" 不是认识的单位；如果是要相乘，请写成 ${t.text} * ${word}`,
-        { start: k, end: k + word.length },
-      );
-    }
-    // a unit, possibly compound: N/m, m/s^2, kg*m/s^2
-    let p = k;
+    const written = Number(t.text);
+    const plain = (): Node => ({ k: 'num', value: written, dims: [0, 0, 0, 0, 0, 0, 0], text: t.text, span: { start: t.start, end: t.end } });
+    const spaces = (at: number) => {
+      while (at < src.length && (src[at] === ' ' || src[at] === '\t')) at++;
+      return at;
+    };
+    const unitStart = spaces(t.end);
+    let k = unitStart;
+    // the degree sign is glued: "30°" (but "20 °C" may have a space)
+    if (src[k] === '°' && k > t.end && unitNameAt(src, k) === '°') return plain();
     let sign = 1;
-    let firstUnit = true;
+    // "0 1/week": a unit written as 1/…; a number cannot otherwise follow a number
+    const inverse = /^1[ \t]*\/[ \t]*/.exec(src.slice(k));
+    if (inverse) {
+      const after = k + inverse[0].length;
+      const name = unitNameAt(src, after);
+      if (!UNITS[name]) {
+        const w = /^[\p{L}_][\p{L}\p{N}_]*/u.exec(src.slice(after))?.[0] ?? (name || src[after] || '');
+        throw new ExprError(`"${w}" 不是认识的单位（倒数单位写成 ${t.text} 1/s 或 ${t.text} s^-1）`, { start: after, end: after + Math.max(w.length, 1) });
+      }
+      sign = -1;
+      k = after;
+    } else {
+      // superscript exponents are not part of the word: "cm²", "cm⁻²"
+      const word = /^[\p{L}_][\p{L}\p{N}_.]*/u.exec(src.slice(k))?.[0]?.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+$/u, '');
+      if (word && KEYWORDS.has(word)) return plain();
+      if (word && !UNITS[word]) {
+        // a name after a number: either an unknown unit or a missing *
+        throw new ExprError(`"${word}" 不是认识的单位；如果是要相乘，请写成 ${t.text} * ${word}`, { start: k, end: k + word.length });
+      }
+      if (!word && !UNITS[unitNameAt(src, k)]) return plain();
+    }
+    // a unit, possibly compound: N/m, m/s^2, kg*m/s^2, mA cm^-2
+    let value = written;
+    let dims: Dims = [0, 0, 0, 0, 0, 0, 0];
+    let p = k;
+    let factors = 0;
+    let affine: { offset: number } | null = null;
+    let slash = sign < 0;
     for (;;) {
       let q = p;
       let s = sign;
-      if (!firstUnit) {
-        if (!'/*·'.includes(src[q] ?? '')) break;
-        s = src[q] === '/' ? -1 : sign;
-        q++;
+      if (factors > 0) {
+        const op = src[q];
+        if (op === '/' || op === '*' || op === '·') {
+          s = op === '/' ? -1 : sign;
+          q++;
+        } else {
+          // a space continues the unit only before a unit with an exponent: "5 mA cm^-2"
+          const r0 = spaces(q);
+          if (r0 === q) break;
+          const next = unitNameAt(src, r0);
+          if (!UNITS[next] || !readExponent(src, r0 + next.length)) break;
+          if (slash) {
+            throw new ExprError(`单位在 / 后面又用空格相乘，含义不明确：请写成 ${src.slice(k, p)}/${next} 或全部用负指数（如 J kg^-1 K^-1）`, { start: r0, end: r0 + next.length });
+          }
+          q = r0;
+        }
       }
-      let r = q;
-      while (r < src.length && UNIT_CHAR.test(src[r])) r++;
-      const name = src.slice(q, r);
+      const name = unitNameAt(src, q);
+      let r = q + name.length;
+      const pow = readExponent(src, r);
       // the unit must end here: "2 s*k1" stops before k1 when k1 is not a unit
-      if (!UNITS[name] || ID_PART.test(src[r] ?? '')) {
-        if (firstUnit) throw new ExprError(`"${word}" 不是认识的单位`, { start: k, end: k + word.length });
+      if (!UNITS[name] || (!pow && ID_PART.test(src[r] ?? ''))) {
+        if (factors === 0) throw new ExprError(`"${name || src[q]}" 不是认识的单位`, { start: q, end: q + Math.max(name.length, 1) });
         break;
       }
       let exp = 1;
-      const pow = /^\^(-?\d+)/.exec(src.slice(r));
       if (pow) {
-        exp = Number(pow[1]);
-        r += pow[0].length;
-      } else if (src[r] === '²' || src[r] === '³') {
-        exp = src[r] === '²' ? 2 : 3;
-        r++;
+        if (!Number.isFinite(pow.exp)) throw new ExprError('单位的 ^ 后面应是整数', { start: r, end: r + 1 });
+        exp = pow.exp;
+        r += pow.length;
       }
       const u = UNITS[name];
-      value = toSI(value, u, exp * s);
+      if (isAffine(u)) {
+        if (factors > 0 || exp * s !== 1) throw new ExprError(AFFINE_COMPOUND, { start: q, end: r });
+        affine = { offset: u.offset! };
+      } else if (affine) {
+        throw new ExprError(AFFINE_COMPOUND, { start: k, end: r });
+      } else {
+        value = toSI(value, u, exp * s);
+      }
       dims = mulDims(dims, powDims(u.dims, exp * s));
+      if (s < 0) slash = true;
       sign = s;
       p = r;
-      firstUnit = false;
+      factors++;
     }
     this.i = p;
     this.tok = this.lex();
-    return { k: 'num', value, dims, text: src.slice(t.start, p), span: { start: t.start, end: p } };
+    const span = { start: t.start, end: p };
+    const text = src.slice(t.start, p);
+    const unit = src.slice(unitStart, p);
+    if (affine) {
+      return { k: 'num', value: toSI(written, { mul: 1, div: 1, offset: affine.offset }), dims, text, span, unit, affine: { written, offset: affine.offset } };
+    }
+    return { k: 'num', value, dims, text, span, unit };
   }
 }
 

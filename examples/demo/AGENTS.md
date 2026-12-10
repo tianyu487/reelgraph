@@ -197,6 +197,22 @@ figures with your own SVG or components: the diagram engine checks units and geo
   the image); it needs empty room (it has no background). `panelLabels({ of, letters: ['a', 'b', 'f'] })` gives
   each panel its letter (for a figure whose other panels are elsewhere). `colorbar({ frame: 'g', of: 'map' })`
   without a box sits right of that frame (`gap` 2 mm, `barWidth` 3 mm, full height) and its cell makes room.
+- Plot elements: `points({ …, xerr: 'col' })` horizontal error bars; `summary({ frame, data, column, by, groups, width,
+  stat: 'mean-sd' | 'mean-sem' | 'mean-ci95' | 'median-iqr' })` marks over a strip plot (say which in the caption);
+  `band({ data, x, hi })` without `lo` is the area down to `base` (default 0); `span({ frame, x: [a, b] })` (or `y`)
+  shades an interval over the whole box; `dataLine({ …, step: 'mid' | 'pre' | 'post' })` for binned data. A `line` in a
+  plot frame must stay inside the box (`clip: true` cuts a reference line to it). Legend `{ of: 'pts', with: 'line' }`
+  draws the line under the marker; `directLabels` names data lines too (a `by` line: one name per group).
+  Timelines: `events({ …, side: 'below' })`; `intervals` items take `row` (0, 1, … downwards, `rowGap` mm) and a name
+  that does not fit goes to the right of its bar (`textAt`).
+- Units and expressions: `%`, `‰`, `ppm`, `mrad`, `counts`, `yr`/`ka`/`Ma`/`Ga` (Julian year), `mAh`, `Wh`; units may be
+  written with spaces as journals do ('mA cm^-2'). `degC` is an absolute temperature (20 °C = 293.15 K): fine as a
+  value, a range, a column or axis unit, never inside a compound unit, and tick steps and error columns (differences)
+  are written in K. `step(x)` (1/2 at 0), `if(c, a, b)`, `piecewise(c1, v1, …, else)`, `sinh`/`cosh`/`tanh` and inverses.
+  A fitted value with its 95% confidence interval: `{k in unit:ci}` ('ci99', 'b' brackets, 'r' the range only,
+  'v' the value at the interval's rounding), Student's t with the fit's degrees of freedom.
+- Automatic checks also fail when an inset covers data of the frame it is in; colour warnings only compare series
+  in the same plot area or legend.
 - Multi-panel figures: a grid `layout: { cols: [2, 1], rows: [1.6, 1], gap: [6, 5], cells: { a: [0, 0], b: [0, 1],
   c: [1, 0, 1, 2] } }` ([row, col] or [row, col, rows spanned, cols spanned]) and frames placed by `cell`
   instead of `box`: `frame({ cell: 'a', x: …, y: … })`, `imageFrame(img, { cell: 'b', region })`. The layout

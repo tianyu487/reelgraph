@@ -11,11 +11,15 @@
  *   degrees are written "30°".
  * - `.Nf` = N decimals; `.Ng` = N significant digits; default `.3g`. No exponent notation.
  * - `u` (fitted parameters): value(uncertainty), PDG rounding, e.g. `{gamma in 1/s:u}` → "0.452(7) 1/s".
+ * - `ci` (fitted parameters): the value with its confidence interval (formatConfidenceInterval),
+ *   `{k in 1/s:ci}` → "0.452 1/s (95% CI 0.437 to 0.467 1/s)"; `ci99`, `ci90`, `ci99.9` set the level;
+ *   suffix `b` writes brackets "0.452 [0.437, 0.467] 1/s", suffix `r` the range only "0.437 to 0.467 1/s".
  * - `{fit:method}` / `{fit:method_en}` says how a fit's uncertainties were obtained.
  */
 import type { CompiledModel } from './model';
-import { UnitError, describeDims, dimsEqual, fromSI, parseUnit } from './units';
+import { UnitError, describeDims, dimsEqual, fromSI, fromSIDelta, parseUnit } from './units';
 import { formatUncertain } from '../numeric/fit';
+import { normalQuantile, studentQuantile } from '../numeric/stats';
 
 export class FormatError extends Error {}
 
@@ -87,11 +91,11 @@ function digitsFor(x: number, spec: { kind: 'f' | 'g'; n: number }): string {
   return out;
 }
 
+const SUPER: Record<string, string> = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
 const pretty = (unit: string) =>
   unit
-    .replace(/\^-1\b/g, '⁻¹')
-    .replace(/\^2\b/g, '²')
-    .replace(/\^3\b/g, '³')
+    .replace(/\bdegC\b|℃/g, '°C')
+    .replace(/\^([-−]?\d+)\b/g, (_, e: string) => [...e.replace('−', '-')].map((c) => SUPER[c]).join(''))
     .replace(/\*/g, '·');
 
 /**
@@ -104,7 +108,7 @@ export function formatValue(si: number, unit: string, format?: string): string {
   const spec = parseSpec(format);
   let u;
   try {
-    u = parseUnit(unit);
+    u = parseUnit(unit, { affine: true });
   } catch (err) {
     throw new FormatError(err instanceof UnitError ? err.message : String(err));
   }
@@ -128,21 +132,127 @@ export function formatValue(si: number, unit: string, format?: string): string {
 export function formatWithUncertainty(si: number, uncSI: number, unit: string): string {
   let u;
   try {
-    u = parseUnit(unit);
+    u = parseUnit(unit, { affine: true });
   } catch (err) {
     throw new FormatError(err instanceof UnitError ? err.message : String(err));
   }
-  const r = formatUncertain(fromSI(si, u), Math.abs(fromSI(uncSI, u) - fromSI(0, u)), { plain: true });
+  const r = formatUncertain(fromSI(si, u), Math.abs(fromSIDelta(uncSI, u)), { plain: true });
   const body = r.short.replace(/^-/, '−');
   if (!unit || unit === '1') return body;
   if (unit === 'deg' || unit === '°') return `${body}°`;
   return `${body} ${pretty(unit)}`;
 }
 
+/**
+ * The decimal place 10^place of the last digit kept for a standard uncertainty `unc`
+ * by the Particle Data Group rule, exactly as formatUncertain (numeric/fit.ts) decides
+ * it: three leading digits 100–354 → two significant digits, 355–949 → one,
+ * 950–999 → rounded up to 1000, two digits.
+ */
+export function pdgPlace(unc: number): number {
+  if (!(unc > 0) || !Number.isFinite(unc)) throw new FormatError(`不确定度必须是正的有限数，这里是 ${unc}`);
+  let e = Math.floor(Math.log10(unc));
+  let three = Math.round(unc / 10 ** (e - 2));
+  if (three >= 1000) {
+    e += 1;
+    three = Math.round(three / 10);
+  }
+  let digits: number;
+  if (three <= 354) digits = 2;
+  else if (three <= 949) digits = 1;
+  else {
+    digits = 2;
+    e += 1;
+  }
+  return e - digits + 1;
+}
+
+/** `x` rounded to 10^place (half away from zero, on its shortest decimal form), with the sign "−". */
+function roundedAt(x: number, place: number): string {
+  const text = roundPlain(plainDigits(x), -place);
+  return x < 0 && !/^[0.]*$/.test(text) ? `−${text}` : text;
+}
+
+export interface CiOptions {
+  /** Confidence level in (0, 1), e.g. 0.95. */
+  level: number;
+  /**
+   * Degrees of freedom of Student's t (a fit's m − n, when its uncertainties were scaled by
+   * the reduced χ²); null for the normal quantile (σ of the data given: covariance not
+   * estimated from the scatter). The same choice as the fit confidence bands (build.ts).
+   */
+  dof: number | null;
+  /**
+   * 'text' (default): "47.2 (95% CI 46.1 to 48.7)"; 'brackets': "47.2 [46.1, 48.7]"; 'range': "46.1 to 48.7";
+   * 'value': "47.2", the value alone at the interval's place (to write it apart from the range, e.g. on two lines).
+   */
+  style?: 'text' | 'brackets' | 'range' | 'value';
+}
+
+/** The two-sided quantile the interval spans in standard errors: t_{(1+level)/2, dof} or z_{(1+level)/2}. */
+export function ciFactor(level: number, dof: number | null): number {
+  if (!(level > 0 && level < 1)) throw new FormatError(`置信水平要在 0 和 1 之间（这里是 ${level}）`);
+  if (dof === null) return normalQuantile((1 + level) / 2);
+  if (!(dof > 0) || !Number.isFinite(dof)) throw new FormatError(`拟合的自由度是 ${dof}：数据点数不多于参数个数，无法给出置信区间`);
+  return studentQuantile((1 + level) / 2, dof);
+}
+
+/**
+ * A fitted value with its confidence interval: value ± q·σ, q = t_{(1+level)/2, dof}
+ * (or the normal quantile when dof is null; see CiOptions.dof).
+ *
+ * Rounding: the place is the one the PDG rule gives for the standard uncertainty σ
+ * (pdgPlace, the same place `{x:u}` uses), and the value and both bounds are rounded to
+ * it, half away from zero; the bounds are computed from the unrounded value and σ.
+ * Negative numbers take "−". Bounds are joined by "to" (never a dash, which would read
+ * as a minus sign before a negative bound). The unit follows the value and the upper
+ * bound ("47.2 s (95% CI 46.1 to 48.7 s)", narrow no-break space before the unit as in
+ * formatValue); degrees attach "°" to every number.
+ */
+export function formatConfidenceInterval(si: number, uncSI: number, unit: string, options: CiOptions): string {
+  let u;
+  try {
+    u = parseUnit(unit, { affine: true });
+  } catch (err) {
+    throw new FormatError(err instanceof UnitError ? err.message : String(err));
+  }
+  const q = ciFactor(options.level, options.dof);
+  const v = fromSI(si, u);
+  const s = Math.abs(fromSIDelta(uncSI, u));
+  if (!Number.isFinite(v)) throw new FormatError(`拟合值不是有限数（${v}）`);
+  const place = pdgPlace(s);
+  const h = q * s;
+  const deg = unit === 'deg' || unit === '°';
+  const bare = !unit || unit === '1';
+  const n = (x: number) => roundedAt(x, place) + (deg ? '°' : '');
+  const tail = bare || deg ? '' : `\u202f${pretty(unit)}`; // narrow no-break space, as formatValue
+  const range = `${n(v - h)} to ${n(v + h)}`;
+  const pct = `${Number((options.level * 100).toPrecision(12))}%`;
+  switch (options.style ?? 'text') {
+    case 'range':
+      return range + tail;
+    case 'value':
+      return n(v) + tail;
+    case 'brackets':
+      return `${n(v)} [${n(v - h)}, ${n(v + h)}]${tail}`;
+    default:
+      return `${n(v)}${tail} (${pct} CI ${range}${tail})`;
+  }
+}
+
+/** `ci`, `ci95`, `ci99.9b`, `ci90r`, `civ` → level and style; undefined for any other format. */
+export function parseCiFormat(format: string | undefined): { level: number; style: 'text' | 'brackets' | 'range' | 'value' } | undefined {
+  const m = /^ci(\d+(?:\.\d+)?)?([brv]?)$/.exec(format ?? '');
+  if (!m) return undefined;
+  const pct = m[1] === undefined ? 95 : Number(m[1]);
+  if (!(pct > 0 && pct < 100)) throw new FormatError(`置信水平 ${m[1]}% 要在 0 和 100 之间，例如 ci95、ci99`);
+  return { level: Number((pct / 100).toPrecision(15)), style: m[2] === 'b' ? 'brackets' : m[2] === 'r' ? 'range' : m[2] === 'v' ? 'value' : 'text' };
+}
+
 function parseSpec(format: string | undefined): { kind: 'f' | 'g'; n: number; group: boolean } {
   if (format === undefined || format === '') return { kind: 'g', n: 3, group: false };
   const m = /^(,?)\.(\d{1,2})([fg])$/.exec(format);
-  if (!m) throw new FormatError(`格式 "${format}" 无法识别：写 .2f（两位小数）、.3g（三位有效数字），前加逗号按千分位分组（,.0f → 12,500），拟合参数可写 u（带不确定度）`);
+  if (!m) throw new FormatError(`格式 "${format}" 无法识别：写 .2f（两位小数）、.3g（三位有效数字），前加逗号按千分位分组（,.0f → 12,500），拟合参数可写 u（带不确定度）或 ci（95% 置信区间；ci99、ci95b 方括号、ci95r 只写区间）`);
   const n = Number(m[2]);
   if (m[3] === 'g' && n < 1) throw new FormatError('.g 至少要 1 位有效数字');
   return { kind: m[3] as 'f' | 'g', n, group: m[1] === ',' };
@@ -172,7 +282,7 @@ export function formatTemplate(template: string, model: CompiledModel, values: R
     } else {
       let u;
       try {
-        u = parseUnit(unit);
+        u = parseUnit(unit, { affine: true });
       } catch (err) {
         throw new FormatError(`占位符 {${inner}}：${err instanceof Error ? err.message : err}`);
       }
@@ -185,6 +295,14 @@ export function formatTemplate(template: string, model: CompiledModel, values: R
         const unc = model.uncertainty(name, values);
         if (unc === undefined) throw new FormatError(`${name} 不是拟合参数，没有不确定度`);
         return formatWithUncertainty(values[name], unc, unit ?? '');
+      }
+      const ci = parseCiFormat(format);
+      if (ci) {
+        const owner = [...model.fits.values()].find((f) => f.params.includes(name));
+        if (!owner || q.kind !== 'fit') throw new FormatError(`${name} 不是拟合参数，没有置信区间`);
+        const r = owner.result(values);
+        const se = r.stderr[owner.params.indexOf(name)];
+        return formatConfidenceInterval(values[name], se, unit ?? '', { ...ci, dof: r.absoluteSigma ? null : r.dof });
       }
       return formatValue(values[name], unit ?? '', format);
     } catch (err) {

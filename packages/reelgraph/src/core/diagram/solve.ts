@@ -17,7 +17,7 @@
  * Objects that depend on no parameter at all are moved by rewriting their
  * literal coordinates instead (`literalMove`).
  */
-import { formatValue, fromSI, parseUnit, toSI, type Quantity } from '../expr';
+import { formatValue, fromSI, fromSIDelta, parseUnit, toSI, toSIDelta, type Quantity } from '../expr';
 import { buildScene, type CheckResult, type CompiledDiagram } from './build';
 import type { DiagramObject, Expr } from './types';
 
@@ -78,9 +78,10 @@ export function roundTo(v: number, q: number, mode: 'round' | 'floor' | 'ceil' =
 
 /** "振幅 A = 3.1 cm": the value in its display unit, as many decimals as the step needs. */
 export function describeValue(p: ParamView, value: number = p.value): string {
-  const show = parseUnit(p.show);
-  const unit = parseUnit(p.unit);
-  const q = fromSI(toSI(precisionOf(p), unit), show);
+  const show = parseUnit(p.show, { affine: true });
+  const unit = parseUnit(p.unit, { affine: true });
+  // the precision is a step (a difference): no °C offset
+  const q = fromSIDelta(toSIDelta(precisionOf(p), unit), show);
   const decimals = Math.max(0, Math.min(10, Math.ceil(-Math.log10(q) - 1e-9)));
   return formatValue(toSI(value, unit), p.show, `.${decimals}f`).replace(/ /g, ' ');
 }
@@ -341,13 +342,14 @@ function shift(e: Expr | undefined, d: number, fallbackUnit: string, pageMmPerSI
   } else return null;
   let u;
   try {
-    u = parseUnit(unit);
+    u = parseUnit(unit, { affine: true });
   } catch {
     return null;
   }
-  const next = value + fromSI(d, u);
+  // a drag moves by a difference: no °C offset
+  const next = value + fromSIDelta(d, u);
   // enough decimals for 0.01 mm on the page
-  const unitMm = toSI(1, u) * pageMmPerSI;
+  const unitMm = toSIDelta(1, u) * pageMmPerSI;
   const decimals = Math.max(0, Math.min(6, Math.ceil(Math.log10(unitMm / 0.01))));
   const r = Number(next.toFixed(decimals));
   return `${Object.is(r, -0) ? 0 : r} ${unit}`;

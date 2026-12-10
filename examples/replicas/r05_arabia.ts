@@ -23,7 +23,7 @@ export const arabia = diagram({
     d18: csv(d18Csv, { columns: { age: '', d18o: '' }, source: src }),
     c4: csv(c4Csv, { columns: { age: '', c4: '' }, source: src }),
     ages: csv(agesCsv, { columns: { age: '', row: '', err: '' }, source: src }),
-    freq: csv(freqCsv, { columns: { age: '', f: '', zero: '' }, source: src }),
+    freq: csv(freqCsv, { columns: { age: '', f: '' }, source: src }),
   },
   layout: { cols: [1], rows: [0.35, 1, 1.1, 1, 1, 1], gap: [0, 2.5], cells: { t: [0, 0], a: [1, 0], b: [2, 0], c: [3, 0], f: [4, 0], g: [5, 0] } },
   frames: {
@@ -31,7 +31,7 @@ export const arabia = diagram({
     a: frame({ cell: 'a', x: { same: 't' }, y: { range: [2.5, 5.5], reverse: true } }),
     b: frame({ cell: 'b', x: { same: 't' }, y: { range: [0, 7] } }),
     c: frame({ cell: 'c', x: { same: 't' }, y: { range: [10, 75] } }),
-    f: frame({ cell: 'f', x: { same: 't' }, y: { range: [0, 10] } }),
+    f: frame({ cell: 'f', x: { same: 't' }, y: { range: [0, 11.5] } }),
     g: frame({ cell: 'g', x: { same: 't' }, y: { range: [0, 0.001] } }),
   },
   objects: {
@@ -55,13 +55,14 @@ export const arabia = diagram({
     d18Line: dataLine({ frame: 'a', data: 'd18', x: 'age', y: 'd18o', stroke: '#555555', width: 0.4 }),
     axA: axes({ frame: 'a', x: { hidden: true }, y: { ticks: 0.5, format: '.1f', title: 'δ¹⁸O benthic\n(‰ VPDB)' }, box: false }),
 
-    // one intervals object per row: hominin ranges
-    h1: intervals({ frame: 'b', y: 6, height: 2.6, size: 5, items: [{ from: 1900, to: 4000, text: '<i>Australopithecus</i>', fill: '#D5D5D5' }, { from: 4300, to: 7200, text: 'Early hominins', fill: '#D5D5D5' }] }),
-    h2: intervals({ frame: 'b', y: 4.6, height: 2.6, size: 5, items: [{ from: 1200, to: 2700, text: '<i>Paranthropus</i>', fill: '#D5D5D5' }] }),
-    h3: intervals({ frame: 'b', y: 3.2, height: 2.6, size: 5, items: [{ from: 1500, to: 3000, text: 'Early <i>Homo</i>', fill: '#D5D5D5' }] }),
-    h4: intervals({ frame: 'b', y: 1.8, height: 2.6, size: 5, items: [{ from: 100, to: 1900, text: '<i>Homo erectus</i>', fill: '#D5D5D5' }] }),
-    h5: intervals({ frame: 'b', y: 0.6, height: 2.6, size: 5, items: [{ from: 0, to: 300, fill: '#D5D5D5' }] }),
-    h5t: label({ frame: 'b', at: [380, 0.6], text: 'Neanderthals and <i>Homo sapiens</i>', anchor: 'start', size: 5 }),
+    // hominin ranges in rows of one object; a name that does not fit goes to the right of its bar
+    hominins: intervals({ frame: 'b', y: 6, height: 2.6, rowGap: 0.8, size: 5, fill: '#D5D5D5', items: [
+      { from: 1900, to: 4000, text: '<i>Australopithecus</i>' }, { from: 4300, to: 7200, text: 'Early hominins' },
+      { from: 1200, to: 2700, text: '<i>Paranthropus</i>', row: 1 },
+      { from: 1500, to: 3000, text: 'Early <i>Homo</i>', row: 2 },
+      { from: 100, to: 1900, text: '<i>Homo erectus</i>', row: 3 },
+      { from: 0, to: 300, text: 'Neanderthals and <i>Homo sapiens</i>', row: 4 },
+    ] }),
     axB: axes({ frame: 'b', x: { hidden: true }, y: { hidden: true }, box: false }),
     titleB: label({ frame: 'b', at: [100, 7], text: 'Hominin evolution', anchor: 'start', baseline: 'top' }),
 
@@ -69,11 +70,11 @@ export const arabia = diagram({
     c4Pts: points({ frame: 'c', data: 'c4', x: 'age', y: 'c4', size: 3, edge: 'black', edgeWidth: 0.3, colorBy: { column: 'c4', range: [15, 70], colormap: 'cividis' } }),
     axC: axes({ frame: 'c', x: { hidden: true }, y: { ticks: 10, title: 'C₄/C₃\nplants (%)' }, box: false }),
 
-    agePts: points({ frame: 'f', data: 'ages', x: 'age', y: 'row', size: 2.4, fill: '#BBBBBB' }),
+    agePts: points({ frame: 'f', data: 'ages', x: 'age', y: 'row', xerr: 'err', size: 2.4, fill: '#BBBBBB', stroke: '#999999', width: 0.4 }),
     axF: axes({ frame: 'f', x: { hidden: true }, y: { hidden: true }, box: false }),
-    agesTitle: label({ frame: 'f', at: [100, 9.8], text: 'U-Th/U-Pb ages', anchor: 'start', baseline: 'top' }),
+    agesTitle: label({ frame: 'f', at: [100, 11.4], text: 'U-Th/U-Pb ages', anchor: 'start', baseline: 'top' }),
 
-    freqArea: band({ frame: 'g', data: 'freq', x: 'age', lo: 'zero', hi: 'f', fill: '#9AD8EE' }),
+    freqArea: band({ frame: 'g', data: 'freq', x: 'age', hi: 'f', fill: '#9AD8EE' }),
     freqLine: dataLine({ frame: 'g', data: 'freq', x: 'age', y: 'f', stroke: '#5DADE2', width: 0.6 }),
     axG: axes({ frame: 'g', x: { ticks: 1000, format: ',', title: 'Age (ka)' }, y: { ticks: 0.0002, format: '.4f', title: 'U-Pb age frequency' }, box: false }),
 

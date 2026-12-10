@@ -155,7 +155,7 @@ write('r05_ages.csv', ['age', 'row', 'err'], [(float(a), float(r), float(e)) for
 bins = np.arange(0, 8001, 200.0)
 hist, _ = np.histogram(ages[ages > 500], bins)
 freq = hist / hist.sum() / 200 * 1.0
-write('r05_freq.csv', ['age', 'f', 'zero'], [(float(b + 100), float(v), 0.0) for b, v in zip(bins[:-1], freq)], fmt='{:.6g}')  # zero: the band's lower edge
+write('r05_freq.csv', ['age', 'f'], [(float(b + 100), float(v)) for b, v in zip(bins[:-1], freq)], fmt='{:.6g}')
 
 
 # ---- r06: thermal exposure along elevation transects (imitates Nature 2025, limited thermal tolerance in

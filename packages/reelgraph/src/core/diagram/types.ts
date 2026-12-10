@@ -75,7 +75,11 @@ export interface TextStyle {
 
 /** Everything that can be drawn once. */
 export type Shape =
-  | (Base & { type: 'line'; from: Point; to: Point; arrow?: 'start' | 'end' | 'both' })
+  /**
+   * A straight line. In a plot frame both ends must lie inside the box (an end outside is an error, not cut
+   * off quietly); `clip: true` cuts the line to the box instead (a reference line across the panel).
+   */
+  | (Base & { type: 'line'; from: Point; to: Point; arrow?: 'start' | 'end' | 'both'; clip?: boolean })
   | (Base & { type: 'polyline'; points: Point[]; closed?: boolean })
   | (Base & { type: 'rect'; center: Point; size: readonly [Expr, Expr]; rotate?: Expr; radius?: Expr })
   | (Base & { type: 'circle'; center: Point; r: Expr })
@@ -101,6 +105,8 @@ export type Shape =
       x?: string;
       lo?: string;
       hi?: string;
+      /** With `data` and no `lo`: the area between `hi` and this level (default 0), e.g. the area under a spectrum. */
+      base?: Expr;
       fn?: readonly [string, string];
       var?: string;
       range?: readonly [Expr, Expr];
@@ -108,6 +114,12 @@ export type Shape =
       level?: number;
       sigma?: number;
     })
+  /**
+   * A shaded interval across a plot frame: `x: [from, to]` over the full height (a period, a treatment
+   * window), `y: [from, to]` over the full width (a normal range), or both (a rectangle). Ends with units,
+   * inside the axis ranges. Default fill light grey; put it first so the data are drawn over it.
+   */
+  | (Base & { type: 'span'; x?: readonly [Expr, Expr]; y?: readonly [Expr, Expr] })
   /** Bars from data: centred on x, `width` in x units, from `base` (default 0; the bottom of a log axis) to y. */
   | (Base & ByGroup & { type: 'bars'; data: string; x: string; y: string; width: Expr; base?: Expr; yerr?: string })
   /**
@@ -151,7 +163,14 @@ export type Shape =
   /** Lines where an expression of two variables equals each of `levels` (with units), within 0.01 mm. */
   | (Base & { type: 'contour'; fn: string; vars?: readonly [string, string]; levels: readonly Expr[]; grid?: readonly [number, number] })
   /** A key: one row per entry, the sample drawn in the style of the object it names. `at` is the top left. */
-  | (Base & { type: 'legend'; at: Point; entries: { of: string; text?: string; group?: string }[]; /** A heading on the first row. */ title?: string } & TextStyle)
+  | (Base & {
+      type: 'legend';
+      at: Point;
+      /** `with`: a second object drawn in the same sample (a line through markers: { of: 'pts', with: 'line' }). */
+      entries: { of: string; text?: string; group?: string; with?: string }[];
+      /** A heading on the first row. */
+      title?: string;
+    } & TextStyle)
   /**
    * Panel letters (a), (b), … for the plot frames whose axes are listed, in that order: aligned in
    * columns (left of the furthest tick numbers) and rows (above the highest). `format` e.g. '(a)', 'A'.
@@ -181,6 +200,24 @@ export type Shape =
       colors?: Record<string, string>;
       /** Fill of each group's box (every group); otherwise `fill` for all. */
       fills?: Record<string, string>;
+    })
+  /**
+   * Summary marks per group over a strip plot (as boxplot: `data`, `column`, `by`, `groups` at x = 1, 2, … or
+   * `at`): a horizontal line `width` wide at the centre and a whisker with caps. `stat`: 'mean-sd' (mean ± SD,
+   * n − 1), 'mean-sem' (± SD/√n), 'mean-ci95' (± t₀.₉₇₅,ₙ₋₁·SD/√n) or 'median-iqr' (median, quartiles as numpy's
+   * default). The caption should say which.
+   */
+  | (Base & {
+      type: 'summary';
+      data: string;
+      column: string;
+      by?: string;
+      groups?: string[];
+      at?: Expr | readonly Expr[];
+      width: Expr;
+      stat: 'mean-sd' | 'mean-sem' | 'mean-ci95' | 'median-iqr';
+      /** Colour of each group's marks ({ ctrl: 'black', … }; every group). */
+      colors?: Record<string, string>;
     })
   /**
    * Significance brackets between groups (as boxplot: `data`, `column`, `by`, `groups` at x = 1, 2, … or
@@ -244,10 +281,23 @@ export type Shape =
       size?: number;
       /** Column of standard deviations of y: drawn as error bars (±1σ). */
       yerr?: string;
+      /** Column of uncertainties of x (same unit as x, e.g. ±2σ of a dated age): horizontal error bars. */
+      xerr?: string;
       /** Name of a fit: plots y − fit instead of y (residuals). */
       residual?: string;
     })
-  | (Base & ByGroup & { type: 'dataLine'; data: string; x: string; y: string })
+  | (Base &
+      ByGroup & {
+        type: 'dataLine';
+        data: string;
+        x: string;
+        y: string;
+        /**
+         * A step line (binned spectra, counts): 'mid' changes level halfway between neighbouring x (x are bin
+         * centres), 'post' at each x for the interval after it, 'pre' for the interval before it.
+         */
+        step?: 'mid' | 'pre' | 'post';
+      })
   /**
    * A raster image (micrograph, photograph, rendering) filling its plot frame: the frame's x and y ranges
    * select the part of the image shown, in the image's units (`pixelSize` lengths, or pixels without one);
@@ -291,7 +341,7 @@ export type Shape =
    * collide are spread apart (order kept, as little movement as possible), with a thin leader line when
    * one moved more than 0.8 mm.
    */
-  | (Base & { type: 'directLabels'; entries: { of: string; text: string }[]; at?: 'end' | 'start'; /** mm from the curve end. Default 1. */ gap?: number } & TextStyle)
+  | (Base & { type: 'directLabels'; /** A grouped line (`by`) names each group's line with the group's name; `group` picks one. */ entries: { of: string; text?: string; group?: string }[]; at?: 'end' | 'start'; /** mm from the curve end. Default 1. */ gap?: number } & TextStyle)
   /**
    * A note with an arrow pointing at `to`. `dir: 'auto'` (default) tries eight directions and takes the first
    * where the note and its arrow cross no line, text or box edge drawn before it (put callouts after what
@@ -368,12 +418,29 @@ export type Shape =
    * unit, e.g. '7 d') standing on height `y` (frame y, default its lower end) with its text above. Texts that
    * would overlap go up a row.
    */
-  | (Base & { type: 'events'; items: { at: Expr; text: string }[]; y?: Expr; marker?: 'triangle' | 'arrow' | 'tick' } & TextStyle)
+  | (Base & {
+      type: 'events';
+      items: { at: Expr; text: string }[];
+      y?: Expr;
+      marker?: 'triangle' | 'arrow' | 'tick';
+      /** 'above' (default): markers point down onto `y`, texts above; 'below': markers point up to `y`, texts below (a bar on top). */
+      side?: 'above' | 'below';
+    } & TextStyle)
   /**
    * Periods on a time axis: a bar from `from` to `to` at height `y` (frame y, default the middle), `height` mm
-   * tall (default 4), its text inside when it fits, else above.
+   * tall (default 4). `row` (0, 1, …) moves an item down by rows of `height` + `rowGap` mm (default 1): ranges
+   * stacked in one object. The text goes inside when it fits; otherwise (`textAt: 'auto'`) to the right of the
+   * bar, or above when there is no room on the right; `textAt` 'inside', 'right' or 'above' forces a place
+   * ('inside' that does not fit is an error that gives the room needed).
    */
-  | (Base & { type: 'intervals'; items: { from: Expr; to: Expr; text?: string; fill?: string }[]; y?: Expr; height?: number } & TextStyle)
+  | (Base & {
+      type: 'intervals';
+      items: { from: Expr; to: Expr; text?: string; fill?: string; row?: number }[];
+      y?: Expr;
+      height?: number;
+      rowGap?: number;
+      textAt?: 'auto' | 'inside' | 'right' | 'above';
+    } & TextStyle)
   | (Base & { type: 'zoom'; to: string | string[]; /** Connecting lines: 'auto' (default) or 'none'. */ lines?: 'auto' | 'none' });
 
 /** One channel of a picture: a grayscale image (or one sample of a multi-sample image), its colour and display range. */

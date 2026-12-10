@@ -15,6 +15,7 @@
 import { creditLine, LICENCES } from './icons';
 import { decode as decodePng } from 'fast-png';
 import type { Box, Item, Scene } from './build';
+import type { DiagramAsset } from './types';
 
 /** A piece of text as drawn: its object, its box on the page (mm) and its words. */
 export interface TextRecord {
@@ -202,6 +203,154 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
   return found;
 }
 
+// ---- insets over data ----------------------------------------------------------------------
+
+/**
+ * Subpaths of path data as straight segments, for telling whether a mark reaches into a rectangle:
+ * arcs and curves are replaced by their chords (a circle marker's two half arcs become its diameter,
+ * through its centre), and every subpath is closed (a fill closes it).
+ */
+function outlineOf(d: string): Seg[][] {
+  const out: Seg[][] = [];
+  let cur: Seg[] = [];
+  let x = 0;
+  let y = 0;
+  let sx = 0;
+  let sy = 0;
+  const to = (nx: number, ny: number) => {
+    cur.push([x, y, nx, ny]);
+    x = nx;
+    y = ny;
+  };
+  const close = () => {
+    if (cur.length && (x !== sx || y !== sy)) cur.push([x, y, sx, sy]);
+    if (cur.length) out.push(cur);
+    cur = [];
+    x = sx;
+    y = sy;
+  };
+  for (const m of d.matchAll(/([MLHVZACQST])([^MLHVZACQST]*)/gi)) {
+    const a = m[2].trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    switch (m[1]) {
+      case 'M':
+        close();
+        x = sx = a[0];
+        y = sy = a[1];
+        for (let i = 2; i + 1 < a.length; i += 2) to(a[i], a[i + 1]);
+        break;
+      case 'L':
+        for (let i = 0; i + 1 < a.length; i += 2) to(a[i], a[i + 1]);
+        break;
+      case 'H':
+        to(a[0], y);
+        break;
+      case 'V':
+        to(x, a[0]);
+        break;
+      case 'Z':
+      case 'z':
+        close();
+        break;
+      case 'A':
+        for (let i = 0; i + 6 < a.length; i += 7) to(a[i + 5], a[i + 6]);
+        break;
+      default:
+        if (a.length >= 2) to(a[a.length - 2], a[a.length - 1]);
+    }
+  }
+  close();
+  return out;
+}
+
+/** Kinds of objects that show data, which an inset must not cover (pictures excluded: a magnified inset may sit on one). */
+const COVERABLE = new Set(['plot', 'points', 'dataLine', 'band', 'bars', 'histogram', 'boxplot', 'summary', 'heatmap', 'contour']);
+
+/**
+ * Insets drawn over the data of the plot area they sit in. An inset has no background, so its axes,
+ * labels and marks mix with whatever lies under them. The area an inset takes is the rectangle around its
+ * frame box and everything its objects draw: their `scene.boxes`, their text (tick labels, titles) and the
+ * extent of their paths.
+ * A data mark of the parent's plot area (the parent frame and frames sharing its box) is covered when
+ * one of its straight pieces passes through the inside of that rectangle (arcs and curves taken as their
+ * chords, so a circle marker counts when its horizontal diameter does), or, for a filled shape, when the
+ * rectangle's centre lies inside it. Touching the edge does not count.
+ *
+ * `written`: the asset with its `inset` frames (before resolveInsets); `placed`: the same with frames
+ * placed (each inset a `box`); `exempt`: objects with `overlap: true` (on either side).
+ * Returns one finding per inset, naming the objects covered.
+ */
+export function insetCovers(scene: Scene, written: DiagramAsset, placed: DiagramAsset, exempt: Set<string> = new Set()): string[] {
+  const frames = (written.frames ?? {}) as FrameMap;
+  const insets = Object.entries(frames).filter(([, f]) => f && 'inset' in f);
+  if (!insets.length) return [];
+  const objects = (written.objects ?? {}) as Record<string, { type?: string; frame?: string; aux?: boolean; overlap?: boolean }>;
+  const objectOf = (id: string) => objects[id] ?? objects[baseOf(id)];
+  const skip = (id: string) => exempt.has(id) || exempt.has(baseOf(id)) || objectOf(id)?.overlap === true || objectOf(id)?.aux === true;
+  const found: string[] = [];
+  for (const [name, f] of insets) {
+    const parent = (f as { inset: { in: string } }).inset.in;
+    const mine = (id: string) => objectOf(id)?.frame === name && !skip(id);
+    // what the inset's objects draw: their boxes, their text, their paths (lines and fills)
+    const boxes: Box[] = [];
+    const own = new Set<string>();
+    for (const [id, b] of Object.entries(scene.boxes)) if (mine(id)) (own.add(id), boxes.push(b));
+    for (const t of scene.texts ?? []) if (mine(t.id) && t.content.trim()) (own.add(t.id), boxes.push(t.box));
+    for (const i of scene.items) {
+      if (i.aux || !mine(i.id)) continue;
+      const m = i.transform ? /^translate\((-?[\d.]+) (-?[\d.]+)\)$/.exec(i.transform) : null;
+      if (i.text || i.body || !i.d || (i.transform && !m)) continue;
+      const [tx, ty] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
+      const segs = outlineOf(i.d).flat();
+      if (!segs.length) continue;
+      const xs = segs.flatMap((g) => [g[0], g[2]]);
+      const ys = segs.flatMap((g) => [g[1], g[3]]);
+      own.add(i.id);
+      boxes.push({ x0: Math.min(...xs) + tx, y0: Math.min(...ys) + ty, x1: Math.max(...xs) + tx, y1: Math.max(...ys) + ty });
+    }
+    if (!own.size) continue;
+    const pf = placed.frames?.[name] as { box?: [number, number, number, number] } | undefined;
+    if (pf?.box) boxes.push({ x0: pf.box[0], y0: pf.box[1], x1: pf.box[0] + pf.box[2], y1: pf.box[1] + pf.box[3] });
+    const r: Box = { x0: Math.min(...boxes.map((b) => b.x0)), y0: Math.min(...boxes.map((b) => b.y0)), x1: Math.max(...boxes.map((b) => b.x1)), y1: Math.max(...boxes.map((b) => b.y1)) };
+    const area = areaOf(frames, parent);
+    const cx = (r.x0 + r.x1) / 2;
+    const cy = (r.y0 + r.y1) / 2;
+    const covered = new Set<string>();
+    for (const i of scene.items) {
+      if (covered.has(i.id) || i.aux || !i.d || i.text || i.body || skip(i.id)) continue;
+      const o = objectOf(i.id);
+      if (!o || !COVERABLE.has(o.type ?? '') || o.frame === undefined || o.frame === name || areaOf(frames, o.frame) !== area) continue;
+      const m = i.transform ? /^translate\((-?[\d.]+) (-?[\d.]+)\)$/.exec(i.transform) : null;
+      if (i.transform && !m) continue;
+      const [tx, ty] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
+      const subpaths = outlineOf(i.d).map((sp) => sp.map(([a, b, c, d]) => [a + tx, b + ty, c + tx, d + ty] as Seg));
+      const stroked = !!i.stroke && i.stroke !== 'none' && (i.width ?? 0) > 0;
+      const filled = !!i.fill && i.fill !== 'none' && i.fill !== 'transparent';
+      if (!stroked && !filled) continue;
+      // edges (and lines) reaching into the rectangle
+      let hit = subpaths.some((sp) => sp.some((g) => segmentHitsBox(g, r)));
+      // a filled shape the whole rectangle lies in (a wide band, a tall bar)
+      if (!hit && filled) {
+        let odd = false;
+        for (const sp of subpaths) for (const [x0, y0, x1, y1] of sp) if (y0 > cy !== y1 > cy && cx < x0 + ((cy - y0) * (x1 - x0)) / (y1 - y0)) odd = !odd;
+        hit = odd;
+      }
+      if (hit) covered.add(i.id);
+    }
+    if (covered.size) found.push(`插图 ${name}（${[...own].join('、')}）盖住了 ${parent} 中 ${[...covered].join('、')} 的数据`);
+  }
+  return found;
+}
+
+/** The check result for `insetCovers`, worded like the text-collision check. */
+export function insetCoverMessage(found: string[]): { ok: boolean; message: string } {
+  return {
+    ok: !found.length,
+    message: found.length
+      ? `插图遮挡数据：${found.slice(0, 4).join('；')}${found.length > 4 ? `；另有 ${found.length - 4} 处` : ''}。把插图（inset 的 box）移到没有数据的地方，或扩大父坐标系的范围腾出空白；有意重叠的对象写 overlap: true`
+      : '插图没有盖住所在坐标系的数据',
+  };
+}
+
 // ---- colour -------------------------------------------------------------------------------
 const hex = (c: string): [number, number, number] | null => {
   const m = /^#([0-9a-f]{6})$/i.exec(c.trim());
@@ -298,7 +447,60 @@ export function imageAudit(scene: Scene): string[] {
 }
 const n2 = (v: number) => Number(v.toFixed(1)).toString();
 
-export function colourAudit(scene: Scene, kinds: Record<string, string>): string[] {
+/** The object an id belongs to: objects split by `by` are drawn as `name·group` (see where.ts). */
+const baseOf = (id: string) => id.split('·')[0];
+
+type FrameMap = NonNullable<DiagramAsset['frames']>;
+
+/**
+ * Which plot area a frame draws in: frames sharing a box (twin axes: two frames in one `cell`, or the
+ * same `box`) are one area; an inset is an area of its own inside its parent's; frames without a box
+ * (scale frames) are each their own. Objects without a frame are on the page.
+ */
+function areaOf(frames: FrameMap, name: string | undefined, seen: Set<string> = new Set()): string {
+  if (name === undefined) return 'page';
+  const f = frames[name] as unknown as Record<string, unknown> | undefined;
+  if (!f || seen.has(name)) return `frame:${name}`;
+  seen.add(name);
+  if (typeof f.cell === 'string') return `cell:${f.cell}`;
+  if (Array.isArray(f.box)) return `box:${(f.box as number[]).map((v) => Number(Number(v).toFixed(6))).join(',')}`;
+  const inset = f.inset as { in?: unknown; box?: unknown } | undefined;
+  if (inset && typeof inset.in === 'string') return `inset:${areaOf(frames, inset.in, seen)}:${JSON.stringify(inset.box)}`;
+  return `frame:${name}`;
+}
+
+/**
+ * Which data series a reader must tell apart, for the colour screen: series in the same plot area
+ * (see `areaOf`) and series listed in the same legend. Built from the asset (as written or as compiled;
+ * ids `name·group` of objects split by `by` are found through `name`).
+ */
+export interface SeriesRelations {
+  /** Plot area of an object id. */
+  area(id: string): string;
+  /** Whether a legend lists both series. */
+  sameLegend(a: string, b: string): boolean;
+}
+
+export function seriesRelations(asset: DiagramAsset): SeriesRelations {
+  const objects = (asset.objects ?? {}) as Record<string, { type?: string; frame?: string; entries?: { of: string; group?: string }[] }>;
+  const frames = (asset.frames ?? {}) as FrameMap;
+  const objectOf = (id: string) => objects[id] ?? objects[baseOf(id)];
+  const legends = Object.values(objects)
+    .filter((o) => o?.type === 'legend' && Array.isArray(o.entries))
+    .map((o) => o.entries!);
+  const listed = (entries: { of: string; group?: string }[], id: string) =>
+    entries.some((e) => e.of === id || (e.of === baseOf(id) && id !== e.of && (e.group === undefined || `${e.of}·${e.group}` === id)));
+  return {
+    area: (id) => areaOf(frames, objectOf(id)?.frame),
+    sameLegend: (a, b) => legends.some((l) => listed(l, a) && listed(l, b)),
+  };
+}
+
+/**
+ * `kinds` maps object id → type (ids `name·group` are found through `name`). With `relations`, only
+ * series a reader must tell apart are compared (same plot area or same legend); without, all of them.
+ */
+export function colourAudit(scene: Scene, kinds: Record<string, string>, relations?: SeriesRelations): string[] {
   const notes: string[] = [];
   const textColours = new Map<string, Set<string>>();
   // text on a picture or an icon is read against it, not the white page: left to the eye
@@ -351,11 +553,13 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>): string
   // of mark (line, marker, area, bar) and the dash. Two objects that differ there need no colour.
   const series = new Map<string, { colour: string; look: string }>();
   const markOf = (k: string) => (k === 'plot' || k === 'dataLine' ? 'line' : k === 'points' ? 'marker' : k === 'band' ? 'area' : 'bar');
+  const kindOf = (id: string) => kinds[id] ?? kinds[baseOf(id)] ?? '';
   for (const i of scene.items) {
-    if (i.aux || !DATA.has(kinds[i.id] ?? '') || series.has(i.id)) continue;
+    if (i.aux || !DATA.has(kindOf(i.id)) || series.has(i.id)) continue;
     const c = [i.stroke, i.fill].find((x) => x && hex(x));
-    if (c) series.set(i.id, { colour: c.toLowerCase(), look: `${markOf(kinds[i.id])}|${i.dash ? 'dashed' : 'solid'}` });
+    if (c) series.set(i.id, { colour: c.toLowerCase(), look: `${markOf(kindOf(i.id))}|${i.dash ? 'dashed' : 'solid'}` });
   }
+  const related = (a: string, b: string) => !relations || relations.area(a) === relations.area(b) || relations.sameLegend(a, b);
   const groups = new Map<string, { colour: string; look: string; ids: string[] }>();
   for (const [id, s] of series) {
     const key = `${s.colour}|${s.look}`;
@@ -365,9 +569,13 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>): string
   for (let i = 0; i < list.length; i++)
     for (let j = i + 1; j < list.length; j++) {
       if (list[i].look !== list[j].look || list[i].colour === list[j].colour) continue;
+      // only the series of each colour that a reader must tell from one of the other colour
+      const ia = list[i].ids.filter((x) => list[j].ids.some((y) => related(x, y)));
+      if (!ia.length) continue;
+      const jb = list[j].ids.filter((y) => ia.some((x) => related(x, y)));
       const a = hex(list[i].colour)!;
       const b = hex(list[j].colour)!;
-      const who = `${list[i].ids.join('、')}（${list[i].colour}）与 ${list[j].ids.join('、')}（${list[j].colour}）`;
+      const who = `${ia.join('、')}（${list[i].colour}）与 ${jb.join('、')}（${list[j].colour}）`;
       const dL = Math.abs(lab(a)[0] - lab(b)[0]);
       if (dL < 10) notes.push(`${who} 在灰度下亮度只差 ${dL.toFixed(1)}（L*），黑白打印时难以区分；可加不同的标记、线型或直接标注`);
       const dd = dE(deutanLab(a), deutanLab(b));

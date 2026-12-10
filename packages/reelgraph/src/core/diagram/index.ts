@@ -64,10 +64,12 @@ export const label = make('label');
 export const axes = make('axes');
 export const legend = make('legend');
 export const panelLabels = make('panelLabels');
-export const band = make('band');
+export const band = make('band')
+export const span = make('span');
 export const bars = make('bars');
 export const histogram = make('histogram');
-export const boxplot = make('boxplot');
+export const boxplot = make('boxplot')
+export const summary = make('summary');
 /** Brackets with P values (or stars) between groups, from tests run on the data. */
 export const significance = make('significance');
 export const heatmap = make('heatmap');

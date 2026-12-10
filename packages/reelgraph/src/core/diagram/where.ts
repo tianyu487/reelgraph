@@ -61,7 +61,7 @@ export function selectRows(table: DataTable, where: unknown, path: string, err: 
     }
     let unit;
     try {
-      unit = parseUnit(c.unit);
+      unit = parseUnit(c.unit, { affine: true });
     } catch (e) {
       err(p, e instanceof Error ? e.message : String(e));
       return null;
@@ -81,7 +81,7 @@ export function selectRows(table: DataTable, where: unknown, path: string, err: 
         return undefined;
       }
       try {
-        const u = parseUnit(m[2] || '1');
+        const u = parseUnit(m[2] || '1', { affine: true });
         if (!dimsEqual(u.dims, unit.dims)) {
           err(p, `${which} ${b} 的单位和 "${col}" 列（${c.unit}）不一致`);
           return undefined;
@@ -232,19 +232,42 @@ export function selectAndGroup(asset: DiagramAsset, err: (path: string, msg: str
   }
   // legends: an entry naming a grouped object stands for its groups (text: the group name, unless given per group)
   for (const [id, o] of Object.entries(objects)) {
-    const lg = o as { type: string; entries?: { of: string; text?: string; group?: string }[] };
+    const lg = o as { type: string; entries?: { of: string; text?: string; group?: string; with?: string }[] };
     if (lg.type !== 'legend' || !Array.isArray(lg.entries)) continue;
+    // `with` naming a grouped object: its part of the same group
+    const withOf = (w: string | undefined, group: string) => {
+      if (w === undefined || !groupsOf[w]) return w;
+      const hit = groupsOf[w].find((x) => x.group === group);
+      if (!hit) err(`objects.${id}.entries`, `${w} 没有组 ${group}`);
+      return hit?.id ?? w;
+    };
     const entries = lg.entries.flatMap((e) => {
       const gs = groupsOf[e.of];
       if (!gs) return [e];
       if (e.group !== undefined) {
         const hit = gs.find((x) => x.group === e.group);
         if (!hit) err(`objects.${id}.entries`, `${e.of} 没有组 ${e.group}`);
-        return hit ? [{ ...e, of: hit.id, text: e.text ?? e.group }] : [];
+        return hit ? [{ ...e, of: hit.id, text: e.text ?? e.group, with: withOf(e.with, e.group) }] : [];
       }
-      return gs.map((x) => ({ ...e, of: x.id, text: x.group }));
+      return gs.map((x) => ({ ...e, of: x.id, text: x.group, with: withOf(e.with, x.group) }));
     });
     objects[id] = { ...lg, entries } as DiagramAsset['objects'][string];
+  }
+  // direct labels: an entry naming a grouped line names each group's line, with the group's name
+  for (const [id, o] of Object.entries(objects)) {
+    const dl = o as { type: string; entries?: { of: string; text?: string; group?: string }[] };
+    if (dl.type !== 'directLabels' || !Array.isArray(dl.entries)) continue;
+    const entries = dl.entries.flatMap((e) => {
+      const gs = groupsOf[e.of];
+      if (!gs) return [e];
+      if (e.group !== undefined) {
+        const hit = gs.find((x) => x.group === e.group);
+        if (!hit) err(`objects.${id}.entries`, `${e.of} 没有组 ${e.group}`);
+        return hit ? [{ of: hit.id, text: e.text ?? e.group }] : [];
+      }
+      return gs.map((x) => ({ of: x.id, text: x.group }));
+    });
+    objects[id] = { ...dl, entries } as DiagramAsset['objects'][string];
   }
   return { ...asset, data, fits, objects };
 }

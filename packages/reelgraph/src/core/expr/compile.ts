@@ -141,6 +141,25 @@ export function analyze(
         const args = n.args.map(visit);
         if (args.some((a) => a === POISON)) return POISON;
         const ts = args as Type[];
+        if (n.fn === 'if' || n.fn === 'piecewise') {
+          // if(c, a, b) = piecewise(c, a, b): conditions are true/false, values all of one type
+          const usage = n.fn === 'if' ? 'if(条件, 条件成立时的值, 否则的值)' : 'piecewise(条件1, 值1, 条件2, 值2, …, 其余情况的值)';
+          if (n.fn === 'if' ? ts.length !== 3 : ts.length < 3 || ts.length % 2 === 0) {
+            return fail(`${n.fn} 要写成 ${usage}，这里有 ${ts.length} 个参数${n.fn === 'piecewise' && ts.length % 2 === 0 ? '（最后要有一个“其余情况”的值）' : ''}`, n.span);
+          }
+          const conds = ts.map((_, i) => i).filter((i) => i % 2 === 0 && i < ts.length - 1);
+          const values = ts.map((_, i) => i).filter((i) => !conds.includes(i));
+          for (const i of conds) {
+            if (ts[i].kind !== 'bool') return fail(`${n.fn} 的第 ${i + 1} 个参数应是条件（如 x < 0），这里是 ${describe(ts[i])}`, n.args[i].span);
+          }
+          const first = ts[values[0]];
+          for (const i of values.slice(1)) {
+            const ti = ts[i];
+            const same = first.kind === 'bool' ? ti.kind === 'bool' : ti.kind === 'num' && dimsEqual(first.dims, ti.dims);
+            if (!same) return fail(`${n.fn} 的各个值量纲必须相同：${describe(first)} 和 ${describe(ti)}`, n.args[i].span);
+          }
+          return first;
+        }
         const arity = (min: number, max = min): boolean => {
           if (ts.length < min || ts.length > max) {
             fail(`${n.fn} 需要 ${min === max ? min : `${min} 到 ${max === Infinity ? '任意多' : max}`} 个参数，这里有 ${ts.length} 个`, n.span);
@@ -182,7 +201,21 @@ export function analyze(
           case 'besselj1':
           case 'fresnelc':
           case 'fresnels':
+          case 'sinh':
+          case 'cosh':
+          case 'tanh':
+          case 'asinh':
+          case 'acosh':
+          case 'atanh':
             return arity(1) ? dimensionless('是无量纲的数') : POISON;
+          case 'step': {
+            // the sign of x does not depend on its unit, so x may have any dimension (t - t0)
+            if (!arity(1, 2)) return POISON;
+            if (ts.length === 2 && !isDimensionless(dimsOf(1))) {
+              return fail(`step(x, h0) 的 h0（x = 0 处的值）必须是无量纲的数，这里是 ${describe(ts[1])}`, n.args[1].span);
+            }
+            return NUM1;
+          }
           case 'sqrt':
             return arity(1) ? num(powDims(dimsOf(0), 0.5)) : POISON;
           case 'abs':
@@ -205,7 +238,52 @@ export function analyze(
   };
 
   const t = visit(node);
+  checkAffine(node, true, errors);
   return { type: t === POISON ? null : t, errors, types };
+}
+
+/** Functions whose values are values of the result (not inputs to arithmetic): a °C temperature may be one. */
+const PASS_THROUGH = new Set(['min', 'max', 'clamp']);
+
+/**
+ * A °C literal is an absolute temperature (20 °C = 293.15 K). It is exact where it is
+ * used as a value: alone, compared, or as a value of min/max/clamp/if/piecewise.
+ * In arithmetic it would be mistaken for a difference (T + 5 °C ≠ T + 5 K), so it is refused there.
+ */
+function checkAffine(n: Node, allowed: boolean, errors: ExprError[]): void {
+  switch (n.k) {
+    case 'num':
+      if (n.affine && !allowed) {
+        const k = Number((n.value).toPrecision(12));
+        errors.push(
+          new ExprError(
+            `${n.text} 是摄氏温度（绝对温度 ${k} K），只能单独写、用于比较，或作 min/max/clamp/if/piecewise 的值；在运算里请用 K：温差 1 °C = 1 K（如 T + 5 K），绝对温度写成 ${k} K`,
+            n.span,
+          ),
+        );
+      }
+      return;
+    case 'name':
+      return;
+    case 'unary':
+      checkAffine(n.arg, false, errors);
+      return;
+    case 'bin': {
+      const compare = ['<', '>', '<=', '>=', '==', '!='].includes(n.op);
+      checkAffine(n.left, compare, errors);
+      checkAffine(n.right, compare, errors);
+      return;
+    }
+    case 'call':
+      n.args.forEach((a, i) => {
+        const value =
+          PASS_THROUGH.has(n.fn) ||
+          (n.fn === 'if' && i > 0) ||
+          (n.fn === 'piecewise' && (i % 2 === 1 || i === n.args.length - 1));
+        checkAffine(a, value && allowed, errors);
+      });
+      return;
+  }
 }
 
 /** Reads the current value of a name. */
@@ -342,6 +420,35 @@ export function compile(node: Node, dimsOf: (n: Node) => Dims | undefined = () =
             return one(fresnelc);
           case 'fresnels':
             return one(fresnels);
+          case 'sinh':
+            return one(Math.sinh);
+          case 'cosh':
+            return one(Math.cosh);
+          case 'tanh':
+            return one(Math.tanh);
+          case 'asinh':
+            return one(Math.asinh);
+          case 'acosh':
+            return one(Math.acosh, (x) => (x >= 1 ? null : `acosh 的参数必须 ≥ 1，这里是 ${show(x)}`));
+          case 'atanh':
+            return one(Math.atanh, (x) => (x > -1 && x < 1 ? null : `atanh 的参数必须在 −1 到 1 之间（不含两端），这里是 ${show(x)}`));
+          case 'step': {
+            // Heaviside: 0 below zero, 1 above, and at exactly 0 the mean of the two (1/2) unless h0 is given
+            const h0 = args[1];
+            return (get) => {
+              const x = a0(get) as number;
+              if (Number.isNaN(x)) throw new ExprError('step 的参数是 NaN', arg(0).span);
+              return x > 0 ? 1 : x < 0 ? 0 : h0 ? (h0(get) as number) : 0.5;
+            };
+          }
+          case 'if':
+          case 'piecewise':
+            // only the chosen value is computed: if(x != 0, 1/x, 0) never divides by zero
+            return (get) => {
+              let i = 0;
+              for (; i + 1 < args.length; i += 2) if (args[i](get) as boolean) return args[i + 1](get);
+              return args[args.length - 1](get);
+            };
           case 'atan2':
             return (get) => {
               const y = args[0](get) as number;

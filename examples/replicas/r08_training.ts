@@ -30,7 +30,7 @@ export const training = diagram({
     consPts: points({ frame: 'a', data: 'acc', x: 'step', y: 'cons16', size: 2.2, fill: '#E31A1C' }),
     passLine: dataLine({ frame: 'a', data: 'acc', x: 'step', y: 'pass1', stroke: '#1F2BDB', width: 0.7 }),
     passPts: points({ frame: 'a', data: 'acc', x: 'step', y: 'pass1', size: 2.2, fill: '#1F2BDB' }),
-    keyA: legend({ frame: 'a', at: [0, 0.89], entries: [{ of: 'passLine', text: 'r1-zero-pass@1' }, { of: 'consLine', text: 'r1-zero-cons@16' }, { of: 'human', text: 'Human participant' }] }),
+    keyA: legend({ frame: 'a', at: [0, 0.89], entries: [{ of: 'passPts', with: 'passLine', text: 'r1-zero-pass@1' }, { of: 'consPts', with: 'consLine', text: 'r1-zero-cons@16' }, { of: 'human', text: 'Human participant' }] }),
     titleA: label({ frame: 'a', at: [5100, 0.915], text: 'DeepSeek-R1-Zero AIME accuracy during training', anchor: 'middle', baseline: 'bottom' }),
     axA: axes({ frame: 'a', x: { ticks: 2000, title: 'Steps' }, y: { ticks: 0.1, format: '.1f', title: 'Accuracy' } }),
 

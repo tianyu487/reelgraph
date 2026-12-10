@@ -95,4 +95,11 @@ Italic runs (`<i>…</i>`, Arimo's italic files) and the fallback to the next fo
 (`lacks` in `text.ts`), thousands separators (`format.ts`), turned tick labels and category brackets, inset frames
 (`resolveInsets` in `layout.ts`, run after the layout places the cells), `panelLabels` `letters` and a colour bar
 beside its frame are tested in `tests/diagram-text.test.ts`.
-
+Plot elements added for the replicas (`xerr`, `summary`, `band` with `base`, `span`, step lines, lines kept in the box,
+legend `with`, direct labels of data lines, `events` `side`, `intervals` rows and `textAt`) and °C axes are tested in
+`tests/diagram-elements.test.ts`. Units (%, ka, °C as an affine unit with `offset`: `parseUnit(u, { affine: true })`,
+`toSIDelta` for differences), unit strings with spaces, `step`/`if`/`piecewise` and hyperbolic functions are in
+`src/core/expr`, tested in `tests/expr-units.test.ts`. Confidence-interval text (`{k:ci}`) is in `format.ts`
+(`tests/format-ci.test.ts`); adaptive Gauss–Kronrod and tabulated integrals are in `src/core/numeric/quad.ts`
+(`tests/numeric-quad.test.ts`, mpmath values), not yet reachable from expressions. The inset-cover check and the
+colour screen limited to one plot area or legend (`seriesRelations`) are in `audit.ts` (`tests/diagram-audit2.test.ts`).

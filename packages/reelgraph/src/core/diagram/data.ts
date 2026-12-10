@@ -87,7 +87,7 @@ export function csv(
       continue;
     }
     try {
-      parseUnit(unit);
+      parseUnit(unit, { affine: true });
     } catch (err) {
       throw new DataError(`"${name}" 列的单位：${err instanceof UnitError ? err.message : err}`);
     }

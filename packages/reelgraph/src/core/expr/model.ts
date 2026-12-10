@@ -7,9 +7,9 @@
  * dependency order, in SI units, deterministically. An `Evaluator` keeps the
  * values and recomputes only what a change affects.
  */
-import { analyze, compile, constValue, type Compiled, type Type } from './compile';
+import { analyze, compile, type Compiled, type Type } from './compile';
 import { CONSTANTS, ExprError, FUNCTIONS, locate, namesIn, parseExpr, type Node } from './parse';
-import { DIMENSIONLESS, UnitError, describeDims, dimsEqual, mulDims, parseUnit, toSI, type Dims, type UnitDef } from './units';
+import { DIMENSIONLESS, UnitError, describeDims, dimsEqual, mulDims, parseUnit, toSI, toSIDelta, type Dims, type UnitDef } from './units';
 import { OdeError, solveOde, type OdeSolution } from '../numeric/ode';
 import { FitError, levmar, type FitResult } from '../numeric/fit';
 
@@ -222,7 +222,8 @@ export function compileModel(input: ModelInput): CompiledModel {
 
   const unitOf = (path: string, text: string | undefined): (UnitDef & { text: string }) | null => {
     try {
-      return { ...parseUnit(text ?? ''), text: text ?? '' };
+      // °C allowed: values in it are absolute temperatures (toSI adds 273.15); steps use toSIDelta
+      return { ...parseUnit(text ?? '', { affine: true }), text: text ?? '' };
     } catch (err) {
       errors.push(new ModelError(path, err instanceof UnitError ? err.message : String(err)));
       return null;
@@ -272,14 +273,17 @@ export function compileModel(input: ModelInput): CompiledModel {
       if (typeof b === 'number') return toSI(b, unit);
       try {
         const node = parseExpr(b);
-        const v = node.k === 'num' ? node.value : constValue(node);
-        const { type } = analyze(node, () => undefined);
-        if (v === undefined || !type || type.kind !== 'num') {
-          errors.push(new ModelError(`${path}.${key}`, `只能是数字或常数表达式（如 '-pi'、'5 cm'），不能引用其他量：${b}`));
+        const { type, errors: problems, types } = analyze(node, () => undefined);
+        if (namesIn(node).some((r) => !(r.name in CONSTANTS)) || problems.length || !type || type.kind !== 'num') {
+          errors.push(new ModelError(`${path}.${key}`, problems[0]?.message ?? `只能是数字或常数表达式（如 '-pi'、'5 cm'），不能引用其他量：${b}`));
           return undefined;
         }
-        // a bare number is in the parameter's unit; one with a unit is already converted
-        if (isDimless(type.dims)) return toSI(v, unit);
+        const v = compile(node, (sub) => (types.get(sub) as { dims?: Dims } | undefined)?.dims)(() => NaN) as number;
+        // a bare number ('-pi') is in the parameter's unit; one written with a unit ('-90 deg', '50 %') is already SI
+        if (!hasUnit(node)) {
+          if (!isDimless(type.dims)) return undefined; // unreachable: no unit means dimensionless
+          return toSI(v, unit);
+        }
         if (!dimsEqual(type.dims, unit.dims)) {
           errors.push(new ModelError(`${path}.${key}`, `${b} 是 ${describeDims(type.dims)}，和参数的 ${describeDims(unit.dims)} 不一致`));
           return undefined;
@@ -311,7 +315,7 @@ export function compileModel(input: ModelInput): CompiledModel {
       value,
       min,
       max,
-      step: spec.step === undefined ? undefined : toSI(spec.step, unit),
+      step: spec.step === undefined ? undefined : toSIDelta(spec.step, unit), // a difference: no °C offset
       fixed: spec.fixed,
       source: spec.source,
     });
@@ -989,6 +993,22 @@ export function compileModel(input: ModelInput): CompiledModel {
 }
 
 const isDimless = (d: Dims) => dimsEqual(d, DIMENSIONLESS);
+
+/** Whether a unit is written anywhere in the expression ('5 cm', '-90 deg', '50 %'). */
+function hasUnit(n: Node): boolean {
+  switch (n.k) {
+    case 'num':
+      return !!n.unit;
+    case 'name':
+      return false;
+    case 'unary':
+      return hasUnit(n.arg);
+    case 'bin':
+      return hasUnit(n.left) || hasUnit(n.right);
+    case 'call':
+      return n.args.some(hasUnit);
+  }
+}
 
 function withPlace(path: string, src: string, err: ExprError): ModelError {
   const { line, col } = locate(src, err.span.start);

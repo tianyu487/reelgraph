@@ -1,0 +1,184 @@
+/**
+ * Plot elements: horizontal error bars, summary marks over strips, areas under a line, shaded spans, step
+ * lines, lines kept inside the box, legend samples of a line with markers, and direct labels of data lines.
+ * Page positions are worked out here from the frame (box [10, 10, 60, 40] mm, x 0…5, y 0…6).
+ */
+import { beforeAll, describe, expect, it } from 'vitest';
+import { axes, band, buildFigure, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
+import { nodeFaceSources } from '../src/core/diagram/fonts-node';
+
+beforeAll(() => {
+  setFaceSources(nodeFaceSources(import.meta.url));
+  markFaceSourcesSet();
+});
+
+const X = (x: number) => 10 + 12 * x;
+const Y = (y: number) => 50 - (40 / 6) * y;
+const frames: DiagramAsset['frames'] = { p: frame({ box: [10, 10, 60, 40], x: { range: [0, 5] }, y: { range: [0, 6] } }) };
+const RAW = 'x,y,ex,g\n1,2,0.5,a\n2,3,0.25,a\n3,4,0.5,b\n4,5,1,b';
+const data = { t: csv(RAW, { columns: { x: '', y: '', ex: '', g: 'text' }, source: 'test' }) };
+
+async function build(objects: DiagramAsset['objects'], more: Partial<DiagramAsset> = {}) {
+  const c = compileDiagram(diagram({ label: 't', size: { width: 100, height: 60, unit: 'mm' }, data, frames, objects, ...more }));
+  expect(c.errors).toEqual([]);
+  await prepareDiagram(c);
+  const s = buildFigure(c);
+  expect(s.errors).toEqual([]);
+  return s;
+}
+const problems = async (objects: DiagramAsset['objects'], more: Partial<DiagramAsset> = {}) => {
+  const c = compileDiagram(diagram({ label: 't', size: { width: 100, height: 60, unit: 'mm' }, data, frames, objects, ...more }));
+  if (c.errors.length) return c.errors.join('\n');
+  await prepareDiagram(c);
+  return buildFigure(c).errors.join('\n');
+};
+const nums = (d: string) => [...d.matchAll(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g)].map((m) => Number(m[0]));
+// path data is written to 0.0001 mm
+const close = (a: number[], b: number[]) => {
+  expect(a.length).toBe(b.length);
+  a.forEach((v, i) => expect(Math.abs(v - b[i])).toBeLessThanOrEqual(5e-5 + 1e-12));
+};
+const near = (v: number, w: number) => expect(Math.abs(v - w)).toBeLessThanOrEqual(5e-5 + 1e-12);
+
+describe('horizontal error bars', () => {
+  it('xerr: a bar from x − e to x + e at y, with caps as tall as the marker', async () => {
+    const s = await build({ p1: points({ frame: 'p', data: 't', x: 'x', y: 'y', xerr: 'ex', size: 3 }) });
+    const bars = s.items.filter((i) => i.id === 'p1' && i.fill === 'none')[0];
+    const R = (3 * 25.4) / 72 / 2;
+    const want = [[1, 2, 0.5], [2, 3, 0.25], [3, 4, 0.5], [4, 5, 1]].flatMap(([x, y, e]) => [X(x - e), Y(y), X(x + e), Y(y), X(x - e), Y(y) - R, Y(y) + R, X(x + e), Y(y) - R, Y(y) + R]);
+    close(nums(bars.d!), want);
+    expect(await problems({ p1: points({ frame: 'p', data: 't', x: 'x', y: 'y', xerr: 'ex' }) }, { frames: { p: frame({ box: [10, 10, 60, 40], x: { range: [0.6, 5] }, y: { range: [0, 6] } }) } })).toMatch(/第 1 行（x = 1，y = 2）：水平误差棒超出了坐标范围/);
+  });
+});
+
+describe('summary marks', () => {
+  // groups a = {2, 3}, b = {4, 5}
+  const mk = (stat: 'mean-sd' | 'mean-sem' | 'mean-ci95' | 'median-iqr') => summary({ frame: 'p', data: 't', column: 'y', by: 'g', groups: ['a', 'b'], width: 0.4, stat });
+  const ys = (d: string) => nums(d).filter((_, i) => i % 2 === 1);
+
+  it('mean ± SD (n − 1), ± SEM and ± t·SEM, centred at x = 1, 2', async () => {
+    const sd = Math.SQRT1_2; // {2, 3}: mean 2.5, SD √0.5
+    const t975 = 12.706204736174698; // t quantile 0.975, 1 degree of freedom (scipy.stats.t.ppf)
+    for (const [stat, half] of [['mean-sd', sd], ['mean-sem', sd / Math.SQRT2], ['mean-ci95', (t975 * sd) / Math.SQRT2]] as const) {
+      // 6 units of y would not hold ±t·SEM: use a taller range for that one
+      const tall = stat === 'mean-ci95';
+      const s = await build({ m: mk(stat) }, tall ? { frames: { p: frame({ box: [10, 10, 60, 40], x: { range: [0, 5] }, y: { range: [-10, 16] } }) } } : {});
+      const Yt = (y: number) => (tall ? 50 - (40 / 26) * (y + 10) : Y(y));
+      const d = s.items.find((i) => i.id === 'm')!.d!;
+      const v = ys(d);
+      // centre line, whisker, two caps of group a
+      near(v[0], Yt(2.5));
+      near(v[2], Yt(2.5 - half));
+      near(v[3], Yt(2.5 + half));
+      near(nums(d)[0], X(1 - 0.2));
+      near(nums(d)[2], X(1 + 0.2));
+    }
+  });
+
+  it('median and quartiles by numpy\'s default (linear): {2, 3} → 2.5, 2.25, 2.75', async () => {
+    const s = await build({ m: mk('median-iqr') });
+    const v = ys(s.items.find((i) => i.id === 'm')!.d!);
+    near(v[0], Y(2.5));
+    near(v[2], Y(2.25));
+    near(v[3], Y(2.75));
+    expect(await problems({ m: summary({ frame: 'p', data: 't', column: 'y', width: 0.4, stat: 'mean' as never }) })).toMatch(/stat 写 mean-sd/);
+  });
+});
+
+describe('areas, spans and step lines', () => {
+  it('band with data and no lo: down to base (default 0)', async () => {
+    const s = await build({ a: band({ frame: 'p', data: 't', x: 'x', hi: 'y' }) });
+    const v = nums(s.items.find((i) => i.id === 'a')!.d!);
+    close(v, [X(1), Y(2), X(2), Y(3), X(3), Y(4), X(4), Y(5), X(4), Y(0), X(3), Y(0), X(2), Y(0), X(1), Y(0)]);
+    const s2 = await build({ a: band({ frame: 'p', data: 't', x: 'x', hi: 'y', base: 1 }) });
+    near(nums(s2.items.find((i) => i.id === 'a')!.d!)[9], Y(1));
+  });
+
+  it('span: x interval over the full height, y interval over the full width; ends outside the range are errors', async () => {
+    const s = await build({ sx: span({ frame: 'p', x: [1.5, 2.5] }), sy: span({ frame: 'p', y: [1, 2], fill: '#FFEEEE' }) });
+    close(nums(s.items.find((i) => i.id === 'sx')!.d!), [X(1.5), Y(0), X(2.5), Y(0), X(2.5), Y(6), X(1.5), Y(6)]);
+    close(nums(s.items.find((i) => i.id === 'sy')!.d!), [X(0), Y(1), X(5), Y(1), X(5), Y(2), X(0), Y(2)]);
+    expect(await problems({ sx: span({ frame: 'p', x: [4, 6] }) })).toMatch(/区间超出了 x 轴的范围/);
+  });
+
+  it("step lines: 'post' holds each y until the next x, 'mid' changes halfway", async () => {
+    const post = await build({ l: dataLine({ frame: 'p', data: 't', x: 'x', y: 'y', step: 'post' }) });
+    close(nums(post.items.find((i) => i.id === 'l')!.d!), [X(1), Y(2), X(2), Y(2), X(2), Y(3), X(3), Y(3), X(3), Y(4), X(4), Y(4), X(4), Y(5)]);
+    const mid = await build({ l: dataLine({ frame: 'p', data: 't', x: 'x', y: 'y', step: 'mid' }) });
+    close(nums(mid.items.find((i) => i.id === 'l')!.d!), [X(0.5), Y(2), X(1.5), Y(2), X(1.5), Y(3), X(2.5), Y(3), X(2.5), Y(4), X(3.5), Y(4), X(3.5), Y(5), X(4.5), Y(5)]);
+  });
+});
+
+describe('lines in a plot frame', () => {
+  it('an end outside the box is an error; clip: true cuts the line at the box edge', async () => {
+    expect(await problems({ l: line({ frame: 'p', from: [0, -1], to: [5, 3] }) })).toMatch(/线的起点在坐标框外/);
+    const s = await build({ l: line({ frame: 'p', from: [0, -1], to: [5, 4], clip: true }) });
+    // y = −1 + x: enters the box at x = 1 (y = 0), leaves at x = 5 (y = 4)
+    close(nums(s.items.find((i) => i.id === 'l')!.d!), [X(1), Y(0), X(5), Y(4)]);
+  });
+});
+
+describe('legends and direct labels', () => {
+  it('a legend entry with `with` draws the line under the marker', async () => {
+    const s = await build({
+      ln: dataLine({ frame: 'p', data: 't', x: 'x', y: 'y', stroke: 'red' }),
+      pt: points({ frame: 'p', data: 't', x: 'x', y: 'y', fill: 'red' }),
+      key: legend({ frame: 'p', at: [0.2, 5.8], entries: [{ of: 'pt', with: 'ln', text: 'data' }] }),
+    });
+    const samples = s.items.filter((i) => i.id === 'key' && !i.text);
+    expect(samples).toHaveLength(2);
+    expect(samples[0].fill).toBe('none'); // the line first
+    expect(samples[1].fill).not.toBe('none'); // then the marker
+  });
+
+  it('direct labels name data lines, one per group, at their last points', async () => {
+    const s = await build({
+      ln: dataLine({ frame: 'p', data: 't', x: 'x', y: 'y', by: 'g', groups: ['a', 'b'] }),
+      names: directLabels({ frame: 'p', entries: [{ of: 'ln' }] as never }),
+    });
+    const a = s.texts!.find((t) => t.id === 'names' && t.content === 'a')!.box;
+    const b = s.texts!.find((t) => t.id === 'names' && t.content === 'b')!.box;
+    near(a.x0, X(2) + 1);
+    expect((a.y0 + a.y1) / 2).toBeCloseTo(Y(3), 1);
+    near(b.x0, X(4) + 1);
+  });
+});
+
+describe('timelines', () => {
+  const tf: DiagramAsset['frames'] = { t: frame({ box: [10, 10, 60, 20], x: { range: ['0 d', '10 d'] }, y: { range: [0, 1] } }) };
+  const D = (d: number) => 10 + 6 * d;
+  it("events side: 'below' puts the marker under y pointing up and the text below it", async () => {
+    const s = await build({ e: events({ frame: 't', y: 0.5, side: 'below', items: [{ at: '2 d', text: 'dose' }] }) }, { frames: tf });
+    const tri = nums(s.items.find((i) => i.id === 'e' && i.fill !== 'none' && !i.text)!.d!);
+    // tip at (2 d, y = 0.5 → 20 mm), base 1.8 mm lower
+    close(tri, [D(2), 20, D(2) - 0.9, 21.8, D(2) + 0.9, 21.8]);
+    expect(s.texts!.find((t) => t.id === 'e')!.box.y0).toBeGreaterThan(21.8);
+  });
+
+  it('intervals rows stack downwards by height + rowGap; a name too long for its bar goes to its right', async () => {
+    const s = await build({ iv: intervals({ frame: 't', y: 0.8, height: 2, rowGap: 1, items: [{ from: '0 d', to: '5 d', text: 'A' }, { from: '1 d', to: '2 d', text: 'a long name', row: 1 }] }) }, { frames: tf });
+    const bars = s.items.filter((i) => i.id === 'iv' && !i.text).map((i) => nums(i.d!));
+    // y = 0.8 → 14 mm; row 1 at 14 + 3 = 17 mm
+    close(bars[0], [D(0), 13, D(5), 13, D(5), 15, D(0), 15]);
+    close(bars[1], [D(1), 16, D(2), 16, D(2), 18, D(1), 18]);
+    const t = s.texts!.find((r) => r.id === 'iv' && r.content === 'a long name')!.box;
+    near(t.x0, D(2) + 0.8);
+    expect(await problems({ iv: intervals({ frame: 't', textAt: 'inside', items: [{ from: '1 d', to: '2 d', text: 'a long name' }] }) }, { frames: tf })).toMatch(/文字放不进条里/);
+  });
+});
+
+describe('temperatures in °C', () => {
+  it('an axis in degC labels 293.15 K as 20 and steps by kelvins; ticks written in °C and error columns in °C are refused', async () => {
+    const tdata = { w: csv('T,e\n20,0.5\n30,1', { columns: { T: 'degC', e: 'K' }, source: 'test' }) };
+    const fr: DiagramAsset['frames'] = { p: frame({ box: [10, 10, 60, 40], x: { range: [0, 5] }, y: { range: ['0 degC', '40 degC'] } }) };
+    const s = await build({ ax: axes({ frame: 'p', x: { ticks: 1 }, y: { unit: 'degC', ticks: '10 K' } }) }, { frames: fr, data: tdata });
+    const labels = s.texts!.filter((t) => t.id === 'ax').map((t) => t.content);
+    expect(labels).toEqual(expect.arrayContaining(['0', '10', '20', '30', '40']));
+    // 20 °C sits halfway up the box
+    const twenty = s.texts!.find((t) => t.id === 'ax' && t.content === '20')!.box;
+    expect(Math.abs((twenty.y0 + twenty.y1) / 2 - 30)).toBeLessThan(0.3);
+    expect(await problems({ ax: axes({ frame: 'p', y: { unit: 'degC', ticks: '10 degC' } }) }, { frames: fr, data: tdata })).toMatch(/刻度间隔是温差/);
+    const bad = { w: csv('x,T,e\n1,20,0.5', { columns: { x: '', T: 'degC', e: 'degC' }, source: 'test' }) };
+    expect(await problems({ p1: points({ frame: 'p', data: 'w', x: 'x', y: 'T', yerr: 'e' }) }, { frames: fr, data: bad })).toMatch(/列是误差（温差），单位要写 K/);
+  });
+});

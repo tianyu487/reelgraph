@@ -6,7 +6,7 @@
  */
 import { renderToString } from 'react-dom/server';
 import { buildFigure, compileDiagram, markFaceSourcesSet, prepareDiagram, setFaceSources, checkName } from '../core/diagram';
-import { colourAudit } from '../core/diagram/audit';
+import { colourAudit, seriesRelations } from '../core/diagram/audit';
 import { fontsReady } from '../core/diagram/fonts-node';
 import { layerProblems, overridesAt, timingOf } from '../core/diagram/layer';
 import { run, scanRange, scanText, scanTime } from '../core/diagram/scan';
@@ -53,7 +53,8 @@ async function checkDiagrams(doc: VideoDoc, errors: string[], warnings: string[]
     const figure = buildFigure(c);
     figure.errors.forEach((m) => errors.push(`图示 ${id} 在静态时刻画不出来：${m}`));
     for (const r of figure.checks) if (!r.ok) errors.push(`图示 ${id} 的检查未通过（${checkName(r.index)}）：${r.message}`);
-    for (const s of colourAudit(figure, kindsOf(asset))) warnings.push(`图示 ${id}（建议）：${s}`);
+    // the compiled asset: objects split by `by` (name·group) with their frames, insets and cells placed, legends expanded
+    for (const s of colourAudit(figure, kindsOf(c.asset), seriesRelations(c.asset))) warnings.push(`图示 ${id}（建议）：${s}`);
     const range = run(scanRange(c, { times: [asset.at ?? 0] }));
     for (const p of range.unbounded) errors.push(`图示 ${id}：参数 ${p} 出现在检查里，但没有取值范围（min–max）`);
     for (const f of range.failures) {

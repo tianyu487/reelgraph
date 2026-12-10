@@ -244,8 +244,8 @@ function hitObject(scene: Scene, p: readonly [number, number]): string | null {
   return best;
 }
 
-const showUnit = (p: ParamView, v: number) => fromSI(toSI(v, parseUnit(p.unit)), parseUnit(p.show));
-const fromShow = (p: ParamView, v: number) => fromSI(toSI(v, parseUnit(p.show)), parseUnit(p.unit));
+const showUnit = (p: ParamView, v: number) => fromSI(toSI(v, parseUnit(p.unit, { affine: true })), parseUnit(p.show, { affine: true }));
+const fromShow = (p: ParamView, v: number) => fromSI(toSI(v, parseUnit(p.show, { affine: true })), parseUnit(p.unit, { affine: true }));
 const shortNumber = (v: number) => String(Number(v.toPrecision(10)));
 
 type Tip = { x: number; y: number; text: string; kind: 'ok' | 'limit' | 'blocked' | 'info' | 'error' };

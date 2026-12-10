@@ -31,8 +31,9 @@ function panel(k: string, title: string, yTitle: string, yMin: number, yMax: num
     [`${k}OlderT`]: label({ frame: k, at: ['-58 week', arrowsAt + yMax * 0.025], text: 'Older age', size: 6, anchor: 'middle', baseline: 'bottom', color: 'gray' }),
     [`${k}Younger`]: arrow({ frame: k, from: ['12 week', arrowsAt], to: ['104 week', arrowsAt], stroke: 'gray', width: 0.5 }),
     [`${k}YoungerT`]: label({ frame: k, at: ['58 week', arrowsAt + yMax * 0.025], text: 'Younger age', size: 6, anchor: 'middle', baseline: 'bottom', color: 'gray' }),
-    // the original writes "Coef., 47.2 / 95% CI = 46.1 to 48.7"; ReelGraph has value(uncertainty) only
-    [`${k}Coef`]: label({ frame: k, at: ['20 week', textAt], text: `Coef., {${k}J:u}`, size: 6, anchor: 'start' }),
+    // as the original: "Coef., 47.2 / 95% CI = 46.1 to 48.7" (Student t with the fit's degrees of freedom)
+    [`${k}Coef`]: label({ frame: k, at: ['20 week', textAt], text: `Coef., {${k}J:civ}`, size: 6, anchor: 'start', baseline: 'bottom' }),
+    [`${k}CI`]: label({ frame: k, at: ['20 week', textAt], text: `95% CI = {${k}J:cir}`, size: 6, anchor: 'start', baseline: 'top' }),
     [`${k}Title`]: label({ frame: k, at: ['0 week', yMax * 1.04], text: title, size: 6.5, anchor: 'middle', baseline: 'bottom' }),
     [`${k}Ax`]: axes({ frame: k, x: { unit: 'week', ticks: '52 week', title: 'Week of birth (relative to 2 Sep 1933)' }, y: { ticks: yTicks, title: yTitle }, box: false }),
   };

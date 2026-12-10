@@ -872,12 +872,13 @@ export function loadNaturalEarth(scale: NaturalEarthScale = '110m'): Promise<voi
   let p = neLoading.get(scale);
   if (!p) {
     p = (async () => {
-      const [text, iso] = await Promise.all([
-        scale === '50m' ? import('./geodata/countries-50m.json?raw') : import('./geodata/countries-110m.json?raw'),
-        import('./geodata/iso3166.json?raw'),
+      // plain JSON imports (no ?raw): the dependency optimiser of a project that installs reelgraph bundles these too
+      const [topo, iso] = await Promise.all([
+        scale === '50m' ? import('./geodata/countries-50m.json') : import('./geodata/countries-110m.json'),
+        import('./geodata/iso3166.json'),
       ]);
-      neTopo.set(scale, JSON.parse(text.default));
-      isoTable ??= JSON.parse(iso.default).codes;
+      neTopo.set(scale, (topo.default ?? topo) as unknown as Topology);
+      isoTable ??= ((iso.default ?? iso) as unknown as { codes: Record<string, [string, string]> }).codes;
     })();
     neLoading.set(scale, p);
   }

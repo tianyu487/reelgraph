@@ -23,6 +23,7 @@ import {
   makeProjection,
   mapLine,
   mapOutline,
+  mapScaleAt,
   meridianArc,
   naturalEarth,
   naturalEarthReady,
@@ -601,5 +602,55 @@ describe('Natural Earth and areas', () => {
     const t = readTopoJSON(topo);
     expect(t.features[0].polygons[0][0]).toEqual([[0, 0], [1, 0], [1, 1]]);
     expect(t.winding).toBe('ccw');
+  });
+});
+
+describe('scale on the map', () => {
+  const frameOf = (projection: ProjectionSpec, lon: [number, number], lat: [number, number]) => mapOf(makeFrame({ projection, lon, lat, box: [10, 10, 150] } as MapFrameSpec));
+
+  it('equirectangular on WGS84: k at the equator along the parallel, k a / (N cos φ) elsewhere', () => {
+    const m = frameOf({ name: 'equirectangular' }, [-30, 30], [-60, 60]);
+    const s0 = mapScaleAt(m, 0, 0);
+    expect(s0.east).toBeCloseTo(m.k, 9);
+    const phi = 45 * D;
+    const e2 = WGS84.f * (2 - WGS84.f);
+    const N = WGS84.a / Math.sqrt(1 - e2 * Math.sin(phi) ** 2);
+    expect(mapScaleAt(m, 10, 45).east / (m.k * WGS84.a / (N * Math.cos(phi)))).toBeCloseTo(1, 7);
+    expect(s0.angle).toBeCloseTo(0, 9);
+  });
+
+  it.each([
+    [{ name: 'robinson' } as ProjectionSpec, 20, 37],
+    [{ name: 'robinson' } as ProjectionSpec, 20, 35], // a node of its table
+    [{ name: 'mollweide' } as ProjectionSpec, -40, 50],
+    [{ name: 'albers', parallels: [25, 45] } as ProjectionSpec, -100, 38],
+    [{ name: 'laea', lon0: 10, lat0: 52 } as ProjectionSpec, 12, 48],
+  ])('%o: agrees with page chords over ±0.05° measured by geographiclib', (spec, lon, lat) => {
+    const m = frameOf(spec, [lon - 20, lon + 20], [lat - 15, lat + 15]);
+    const s = mapScaleAt(m, lon, lat);
+    const page = (lo: number, la: number) => {
+      const [X, Y] = m.projection.forward(lo * D, la * D);
+      return [m.left + (X - m.bounds.x0) * m.k, m.top + (m.bounds.y1 - Y) * m.k];
+    };
+    const h = 0.05;
+    const [a, b] = [page(lon - h, lat), page(lon + h, lat)];
+    const ground = Geodesic.WGS84.Inverse(lat, lon - h, lat, lon + h).s12!;
+    // the geodesic is shorter than the parallel's arc by O(h²): within 1e-5 here
+    expect(Math.hypot(b[0] - a[0], b[1] - a[1]) / ground / s.east).toBeCloseTo(1, 4);
+    const [c, d] = [page(lon, lat - h), page(lon, lat + h)];
+    // at a node of Robinson's table the slope of y(φ) has a step (the table's cubics are not C1 there,
+    // 4e-4 relative at 35°): the scale is the northern piece's, the chord across the node their mean
+    const node = spec.name === 'robinson' && lat % 5 === 0;
+    expect(Math.hypot(d[0] - c[0], d[1] - c[1]) / Geodesic.WGS84.Inverse(lat - h, lon, lat + h, lon).s12! / s.north).toBeCloseTo(1, node ? 3 : 6);
+    // equal-area on the ellipsoid: east × north × sin(angle between them) is constant
+    if (spec.name === 'albers' || spec.name === 'laea') {
+      const area = (lo: number, la: number) => {
+        const t = mapScaleAt(m, lo, la);
+        const [e0, e1, n0, n1] = [page(lo - 1e-4, la), page(lo + 1e-4, la), page(lo, la - 1e-4), page(lo, la + 1e-4)];
+        const sin = Math.abs((e1[0] - e0[0]) * (n1[1] - n0[1]) - (e1[1] - e0[1]) * (n1[0] - n0[0])) / (Math.hypot(e1[0] - e0[0], e1[1] - e0[1]) * Math.hypot(n1[0] - n0[0], n1[1] - n0[1]));
+        return t.east * t.north * sin;
+      };
+      expect(area(lon + 7, lat - 9) / area(lon, lat)).toBeCloseTo(1, 6);
+    }
   });
 });

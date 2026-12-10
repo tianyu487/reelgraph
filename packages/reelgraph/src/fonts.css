@@ -3,3 +3,20 @@
 @import '@fontsource-variable/arimo/wght.css';
 @import '@fontsource-variable/arimo/wght-italic.css';
 @import '@fontsource-variable/jetbrains-mono/wght.css';
+/* Arimo's symbols the fontsource subsets leave out (src/fonts/README.md) */
+@font-face {
+  font-family: 'Arimo Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url(./fonts/arimo-math-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+2070-2071,U+2074-208E,U+2090-209C,U+2100-2112,U+2114-2115,U+2117-2121,U+2123-214F,U+2153-2154,U+215B-215E,U+2184,U+2190,U+2192,U+2194-2195,U+21A8,U+2202,U+2206,U+220F,U+2211,U+2219-221A,U+221E-221F,U+2229,U+222B,U+2248,U+2260-2261,U+2264-2265,U+2302,U+2310,U+2320-2321,U+25A0-25A1,U+25AA-25AC,U+25B2,U+25BA,U+25BC,U+25C4,U+25CA-25CB,U+25CF,U+25D8-25D9,U+25E6,U+263A-263C,U+2640,U+2642,U+2660,U+2663,U+2665-2666,U+266A-266B,U+266F;
+}
+@font-face {
+  font-family: 'Arimo Variable';
+  font-style: italic;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url(./fonts/arimo-math-wght-italic.woff2) format('woff2-variations');
+  unicode-range: U+2070-2071,U+2074-208E,U+2090-209C,U+2100-2112,U+2114-2115,U+2117-2121,U+2123-214F,U+2153-2154,U+215B-215E,U+2184,U+2190,U+2192,U+2194-2195,U+21A8,U+2202,U+2206,U+220F,U+2211,U+2219-221A,U+221E-221F,U+2229,U+222B,U+2248,U+2260-2261,U+2264-2265,U+2302,U+2310,U+2320-2321,U+25A0-25A1,U+25AA-25AC,U+25B2,U+25BA,U+25BC,U+25C4,U+25CA-25CB,U+25CF,U+25D8-25D9,U+25E6,U+263A-263C,U+2640,U+2642,U+2660,U+2663,U+2665-2666,U+266A-266B,U+266F;
+}

@@ -4,8 +4,8 @@
  * must be identical item for item. Then the messages.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { axes, buildFigure, compileDiagram, csv, diagram, fit, frame, label, panelLabels, plot, points, prepareDiagram, markFaceSourcesSet, setFaceSources, type DiagramAsset } from '../src/core/diagram';
-import { expandFacets, facetOrigins, type FacetSpec } from '../src/core/diagram/facet';
+import { axes, legend, buildFigure, compileDiagram, csv, diagram, fit, frame, label, panelLabels, plot, points, prepareDiagram, markFaceSourcesSet, setFaceSources, type DiagramAsset } from '../src/core/diagram';
+import { effectiveObject, expandFacets, facetEditPath, facetOrigins, writeObjectFields, type FacetSpec } from '../src/core/diagram/facet';
 import { nodeFaceSources } from '../src/core/diagram/fonts-node';
 
 beforeAll(() => {
@@ -213,5 +213,43 @@ describe('facet messages', () => {
     const other: FacetSpec = { groups: ['x'], cells: ['b3'], frame: { x: { range: [0, 1] }, y: { range: [0, 1] } }, objects: { ax: axes({}) } };
     const { errors } = expand({ ...facetAsset, layout: { ...layout, cells: { ...layout.cells } }, facets: { waves: { ...facetSpec, groups: ['T1', 'T2'], cells: ['b1', 'b2'], vars: undefined, objects: { ax: axes({}) }, fits: undefined, over: undefined }, other } });
     expect(errors).toEqual(['objects.letters.of：ax 在几个分面里都有（waves、other）：写出具体的对象，如 ax·T1']);
+  });
+});
+
+describe('editing a facet panel and legends naming facet objects', () => {
+  it('a change to one group\'s object goes into that group\'s over patch; the others stay as written', () => {
+    const a = structuredClone(facetAsset) as WithFacets;
+    expect(facetEditPath(a, 'letters')).toEqual(['objects', 'letters']);
+    expect(facetEditPath(a, 'slope·T2')).toEqual(['facets', 'waves', 'over', 'objects', 'slope', 'T2']);
+    expect(facetEditPath(a, 'nothing')).toBeNull();
+    // the panel as drawn: templates filled for its group
+    expect((effectiveObject(a, 'slope·T2') as unknown as { at: unknown[] }).at).toEqual(['0 s', '4.5 m']);
+    expect(writeObjectFields(a, 'slope·T2', { at: ['1 s', '3 m'] })).toBe(true);
+    expect(a.facets!.waves.over!.objects!.slope.T2).toEqual({ at: ['1 s', '3 m'] });
+    const { out, errors } = expand(a);
+    expect(errors).toEqual([]);
+    expect((out.objects['slope·T2'] as unknown as { at: unknown[] }).at).toEqual(['1 s', '3 m']);
+    expect((out.objects['slope·T1'] as unknown as { at: unknown[] }).at).toEqual(['0 s', '4.5 m']);
+    expect((out.objects['slope·T3'] as unknown as { at: unknown[] }).at).toEqual(['0 s', '4 m']);
+    // a group that already had a patch keeps it (merged, not replaced)
+    writeObjectFields(a, 'pts·T3', { size: 4 });
+    expect(a.facets!.waves.over!.objects!.pts.T3).toEqual({ fill: 'gray', size: 4 });
+    // the figure's own object is written in place
+    writeObjectFields(a, 'letters', { format: 'A' });
+    expect((a.objects.letters as { format?: string }).format).toBe('A');
+  });
+
+  it('a legend entry naming a facet object key becomes one entry per group, in order', () => {
+    const a = { ...facetAsset, objects: { ...facetAsset.objects, key: legend({ at: ['5 mm', '5 mm'], entries: [{ of: 'pts', text: 'wave [[group]]', with: 'fitted' }, { of: 'letters' }] }) } } as WithFacets;
+    const { out, errors } = expand(a);
+    expect(errors).toEqual([]);
+    expect((out.objects.key as { entries: unknown[] }).entries).toEqual([
+      { of: 'pts·T1', text: 'wave T1', with: 'fitted·T1' },
+      { of: 'pts·T2', text: 'wave T2', with: 'fitted·T2' },
+      { of: 'pts·T3', text: 'wave T3', with: 'fitted·T3' },
+      { of: 'letters' },
+    ]);
+    const plain = expand({ ...facetAsset, objects: { ...facetAsset.objects, key: legend({ at: ['5 mm', '5 mm'], entries: [{ of: 'pts' }] }) } } as WithFacets).out;
+    expect((plain.objects.key as { entries: { text: string }[] }).entries.map((e) => e.text)).toEqual(['T1', 'T2', 'T3']);
   });
 });

@@ -369,6 +369,20 @@ test('data plots: log axes, legend, heat map and contours draw and pass their ch
   await expect(page.locator('.note-error')).toHaveCount(0);
 });
 
+test('a map: Natural Earth loads in the browser; graticule labels, scale bar and projection caption draw and pass', async ({ page }) => {
+  await openDiagrams(page, pristine, '欧洲地图（等积圆锥投影）');
+  for (const id of ['countries', 'grid', 'capitals', 'bar', 'caption']) await expect(group(page, id)).toBeVisible();
+  await expect(page.locator('.check-sum')).toHaveText('全部通过');
+  await expect(page.locator('.note-error')).toHaveCount(0);
+  // the 1:50m outlines really arrived (tens of thousands of path commands, not an empty group)
+  const outline = await group(page, 'countries').evaluate((g) => [...g.querySelectorAll('path')].reduce((n, p) => n + (p.getAttribute('d') ?? '').length, 0));
+  expect(outline).toBeGreaterThan(100_000);
+  // the lines and eight labels: three parallels on the left, five meridians below (one of them 0°)
+  expect(await group(page, 'grid').locator('path').count()).toBeGreaterThanOrEqual(1 + 8);
+  // the scale-bar notes are suggestions, not errors
+  await expect(page.locator('.note-error')).toHaveCount(0);
+});
+
 test('a micrograph: 16-bit TIFFs decoded in the browser, coloured, cropped, with scale bars and a zoom', async ({ page }) => {
   await openDiagrams(page, pristine, '荧光显微图（合成示例）');
   await expect(page.locator('.check-sum')).toHaveText('全部通过');

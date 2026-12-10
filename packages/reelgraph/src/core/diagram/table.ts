@@ -23,6 +23,10 @@
  * - header cells: the column's alignment, decimal columns centred (`headerAlign` changes it);
  * - rules: centred on the row edges (top edge, header/body edge, bottom edge), across the whole width; the
  *   vertical padding must exceed half the rule width so no rule touches text;
+ * - column groups (`groups`): a row above the header, each group's text centred over the columns it spans,
+ *   with a rule under it (booktabs' \cmidrule) from its first column's content to its last's (the padding
+ *   left out at both ends, so two adjacent groups' rules do not join). A group wider than its columns widens
+ *   them, the extra shared equally. The top rule goes above the group row, the header rule under the header;
  * - the box (all rows, all columns) is placed with `anchor` (start | middle | end: left, centre, right)
  *   and `baseline` (top | middle | bottom) at `at`.
  */
@@ -45,6 +49,11 @@ export interface TableSpec {
   baseline?: 'top' | 'middle' | 'bottom';
   /** The header row: one template per column (may be empty strings, e.g. above the row names). */
   header?: string[];
+  /**
+   * Column groups above the header: a heading spanning columns `columns` [first, last] (1-based, inclusive),
+   * with a short rule under it, e.g. { text: 'Device A', columns: [2, 3] }. Needs `header`.
+   */
+  groups?: { text: string; columns: [number, number] }[];
   /** Body rows: each one template per column. */
   rows: string[][];
   /** Per column (or one for all). Default: the first column 'left', the others 'decimal'. */
@@ -198,6 +207,26 @@ export function compileTable(c: TableContext): ((v: Values, a: Record<string, [n
   const align = alignList('align', o.align, ALIGNS, (j) => (j === 0 ? 'left' : 'decimal'));
   const headerAlign = alignList('headerAlign', o.headerAlign, ['left', 'center', 'right'], (j) => (align[j] === 'decimal' ? 'center' : align[j] ?? 'left'));
 
+  // ---- column groups ----
+  const groups: { text: string; from: number; to: number }[] = [];
+  if (o.groups !== undefined) {
+    if (!Array.isArray(o.groups) || !o.groups.length) fail(`${path}.groups`, "groups 写成数组，例如 groups: [{ text: 'Device A', columns: [2, 3] }]");
+    else if (header === undefined) fail(`${path}.groups`, '列分组写在表头（header）上方：先写 header');
+    else
+      o.groups.forEach((g, k) => {
+        const p = `${path}.groups[${k}]`;
+        const cols = (g as { columns?: unknown })?.columns;
+        if (typeof g !== 'object' || g === null || typeof g.text !== 'string' || !g.text.trim()) return fail(p, "每一组写 { text: '组名', columns: [第一列, 最后一列] }");
+        if (!Array.isArray(cols) || cols.length !== 2 || !cols.every((x) => Number.isInteger(x)) || cols[0] < 1 || cols[1] < cols[0] || cols[1] > ncols)
+          return fail(`${p}.columns`, `columns 写 [第一列, 最后一列]（从 1 数，含两端，1 到 ${ncols}）（这里是 ${JSON.stringify(cols)}）`);
+        const clash = groups.find((h) => !(cols[1] - 1 < h.from || cols[0] - 1 > h.to));
+        if (clash) return fail(`${p}.columns`, `和“${clash.text}”（第 ${clash.from + 1}–${clash.to + 1} 列）重叠：一列只能属于一个组`);
+        const t = c.textOf(`${p}.text`, g.text);
+        if (t === null) bad = true;
+        groups.push({ text: g.text, from: cols[0] - 1, to: cols[1] - 1 });
+      });
+  }
+
   let padX = TABLE_PAD[0];
   let padY = TABLE_PAD[1];
   if (o.padding !== undefined) {
@@ -286,25 +315,37 @@ export function compileTable(c: TableContext): ((v: Values, a: Record<string, [n
   const lead = hasSw ? 1 : 0; // index of the first text column among all columns
 
   return (v, a, out) => {
-    const L = layoutTable(c, v, a, { at, head, body, align, headerAlign, padX, padY, swW, hasSw, rules, ts, hs });
+    const L = layoutTable(c, v, a, { at, head, body, align, headerAlign, padX, padY, swW, hasSw, rules, ts, hs, groups });
     const { x0, y0, width, height } = L.box;
     // text
     const rowsAll: { cells: string[]; style: TableTextStyle; header: boolean }[] = [
       ...(head ? [{ cells: head, style: hs, header: true }] : []),
       ...body.map((cells) => ({ cells, style: ts, header: false })),
     ];
-    rowsAll.forEach((row, ri) => {
+    // the group row (row 0 when there is one): texts and their rules
+    const g0 = groups.length ? 1 : 0;
+    groups.forEach((g, k) => {
+      c.drawText(g.text, v, [L.groupX[k], L.baselines[0]], hs, out, { anchor: 'start', baseline: 'baseline' });
+      const ya = y0 + L.rowHeight;
+      const xa = L.colX[g.from + lead] + padX;
+      const xb = L.colX[g.to + lead] + padX + L.colW[g.to + lead];
+      out.item({ ...c.st, d: `M${num(xa)} ${num(ya)}H${num(xb)}`, fill: 'none' });
+      out.extend([[xa, ya], [xb, ya]], ruleW / 2);
+      out.anchor(`g${k + 1}`, [(xa + xb) / 2, y0 + L.rowHeight / 2]);
+    });
+    rowsAll.forEach((row, ri0) => {
+      const ri = ri0 + g0;
       const base = L.baselines[ri];
       row.cells.forEach((t, j) => {
         if (t === '') return;
-        c.drawText(t, v, [L.cellX[ri][j], base], row.style, out, { anchor: 'start', baseline: 'baseline' });
+        c.drawText(t, v, [L.cellX[ri0][j], base], row.style, out, { anchor: 'start', baseline: 'baseline' });
       });
     });
     // swatches: the column's content area of the row, inside the vertical padding
     if (hasSw)
       swatches!.forEach((s, i) => {
         if (s === null) return;
-        const ri = i + (head ? 1 : 0);
+        const ri = i + (head ? 1 : 0) + g0;
         const top = y0 + ri * L.rowHeight;
         c.sample!(s, { x0: L.colX[0] + padX, x1: L.colX[0] + padX + swW, y0: top + padY, y1: top + L.rowHeight - padY }, out);
       });
@@ -329,7 +370,7 @@ export function compileTable(c: TableContext): ((v: Values, a: Record<string, [n
     out.anchor('bottomRight', [box.x1, box.y1]);
     // cells: centre of each (header h1, h2, …; body r1c1, r1c2, …; text columns only)
     rowsAll.forEach((row, ri) => {
-      const cy = y0 + (ri + 0.5) * L.rowHeight;
+      const cy = y0 + (ri + g0 + 0.5) * L.rowHeight;
       row.cells.forEach((_, j) => {
         const cx = L.colX[j + lead] + padX + L.colW[j + lead] / 2;
         out.anchor(row.header ? `h${j + 1}` : `r${ri + 1 - (head ? 1 : 0)}c${j + 1}`, [cx, cy]);
@@ -357,6 +398,7 @@ interface LayoutInput {
   rules: { top: boolean; header: boolean; bottom: boolean };
   ts: TableTextStyle;
   hs: TableTextStyle;
+  groups: { text: string; from: number; to: number }[];
 }
 
 /** Positions of everything (see the file comment). */
@@ -413,10 +455,19 @@ function layoutTable(c: TableContext, v: Values, a: Record<string, [number, numb
     dec.push({ L, R });
     colW.push(numeric ? Math.max(L + R, wMax) : wMax);
   }
+  // groups wider than their columns (padding between them included) widen them, equally
+  const groupW = I.groups.map((g) => {
+    const b = measure(g.text, I.hs);
+    note(b);
+    const w = b.x1 - b.x0;
+    const span = colW.slice(g.from, g.to + 1).reduce((s, x) => s + x, 0) + 2 * padX * (g.to - g.from);
+    if (w > span) for (let j = g.from; j <= g.to; j++) colW[j] += (w - span) / (g.to - g.from + 1);
+    return w;
+  });
   const allW = I.hasSw ? [I.swW, ...colW] : colW;
   const width = allW.reduce((s, w) => s + w + 2 * padX, 0);
   const rowHeight = padY + up + down + padY;
-  const nrows = body.length + (head ? 1 : 0);
+  const nrows = body.length + (head ? 1 : 0) + (I.groups.length ? 1 : 0);
   const height = nrows * rowHeight;
   const [ax, ay] = I.at(v, a);
   const anchor = c.o.anchor ?? 'start';
@@ -436,6 +487,11 @@ function layoutTable(c: TableContext, v: Values, a: Record<string, [number, numb
     const W = colW[j];
     return al === 'left' ? left : al === 'right' ? left + W - w : left + (W - w) / 2;
   };
+  const groupX = I.groups.map((g, k) => {
+    const xa = colX[g.from + lead] + padX;
+    const xb = colX[g.to + lead] + padX + colW[g.to];
+    return (xa + xb) / 2 - groupW[k] / 2;
+  });
   const cellX: number[][] = [];
   if (head) cellX.push(head.map((_, j) => place(j, headW![j], headerAlign[j])));
   for (const row of cells)
@@ -450,7 +506,7 @@ function layoutTable(c: TableContext, v: Values, a: Record<string, [number, numb
     );
   const rules: number[] = [];
   if (I.rules.top) rules.push(y0);
-  if (I.rules.header && head) rules.push(y0 + rowHeight);
+  if (I.rules.header && head) rules.push(y0 + rowHeight * (I.groups.length ? 2 : 1));
   if (I.rules.bottom) rules.push(y0 + height);
-  return { box: { x0, y0, width, height }, rowHeight, up, down, colX, colW: allW, baselines, cellX, rules, dec };
+  return { box: { x0, y0, width, height }, rowHeight, up, down, colX, colW: allW, baselines, cellX, groupX, rules, dec };
 }

@@ -214,31 +214,39 @@ figures with your own SVG or components: the diagram engine checks units and geo
 - Automatic checks also fail when an inset covers data of the frame it is in; colour warnings only compare series
   in the same plot area or legend.
 - Formulas `$…$` are set in the text font by default (italic symbols, upright digits and `\mathrm{}`, Greek lower
-  case italic, TeX spacing); `\frac`, `\sqrt`, sums and the like fall back to TeX; `style: { math: 'tex' }` always
-  uses TeX. `brace({ from, to, side: 'left', text: 'dorsal' })` draws a curly (or `shape: 'bracket'`) brace beside a
+  case italic, TeX spacing, `\frac` in text style and `\sqrt` with Arimo's radical, ≤ ≈ ∞ from Arimo); sums,
+  `\left`, accents and the like fall back to TeX; `style: { math: 'tex' }` always uses TeX. `brace({ from, to, side: 'left', text: 'dorsal' })` draws a curly (or `shape: 'bracket'`) brace beside a
   vertical or horizontal stretch with its text. `panelLabels({ of: ['timeline', 'axB'] })` may name a frame
   (a schematic or timeline panel needs no hidden axes for its letter).
   `vector({ …, textAt: 'left' | 'right' })` puts its text beside the shaft instead of beyond the tip.
 - Tables: `table({ frame, at, header, rows, swatches })`: every cell is a template (`{x in V:#.2f}`: '#' prints the
   number without its unit, for a column whose header names it), numeric columns align on the decimal point, rules
-  in the journal style; a typed number in a numeric column is an error.
+  in the journal style; a typed number in a numeric column is an error. `groups: [{ text: 'Device A', columns: [2, 3] }]`
+  adds a row above the header with a short rule under each group. Placeholder units may have spaces: `{J in mA cm^-2:.2f}`.
 - Integrals: `integral(f, x, a, b)` in any expression (x is local to f); `integrals: { name: { data, x, y, times?, from?,
   to? } }` integrates tabulated curves exactly (straight lines through the rows), also the product of two curves.
 - Repeated panels: `facets: { panel: { groups, cells, frame, vars, fits, objects, over } }` writes the panel once;
   each group gets frame `panel·g`, objects `key·g`, fits `key_g`; `[[name]]` fills in a var, `[[group]]`, `[[@key]]`;
-  `over` patches one group's copy; `panelLabels({ of: ['Ax'] })` names every group's axes.
+  `over` patches one group's copy (the editor writes manual changes of a panel there); `panelLabels({ of: ['Ax'] })`
+  names every group's axes, a legend entry `{ of: 'pts', text: 'wave [[group]]' }` becomes one entry per group.
 - Maps: `frame({ cell, projection: { name: 'laea' | 'albers' | 'robinson' | 'mollweide' | 'equirectangular' }, lon: [w, e],
   lat: [s, n] })` (longitude/latitude in deg are the data coordinates); `geo({ frame, source: 'natural-earth:countries'
   (':50m'), select: ['KEN'] })` draws outlines (Natural Earth, public domain: credit it in the caption), or a choropleth
   with `data`, `key` (ISO code column), `value`, `range`, `colormap` — use an equal-area projection for that;
-  `graticule({ frame, step: 30 })`. Your own GeoJSON goes in `geodata: { name: json }`.
+  `graticule({ frame, step: 30, labels: true })` (degree labels where the lines leave the map; crowded ones are
+  thinned and noted), `mapScale({ frame, at: ['-9 deg', '44.5 deg'], length: '500 km' })` (true along the parallel
+  through `at`; the check notes how much the scale changes over the map — say in the caption where it holds), and
+  `{map:projection}` in any text writes frame `map`'s projection and parameters for the caption.
+  Your own GeoJSON goes in `geodata: { name: json }`; see examples/figures/map.ts.
 - Gradients (schematics only): `rect({ …, fill: { gradient: ['#2166ac', '#b2182b'], space: 'object' } })`, or on a
   line/arrow's `stroke` with `from`/`to` points; points, bars, bands, heat maps refuse them (values go through a colour
   map). Colour maps: viridis, cividis, magma, coolwarm, gray, turbo; jet only with `acknowledge: 'rainbow'`.
 - 3-D schematics: `scene3d({ origin, scale: '1 cm = 10 mm', view: 'isometric', parts: { name: { shape: 'box' |
   'cylinder' | 'cone' | 'disc', …, color, explode: [dx, dy, dz] } }, lines })` with `touch3d`, `apart3d`, `inside3d`
-  checks (`apart3d(scene, parts, 'k >= 0.9')` checks only while exploded); see examples/figures/explode.ts. Solids must
-  not intersect; a part cannot sit inside a hole yet.
+  checks (`apart3d(scene, parts, 'k >= 0.9')` checks only while exploded); see examples/figures/explode.ts. A box
+  turns about any direction (`rotate: { axis: [1, 1, 0], angle: '30 deg' }`, or a list applied in order), a cylinder,
+  cone or disc may point along `[x, y, z]`; a line with `layer: 'depth'` is hidden where a solid is in front of it.
+  Solids must not intersect; a part cannot sit inside a hole yet, and there are no 3-D data plots.
 - Multi-panel figures: a grid `layout: { cols: [2, 1], rows: [1.6, 1], gap: [6, 5], cells: { a: [0, 0], b: [0, 1],
   c: [1, 0, 1, 2] } }` ([row, col] or [row, col, rows spanned, cols spanned]) and frames placed by `cell`
   instead of `box`: `frame({ cell: 'a', x: …, y: … })`, `imageFrame(img, { cell: 'b', region })`. The layout

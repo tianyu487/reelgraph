@@ -41,7 +41,11 @@
  * `share: { x: true }`: the frames after the first take the first group's x axis (`{ same: … }`).
  *
  * Outside the facet, a `panelLabels` whose `of` names a facet object key (and no object of that id
- * exists) gets that object of every group, in the order of `groups`.
+ * exists) gets that object of every group, in the order of `groups`; a `legend` entry naming one becomes
+ * one entry per group (its text the group's name, or the entry's text with `[[group]]` filled in).
+ *
+ * Editing: `facetEditPath` says where a manual change of a generated object goes (that group's `over`
+ * patch), so the editor's fields and drags work on facet panels as on any object.
  *
  * Order: the facets' frames, objects and fits come before the figure's own (facet by facet, group by
  * group, keys in the order written), so the figure's own objects are drawn over the panels.
@@ -186,6 +190,30 @@ export function expandFacets(asset: DiagramAsset, err: Err): DiagramAsset {
         return hits[0].ids;
       });
       objects[id] = changed ? ({ ...o, of } as DiagramObject) : o;
+      continue;
+    }
+    // a legend entry naming a facet object key: one entry per group, in order (text: the group's name,
+    // or the entry's text with [[group]] filled in; `with` a facet key too: that group's object)
+    if (o && o.type === 'legend' && Array.isArray(o.entries)) {
+      let changed = false;
+      const entries = o.entries.flatMap((e, k) => {
+        if (!isObj(e) || typeof e.of !== 'string' || e.of in (asset.objects ?? {}) || !localIds.has(e.of)) return [e];
+        const hits = localIds.get(e.of)!;
+        if (hits.length > 1) {
+          err(`objects.${id}.entries[${k}]`, `${e.of} 在几个分面里都有（${list(hits.map((h) => h.facet))}）：写出具体的对象，如 ${hits[0].ids[0]}`);
+          return [e];
+        }
+        const spec = facets[hits[0].facet];
+        const withHits = typeof e.with === 'string' && !(e.with in (asset.objects ?? {})) ? localIds.get(e.with)?.find((h) => h.facet === hits[0].facet) : undefined;
+        changed = true;
+        return spec.groups.map((g, i) => ({
+          ...e,
+          of: hits[0].ids[i],
+          text: typeof e.text === 'string' ? e.text.replace(/\[\[group\]\]/g, g) : g,
+          ...(withHits ? { with: withHits.ids[i] } : {}),
+        }));
+      });
+      objects[id] = changed ? ({ ...o, entries } as DiagramObject) : o;
       continue;
     }
     objects[id] = o;
@@ -448,4 +476,36 @@ function expandOne(
     }
   });
   return ok ? { frames, objects, fits, local } : null;
+}
+
+/**
+ * Where manual changes of an object's top-level fields are written in the asset: its own entry
+ * (['objects', id]), or for an object a facet generated, that group's patch
+ * (['facets', facet, 'over', 'objects', key, group]); null if the id is neither.
+ */
+export function facetEditPath(asset: DiagramAsset, id: string): string[] | null {
+  if (asset.objects && id in asset.objects) return ['objects', id];
+  const o = facetOrigins(asset)[id];
+  return o && o.kind === 'object' ? ['facets', o.facet, 'over', 'objects', o.key, o.group] : null;
+}
+
+/** The object as the figure draws it: its own entry, or the facet's copy for its group (templates filled). */
+export function effectiveObject(asset: DiagramAsset | undefined, id: string): DiagramObject | undefined {
+  if (!asset) return undefined;
+  if (asset.objects && id in asset.objects) return asset.objects[id];
+  if (!facetOrigins(asset)[id]) return undefined;
+  return expandFacets(asset, () => {}).objects[id];
+}
+
+/** Writes top-level fields of an object (the asset is changed in place, as the editor's drafts are). */
+export function writeObjectFields(asset: DiagramAsset, id: string, changes: Record<string, unknown>): boolean {
+  const path = facetEditPath(asset, id);
+  if (!path) return false;
+  let cur = asset as unknown as Record<string, unknown>;
+  for (const k of path) {
+    if (!isObj(cur[k])) cur[k] = {};
+    cur = cur[k] as Record<string, unknown>;
+  }
+  Object.assign(cur, structuredClone(changes));
+  return true;
 }

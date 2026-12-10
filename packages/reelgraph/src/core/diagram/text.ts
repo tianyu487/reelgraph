@@ -152,6 +152,26 @@ async function loadRound(family: 'sans' | 'mono', text: string, italic: boolean)
   return missing;
 }
 
+/**
+ * The advance of a space character, em, from the file that draws it (Arimo's U+0020 is 569/2048 = 0.2778 em,
+ * JetBrains Mono's 0.6 em), so text kept as text and text drawn as outlines space the same. A space the file
+ * lacks is a fraction of its word space (WHITESPACE).
+ */
+const spaces = new Map<string, number>();
+function spaceEm(ch: string, family: 'sans' | 'mono', italic: boolean, weight: number): number {
+  const key = `${ch}|${family}|${italic ? 'i' : ''}|${weight}`;
+  const hit = spaces.get(key);
+  if (hit !== undefined) return hit;
+  const face = faceOf(family, 0x20, italic);
+  if (!face || !loaded.has(face)) return WHITESPACE[ch] * (family === 'mono' ? 0.6 : 569 / 2048);
+  const font = instance(face, weight);
+  const own = font.layout(ch);
+  const word = font.layout(' ').positions[0].xAdvance / font.unitsPerEm;
+  const em = own.glyphs.length === 1 && own.glyphs[0].id !== 0 ? own.positions[0].xAdvance / font.unitsPerEm : WHITESPACE[ch] * word;
+  spaces.set(key, em);
+  return em;
+}
+
 function instance(face: FaceSource, weight: number): FkFont {
   const key = `${face.family}|${face.italic ? 'i' : ''}|${face.ranges[0]?.[0]}|${weight}`;
   let font = instances.get(key);
@@ -211,7 +231,7 @@ function shapeUncached(text: string, opts: { family: 'sans' | 'mono'; weight: nu
     const ch = chars[i];
     if (ch in WHITESPACE) {
       xs.push(x);
-      x += WHITESPACE[ch] * 0.26 * opts.size; // a space is about 0.26 em in these fonts
+      x += spaceEm(ch, opts.family, it, opts.weight) * opts.size;
       i++;
       continue;
     }

@@ -72,6 +72,8 @@ export const table = make('table')
 export const scene3d = make('scene3d')
 export const geo = make('geo')
 export const graticule = make('graticule')
+/** A scale bar on a map: true length along the parallel through its left end. */
+export const mapScale = make('mapScale');
 export const brace = make('brace');
 export const bars = make('bars');
 export const histogram = make('histogram');
@@ -312,7 +314,7 @@ export function isDiagram(asset: unknown): asset is DiagramAsset {
 export type { CompiledDiagram as Compiled };
 export { compileDiagram as compile };
 export type { Style as DiagramStyle };
-export { expandFacets, facetOrigins, type FacetSpec } from './facet';
+export { effectiveObject, expandFacets, facetEditPath, facetOrigins, writeObjectFields, type FacetSpec } from './facet';
 export type { TableSpec } from './table';
 export type { Scene3dSpec, PartSpec, HoleSpec, Line3dSpec, Point3 } from './three';
 export type { GradientFill } from './gradient';

@@ -118,3 +118,132 @@ Items marked **Done** have been fixed since; the replicas use the fix.
   offsets as parameters, 3-D guide lines and arrows, checks that parts meant to touch do and exploded parts do not
   overlap on the page. 3-D data plots (surfaces, 3-D scatter) come later.
 
+
+# Round 2 (r11–r20)
+
+Ten more figures, chosen for the panel types round 1 barely touched (bars, distributions, micrograph grids, blots,
+heat maps with clustering, embeddings, traces, timelines, maps of data). Synthetic data in `data/make2.py`. Nothing
+here is done yet; the ranking by replicas is in `REPLICAS.md`.
+
+## r11 fjord (p22 Fig. 3, geophysics, Nature)
+- G60 no vertical offset per group: three seismograms stacked in one strip need the offset written into the data
+  (`voff` = v + 2, 1, 0). Wanted: `dataLine({ by, offset: 1 })` or a ridgeline/offset option, also for r17-style profiles.
+- G61 a twin axis cannot be a function of the first: DAS channel = distance / 5 m, but frame ranges must be constant
+  literals (`range: ['xD / 5 m', …]` is refused), so the right axis range [120, 1020] is typed and not linked. Wanted:
+  `y: { of: 'a', map: 'dist / 5 m' }` (secondary axis by expression, monotonic).
+- G62 no legend in one row above a panel (the original's QJT01-Z QJT02-Z QJT03-Z key): used `directLabels`; for c, d
+  the legend moved into the trace strip.
+- G63 tick labels over part of an axis only: to make room for a key above a 15 µm/s trace the y range became −15…35,
+  so ticks 20 and 30 appear where there are no data.
+- G64 the fjord cartoon inset (polygons of fjord, bay, cable) left out: a free drawing.
+- G65 colour maps: no `seismic`/`RdBu`-style diverging map with white at 0 (only `coolwarm`, whose middle is grey).
+- (works) arrival curves computed from wave speeds (`plot` of `xA ± sqrt((vA (t − t0))² − h²)`), a speed with its
+  uncertainty as a band of V shapes, heat maps from 8,600-cell data grids, spans across two stacked frames.
+
+## r12 NETs (p43 Fig. 2, immunology/microbiology, Science)
+- G66 no violin plot (B): points with median/IQR instead.
+- G67 bars cannot summarise rows: F's bars are means ± SD written by make2.py (`r12_final_mean.csv`); the points come
+  from the raw table. Wanted: `bars({ data, column, by, stat: 'mean', err: 'sd' | 'sem' | 'ci95' })` like `summary`.
+- G68 a `label` cannot hold two lines ('\n' is refused as a missing glyph) — the caption note became two labels.
+- G69 no rotated free text: the lane names of C (45° in the original) and the row headers of the image grid (vertical,
+  left of the rows) cannot be written; names went inside the images and horizontal above the blot.
+- G70 an image grid does not close up: in a mixed grid the image columns stay as wide as the plot below them needs
+  and a panel boundary on the right (B/C) splits the image rows; no sub-grid (a 4 × 4 image block as one cell).
+- G71 stars stop at *** (P < 0.001); GraphPad-style **** (P < 0.0001) that the original uses is not available.
+- G72 no significance between curves (the ** bracket next to E's legend).
+- (left out) D, the 3 × 3 time-lapse grid (same mechanics as A).
+
+## r13 mitochondrial silencing (p56 Fig. 1, molecular biology, Science)
+- G73 no concentration units: `uM`, `mM`, `nM`, `M`, `L`, `mL` and prefixed `mol` (`umol`) are unknown. The dose is
+  dimensionless with "(µM)" in the titles, so nothing checks it. More generally the unit table lists prefixed units
+  one by one (also G80, G86).
+- G74 band names of a blot at irregular rows (ND5, COX1, CYTB…) can only be ten hand-placed labels; only COX1 is
+  named. Lane numbers and doses work through an inset plot frame over the image (`inset: { in: 'a', box: [0, 0, 1, 1] }`,
+  x range [0.5, 14.5], `categories`, top axis `rotate: 90`).
+- G75 an inset frame's tick labels and titles are not measured by the layout: the doses over the gel ran off the
+  page ("超出画幅") until a top margin of 14 mm was typed (see B4).
+- G76 an image frame keeps its aspect: the gel in a cell spanning two columns leaves white space beside it.
+- G77 no text in heat-map cells (J's ** marks).
+- G78 replicate means ± SEM per dose cannot be computed (G67 again): every replicate is drawn.
+- (left out) D, H, I gels; H's dot matrix of chimera combinations; K's mRNA/ribosome cartoon.
+- (works) Hill fits per chimera with IC50 ± u, guide lines from the fitted IC50 (`line` from ['icB', 0] to ['icB', 50 %]).
+
+## r14 lung carcinogenesis (p57 Fig. 3, cancer biology, Science)
+- G79 no labels at group centroids (cluster names on the UMAP); a legend in a spare cell instead.
+- G80 no dot plot (C: marker size by one column, colour by another): `points` has no `sizeBy`, so C is left out.
+- G81 no stacked bars (D: composition per condition, with alluvial links between the stacks): left out.
+- G82 a legend outside the plot area needs a cell of its own with hidden axes; legend samples copy the marker size, so
+  0.8 pt UMAP points give invisible samples (no `markerScale`).
+- (G67 again) I's bars are means ± SEM from make2.py.
+- (left out) F state and cell-type panels, G tree-shaped trajectories.
+
+## r15 colon cancer (p27 Fig. 5, clinical oncology, Nature)
+- G83 no clustering or dendrogram: the row order of the heat map comes from scipy (average linkage, correlation) in
+  make2.py, and the dendrogram is not drawn.
+- G84 categories cannot be read from data: the 20 signature names are typed in the order make2.py wrote
+  (`r15_sigorder.csv`).
+- G85 no correlation coefficient with its P value (f, g: "r = 0.79, P = 6.1 × 10⁻⁶"); the fitted slope ± u is shown.
+- (G81 again) b stacked proportions, c stacked bars with alluvial links: left out.
+- (works) annotation strips as `bars` of height 1 per sample coloured `by` group; the colour bar and both keys in a spare
+  cell; facets of f, g as two frames with `same` axes.
+
+## r16 generative materials (p05 Fig. 3, materials/ML, Nature)
+- G86 no dodged (grouped) bars: the x position of each method's bar is written in the data (`pos`).
+- G87 category labels cannot have two lines ('Well\nexplored' refused).
+- G88 no ternary (barycentric) frame: e (the Sr–V–O hull) left out.
+- G89 no spheres/bonds in `scene3d`: f–i crystal structures left out.
+- (G62 again) the key in one row is four legends side by side.
+
+## r17 night-time light (p35 Fig. 3, remote sensing/human geography, Nature)
+- G90 units: no `MW`, no `sr` (steradian); radiance change is dimensionless with "(MW sr⁻¹)" in the titles.
+- G91 a map frame refuses `rect` ("no fixed length scale"): region boxes are polygons of lon/lat corners (works).
+- G92 no raster on a map from data (the gridded change), and no bivariate colour legend; a `heatmap` with `fn` does
+  draw in a map frame (tried), so a data grid may too.
+- G93 no horizontal (diverging) bars with value labels: d, e left out.
+- (G62 again) the two-column year key became two legends.
+- (works) b and c aligned with the map's longitude and latitude through the grid, callouts placed automatically.
+
+## r18 limb regeneration (p16 Fig. 3, developmental biology, Nature)
+- G94 no horizontal box plots: f is drawn vertically.
+- G95 P values below 0.001 are written 'P < 0.001'; Nature figures print exact values (P = 5.1 × 10⁻⁶).
+- G96 no pie or donut charts (e).
+- G97 `connector` with `route: 'corner'` from the last box of a chain of touching nodes leaves through the box beside
+  it (crossing "mCherry"); a straight connector was used.
+- (left out) d, h limb cartoons; g, i image grids (same mechanics as b).
+
+## r19 North Pontic (p06 Fig. 2a, archaeogenetics, Nature)
+- G98 one marker shape per group is not possible with `by` (colour only); the original combines ~90 shapes and colours.
+- G99 no text along a line (cline names follow the dashed lines): callouts to a point of each fitted line instead
+  (`to: [-0.006, 'a1 + b1 * (-0.006)']`, which works). `directLabels` of the fit lines put the names outside the box,
+  on top of each other.
+- G100 no multi-column legend (the original's ~90 entries in three columns).
+- (G81 again) b ADMIXTURE stacked horizontal bars (~100 rows): left out.
+
+## r20 lunar palaeomagnetism (p03 Fig. 3, planetary science, Nature)
+- G101 uncertainties do not propagate to derived quantities: `{bArm:u}` with `bArm: 'sA * 50 / 1.34'` is refused
+  ("bArm 不是拟合参数，没有不确定度"), so B_ARM and B_IRM are printed without the ± the original gives (11.63 ± 2.91 µT).
+- G102 no `µT`/`nT` and no scaled column unit (10⁻¹⁰ A m²): moments are dimensionless with the factor in the titles.
+- G103 no axes through the origin (Zijderveld plots): two `line`s and hidden axes, so no ticks along them.
+- G104 no label at a chosen row (10 mT, 52 mT, 150 mT at those steps) without typing its coordinates: left out.
+- G105 no stereonet (equal-area projection of directions): b left out.
+- (works) a twin x axis on top (second frame, `side: 'top'`), fits on selected rows (`where`), selected steps ringed.
+
+## Bugs found (round 2)
+
+- **B3 `where` finds no rows when the table's first column is text.** `where.ts` takes the number of rows from
+  `Object.values(table.columns)[0].values.length`, but a text column keeps its values in `text` and `values` is `[]`,
+  so every `where` on such a table fails with "没有一行满足 where 的条件". Found in r12 (`course` had `group` first);
+  putting a numeric column first in `columns` makes the same `where` work, so the column order decides. Reproduction:
+  ```ts
+  data: { t: csv('g,v\na,1\nb,2\na,3\n', { columns: { g: 'text', v: '' } }) },
+  frames: { p: frame({ box: [10, 10, 40, 30], x: { range: [0, 4] }, y: { range: [0, 4] } }) },
+  objects: { pts: points({ frame: 'p', data: 't', x: 'v', y: 'v', where: { g: 'a' } }) },
+  // → objects.pts.where：没有一行满足 where 的条件; with columns { v: '', g: 'text' } it draws two points
+  ```
+  The replicas r12–r20 list a numeric column first as a workaround. **Fixed:** the row count comes from a text
+  column's `text` (test in `tests/diagram-where.test.ts`).
+- **B4 an inset frame's axes are not part of the layout.** Tick labels and titles of an inset frame's `axes` that fall
+  outside the parent's box are not measured, so they can leave the page or reach the next cell (the layout promises
+  that nothing of one cell reaches another). Reproduction: r13 without `margin: [0, 14, 0, 0]` — an inset
+  `frame({ inset: { in: 'a', box: [0, 0, 1, 1] } })` over the top image cell with `axes({ x: { side: 'top', categories,
+  rotate: 90, title } })` gives "文字碰撞：… 超出画幅" for every dose label.

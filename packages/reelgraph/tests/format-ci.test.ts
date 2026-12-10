@@ -113,3 +113,14 @@ describe('civ: the value alone, at the place of its interval', () => {
     expect(parseCiFormat('civ')).toEqual({ level: 0.95, style: 'value' });
   });
 });
+
+describe('units with spaces in placeholders', () => {
+  it('{J in mA cm^-2:.2f} reads the whole unit up to the format, as mA/cm^2 does', () => {
+    const m = compileModel({ params: { J: param(7.2, 'A/m^2') } });
+    const v = m.evaluate(0);
+    expect(formatTemplate('{J in mA cm^-2:.2f}', m, v)).toBe(formatTemplate('{J in mA/cm^2:.2f}', m, v).replace('mA/cm^2', 'mA cm^-2').replace('mA/cm²', 'mA cm⁻²'));
+    expect(formatTemplate('{J in mA cm^-2:#.3f}', m, v)).toBe('0.720');
+    expect(formatTemplate('{J in  mA cm^-2 }', m, v)).toBe(formatTemplate('{J in mA cm^-2}', m, v));
+    expect(() => formatTemplate('{J in mA cm^-3}', m, v)).toThrow(/不能用/);
+  });
+});

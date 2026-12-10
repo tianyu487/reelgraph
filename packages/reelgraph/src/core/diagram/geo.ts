@@ -561,7 +561,7 @@ const NAMES: Record<ProjectionName, string> = {
 /** A latitude or longitude as text: 25°N, 96°W, 0°. */
 export function degText(v: number, axis: 'lat' | 'lon'): string {
   const s = String(Number(Math.abs(v).toPrecision(8)));
-  if (v === 0) return '0°';
+  if (v === 0 || (axis === 'lon' && Math.abs(v) === 180)) return `${s}°`;
   return `${s}°${axis === 'lat' ? (v > 0 ? 'N' : 'S') : v > 0 ? 'E' : 'W'}`;
 }
 
@@ -1484,14 +1484,37 @@ export interface GraticuleLine {
  */
 export function graticule(
   m: MapPlacement,
-  opts: { step?: number | readonly [number, number]; meridianLat?: readonly [number, number]; tolerance?: number } = {},
+  opts: { step?: number | readonly [number, number]; meridianLat?: readonly [number, number]; tolerance?: number; cover?: 'extent' | 'box' } = {},
 ): GraticuleLine[] {
   const step = opts.step ?? 30;
   const [dl, dp] = typeof step === 'number' ? [step, step] : step;
   if (!(dl > 0 && dp > 0)) throw new GeoError('graticule.step 应是正的度数');
   const tol = opts.tolerance ?? GEO_TOLERANCE;
-  const [w, e] = m.lon;
-  const [s, n] = m.lat;
+  let [w, e] = m.lon;
+  let [s, n] = m.lat;
+  if (opts.cover === 'box') {
+    // the longitudes and latitudes the whole box shows (a conic map's box holds more than its extent):
+    // its edges sampled finely through the inverse, widened by a step so no line stops short of the edge
+    const bw = (m.bounds.x1 - m.bounds.x0) * m.k;
+    const bh = (m.bounds.y1 - m.bounds.y0) * m.k;
+    const R2D = 180 / Math.PI;
+    let lo = Infinity, hi = -Infinity, la0 = Infinity, la1 = -Infinity;
+    for (let i = 0; i <= 400; i++)
+      for (const [px, py] of [[(bw * i) / 400, 0], [(bw * i) / 400, bh], [0, (bh * i) / 400], [bw, (bh * i) / 400]]) {
+        const [L, P] = m.projection.inverse(m.bounds.x0 + px / m.k, m.bounds.y1 - py / m.k);
+        if (!Number.isFinite(L) || !Number.isFinite(P)) continue;
+        // unwrapped about the map's centre, so a box across the antimeridian keeps one range
+        const l = m.projection.def.lon0 + wrapDeg(L * R2D - m.projection.def.lon0);
+        lo = Math.min(lo, l); hi = Math.max(hi, l); la0 = Math.min(la0, P * R2D); la1 = Math.max(la1, P * R2D);
+      }
+    if (Number.isFinite(lo)) {
+      w = Math.min(w, Math.floor(lo / dl) * dl - dl);
+      e = Math.max(e, Math.ceil(hi / dl) * dl + dl);
+      if (e - w > 360) [w, e] = [m.projection.def.lon0 - 180, m.projection.def.lon0 + 180];
+      s = Math.max(-90, Math.min(s, Math.floor(la0 / dp) * dp - dp));
+      n = Math.min(90, Math.max(n, Math.ceil(la1 / dp) * dp + dp));
+    }
+  }
   const [ms, mn] = opts.meridianLat ?? [s, n];
   const out: GraticuleLine[] = [];
   const box = { x0: m.left, y0: m.top, x1: m.left + (m.bounds.x1 - m.bounds.x0) * m.k, y1: m.top + (m.bounds.y1 - m.bounds.y0) * m.k };
@@ -1524,4 +1547,40 @@ export function mapOutline(m: MapPlacement, tolerance = GEO_TOLERANCE): { ring: 
   const box = { x0: m.left, y0: m.top, x1: m.left + (m.bounds.x1 - m.bounds.x0) * m.k, y1: m.top + (m.bounds.y1 - m.bounds.y0) * m.k };
   const c = clipPageRing(ring, box);
   return { ring: c, d: polyline(c, true) };
+}
+
+// ---- scale ------------------------------------------------------------------------------------
+
+/**
+ * The map's scale at a point (degrees), page mm per metre on the WGS84 ellipsoid: along the parallel
+ * (east) and along the meridian (north), from the projection itself (central differences of 1e-4°), and the
+ * parallel's direction on the page (degrees, 0 = to the right, positive turning down).
+ */
+export function mapScaleAt(m: MapPlacement, lonDeg: number, latDeg: number): { east: number; north: number; angle: number } {
+  const D = Math.PI / 180;
+  const h = 1e-4;
+  const e2 = WGS84.f * (2 - WGS84.f);
+  const phi = latDeg * D;
+  const w = 1 - e2 * Math.sin(phi) ** 2;
+  const N = WGS84.a / Math.sqrt(w); // prime vertical radius
+  const M = (WGS84.a * (1 - e2)) / w ** 1.5; // meridian radius
+  const at = (lo: number, la: number) => {
+    const [X, Y] = m.projection.forward(lo * D, la * D);
+    return placeXY(m, X, Y);
+  };
+  const dist = (p: [number, number], q: [number, number]) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+  const c = at(lonDeg, latDeg);
+  const e0 = at(lonDeg - h, latDeg);
+  const e1 = at(lonDeg + h, latDeg);
+  const n0 = at(Math.min(lonDeg, 180), Math.max(-90, latDeg - h));
+  const n1 = at(lonDeg, Math.min(90, latDeg + h));
+  const ground = h * D;
+  // one-sided both ways, averaged; where they disagree (a projection built of pieces, as Robinson's table
+  // at its 5° nodes, whose pieces meet within 5e-8 of the height) the side towards the north or east
+  const pick = (back: number, fwd: number) => (Math.abs(back - fwd) <= 1e-4 * fwd ? (back + fwd) / 2 : fwd);
+  return {
+    east: pick(dist(e0, c), dist(c, e1)) / (ground * N * Math.cos(phi)),
+    north: pick(dist(n0, c), dist(c, n1)) / (ground * M),
+    angle: (Math.atan2(e1[1] - e0[1], e1[0] - e0[0]) * 180) / Math.PI,
+  };
 }

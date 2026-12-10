@@ -1,0 +1,22 @@
+# 合成示例数据（不是测量值），由 data/make2.py 以固定随机种子生成
+pos,name
+20,Proliferation
+19,Effector cells
+18,T cells
+17,Checkpoint
+16,MHCI
+15,TAMs
+14,B cells
+13,MHCII
+12,Treg traffic
+11,NK cells
+10,Myeloid traffic
+9,Granulocytes
+8,M1 signature
+7,Neutrophils
+6,Antitumour cytokines
+5,CAFs
+4,Endothelium
+3,Matrix
+2,EMT
+1,Angiogenesis

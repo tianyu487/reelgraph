@@ -1,0 +1,6 @@
+# 合成示例数据（不是测量值），由 data/make2.py 以固定随机种子生成
+pos,mean,sem,marker,group
+1,3.629,0.588443,krt13,Ctrl
+2,44.655,5.44379,krt13,NTCU
+1,35.015,8.88048,scgb,Ctrl
+2,13.16,1.55727,scgb,NTCU

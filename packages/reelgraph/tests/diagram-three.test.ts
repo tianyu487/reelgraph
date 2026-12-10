@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { compileModel, dimsEqual, param, type ParamSpec } from '../src/core/expr';
 import { compileScene3d, frustumView, ISO_AZIMUTH, ISO_ELEVATION, makeView, moduleTones, pageBox, project, type Point3, type Scene3dSpec } from '../src/core/diagram/three';
 import type { Item } from '../src/core/diagram/build';
+import { hiddenIntervals, visiblePieces } from '../src/core/diagram/three/occlude';
+import { innerOutline, type Solid } from '../src/core/diagram/three/solids';
 
 const PT = 25.4 / 72;
 const ORIGIN: [number, number] = [60, 60];
@@ -581,5 +583,84 @@ describe('compile errors', () => {
     expect(e({ scale: '1 cm = 10 mm', parts: { a: { shape: 'sphere' } as never } })).toMatch(/不认识的形状 "sphere"/);
     expect(e({ scale: '1 cm = 10 mm', parts: { a: { shape: 'cylinder', axis: 'w' as 'x', at: [0, 0, 0], length: '1 mm', radius: '1 mm' } } })).toMatch(/轴要写成/);
     expect(e({ scale: '1 cm = 10 mm', parts: {} })).toMatch(/要列出零件/);
+  });
+});
+
+describe('rotation about any axis, cylinders along any direction', () => {
+  const box = (rotate: unknown) => compile({ scale: '1 cm = 10 mm', parts: { b: { shape: 'box', center: [0, 0, 0], size: ['2 cm', '1 cm', '0.5 cm'], rotate } as never } });
+  const axesOf = (rotate: unknown) => {
+    const r = box(rotate);
+    expect(r.errors).toEqual([]);
+    return (r.c!.geometry(r.values, {}).parts[0].solid as unknown as { ax: number[][] }).ax;
+  };
+  const closeV = (a: number[][], b: number[][]) => a.forEach((v, i) => v.forEach((x, j) => expect(x).toBeCloseTo(b[i][j], 12)));
+
+  it('a direction along z is the same rotation as axis z; 120° about [1, 1, 1] cycles x → y → z', () => {
+    closeV(axesOf({ axis: [0, 0, 2], angle: '30 deg' }), axesOf({ axis: 'z', angle: '30 deg' }));
+    closeV(axesOf({ axis: [1, 1, 1], angle: '120 deg' }), [[0, 1, 0], [0, 0, 1], [1, 0, 0]]);
+  });
+
+  it('a list of rotations is applied in order (first z 90°, then x 90°)', () => {
+    // x → y (z 90°) → z (x 90°); y → −x → −x; z → z → −y
+    closeV(axesOf([{ axis: 'z', angle: '90 deg' }, { axis: 'x', angle: '90 deg' }]), [[0, 0, 1], [-1, 0, 0], [0, -1, 0]]);
+  });
+
+  it('a cylinder along [1, 1, 0] has that unit axis; a zero direction is refused', () => {
+    const r = compile({ scale: '1 cm = 10 mm', parts: { c: { shape: 'cylinder', axis: [1, 1, 0], at: [0, 0, 0], length: '2 cm', radius: '0.5 cm' } as never } });
+    expect(r.errors).toEqual([]);
+    const s = r.c!.geometry(r.values, {}).parts[0].solid as unknown as { a: number[] };
+    s.a.forEach((x, i) => expect(x).toBeCloseTo([Math.SQRT1_2, Math.SQRT1_2, 0][i], 15));
+    expect(compile({ scale: '1 cm = 10 mm', parts: { c: { shape: 'cylinder', axis: [0, 0, 0], at: [0, 0, 0], length: '2 cm', radius: '0.5 cm' } as never } }).errors.join()).toMatch(/不全为 0/);
+  });
+});
+
+describe('lines hidden by the solids in front of them (layer: depth)', () => {
+  // looking along −x (viewer at +x): page right = +y, page up = +z
+  const V = makeView(0, 0, 1000, [0, 0]);
+  const cube = { kind: 'box', c: [0, 0, 0], ax: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], h: [0.01, 0.01, 0.01], holes: [] } as unknown as Solid;
+  const rod = { kind: 'frustum', c0: [0, 0, -0.02], a: [0, 0, 1], L: 0.04, r0: 0.01, r1: 0.01 } as unknown as Solid;
+  const hid = (s: Solid, A: number[], B: number[]) => hiddenIntervals(V, [s], [innerOutline(V, s)], A as never, B as never);
+
+  it('behind a cube: hidden exactly where the line is within the cube\'s page outline', () => {
+    const h = hid(cube, [-0.03, -0.05, 0.005], [-0.03, 0.05, 0.005]);
+    expect(h.length).toBe(1);
+    expect(h[0][0]).toBeCloseTo(0.4, 11);
+    expect(h[0][1]).toBeCloseTo(0.6, 11);
+    // in front of it: nothing hidden
+    expect(hid(cube, [0.03, -0.05, 0], [0.03, 0.05, 0])).toEqual([]);
+    // on its front face: not hidden by it
+    expect(hid(cube, [0.01, -0.005, 0], [0.01, 0.005, 0])).toEqual([]);
+  });
+
+  it('a line coming forward through the cube: hidden from where it enters the page outline to where it leaves the front face', () => {
+    // x = −0.02 + 0.06 t, y = −0.03 + 0.06 t: within |y| < 0.01 for t ∈ (1/3, 2/3), behind the front face x = 0.01 for t < 1/2
+    const h = hid(cube, [-0.02, -0.03, 0], [0.04, 0.03, 0]);
+    expect(h.length).toBe(1);
+    expect(h[0][0]).toBeCloseTo(1 / 3, 11);
+    // a point less than 0.1 µm behind the front face counts as on it (not hidden): 1e-7 m / (0.06 m per t)
+    expect(h[0][1]).toBeCloseTo(1 / 2 - 1e-7 / 0.06, 11);
+  });
+
+  it('behind a cylinder: its silhouette, |y| < r', () => {
+    const h = hid(rod, [-0.03, -0.05, 0.01], [-0.03, 0.05, 0.01]);
+    expect(h[0][0]).toBeCloseTo(0.4, 9);
+    expect(h[0][1]).toBeCloseTo(0.6, 9);
+    expect(visiblePieces(h).map((p) => p.map((x) => +x.toFixed(9)))).toEqual([[0, 0.4], [0.6, 1]]);
+  });
+
+  it('in a scene: a depth line behind a part is drawn in two pieces, its arrowhead only at a visible end', () => {
+    const r = render({
+      scale: '1 cm = 10 mm',
+      view: { azimuth: 0, elevation: 0 },
+      parts: { b: { shape: 'box', center: [0, 0, 0], size: ['2 cm', '2 cm', '2 cm'] } },
+      lines: { l: { points: [['-3 cm', '-5 cm', 0], ['-3 cm', '5 cm', 0]], layer: 'depth', arrow: 'end' } },
+    });
+    const strokes = r.items.filter((i) => i.fill === 'none' && /^M/.test(i.d ?? ''));
+    expect(strokes.length).toBe(2);
+    const xs = strokes.map((i) => pointsOf(i.d!).map((p) => p[0]));
+    // page x = origin + 10 × y (cm → mm): hidden between 50 and 70 mm
+    expect(Math.max(...xs[0])).toBeCloseTo(ORIGIN[0] - 10, 3);
+    expect(Math.min(...xs[1])).toBeCloseTo(ORIGIN[0] + 10, 3);
+    expect(r.items.filter((i) => i.stroke === 'none').length).toBe(1); // one arrowhead, at the end
   });
 });

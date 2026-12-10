@@ -42,7 +42,7 @@ import { boxStats, quantile7 } from './boxstats';
 import { compileSignificance, fillSignificance } from './significance';
 import { compileTable } from './table';
 import { compileScene3d, type CompiledScene3d } from './three';
-import { choroplethLookup, describeProjection, geoShapes, graticule, mapOutline, naturalEarth, naturalEarthReady, parseNaturalEarthName, projectionEqualArea, readGeoJSON, readTopoJSON, selectFeatures, type GeoSource } from './geo';
+import { choroplethLookup, degText, describeProjection, geoShapes, graticule, mapOutline, mapScaleAt, naturalEarth, naturalEarthReady, parseNaturalEarthName, projectionEqualArea, readGeoJSON, readTopoJSON, selectFeatures, type GeoSource } from './geo';
 import { boxOfLine, boxOfPoints, checkGradientFill, gradientPaint, gradientRefused, isGradientFill, objectPoint, type ResolvedStop, type SceneGradient } from './gradient';
 import { layoutSansMath, sansMath, type SansRun } from './sansmath';
 import { expandFacets } from './facet';
@@ -739,6 +739,12 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     // placeholders (outside formulas) are checked against the model now, filled in when drawing
     for (const m of parts.filter((_, i) => i % 2 === 0).join(' ').matchAll(/\{([^{}]*)\}/g)) {
       const name = /^\s*([\p{L}_][\p{L}\p{N}_]*)/u.exec(m[1])?.[1];
+      // {map:projection}: the projection of a map frame named map, for the caption
+      const fr = name ? (asset.frames?.[name] as { projection?: unknown } | undefined) : undefined;
+      if (name && fr && 'projection' in fr && !model.quantities.has(name)) {
+        if (m[1].trim() !== `${name}:projection`) err(path, `占位符 {${m[1]}}：地图坐标系 ${name} 只有 {${name}:projection}（投影说明）`);
+        continue;
+      }
       if (name === 'icons' && !model.quantities.has('icons')) {
         if (m[1].trim() !== 'icons:credit') err(path, `占位符 {${m[1]}}：图标只有 {icons:credit}（图标署名）`);
         continue;
@@ -748,6 +754,14 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     }
     return template;
   };
+
+  /** {map:projection} → the projection of map frame `map` with its parameters (describeProjection). */
+  const fillProjection = (seg: string) =>
+    seg.replace(/\{\s*([\p{L}_][\p{L}\p{N}_]*):projection\s*\}/gu, (whole, name: string) => {
+      const m = !model.quantities.has(name) ? frames.get(name)?.map : undefined;
+      return m ? escapeBraces(describeProjection(m.projection.def)) : whole;
+    });
+  const escapeBraces = (t: string) => t.replace(/[{}]/g, (c) => c + c);
 
   /** Lays out one line: plain text in the bundled font, $…$ as formulas. */
   const drawText = (
@@ -762,8 +776,10 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     const weight = ts.weight ?? 400;
     const color = colour(ts.color) ?? colour(style.stroke) ?? '#000000';
     // placeholders are filled in plain text only: inside $…$ braces belong to TeX
-    const segments = splitMath(template).map((seg, i) => (i % 2 === 0 ? formatTemplate(fillSignificance(seg.includes('{icons:credit}') ? seg.split('{icons:credit}').join(iconCredit()) : seg, sigRegistry), model, v) : seg));
-    const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; inkUp?: number; inkDown?: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[]; rise?: number; size?: number; italic?: boolean; weight?: number }[] = [];
+    const segments = splitMath(template).map((seg, i) =>
+      i % 2 === 0 ? formatTemplate(fillSignificance(fillProjection(seg.includes('{icons:credit}') ? seg.split('{icons:credit}').join(iconCredit()) : seg), sigRegistry), model, v) : seg,
+    );
+    const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; inkUp?: number; inkDown?: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[]; rise?: number; size?: number; italic?: boolean; weight?: number; /** rules and radicals of a formula: outlines, not text */ shape?: boolean }[] = [];
     out.textSize(size / PT);
     segments.forEach((seg, i) => {
       if (!seg) return;
@@ -772,7 +788,28 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       if (sm) {
         const fam = ts.family ?? 'sans';
         const shapedOf = (r: SansRun) => shapeText(r.text, { family: fam, weight: r.bold ? 700 : weight, size: size * r.scale, italic: r.italic });
-        const { runs, width } = layoutSansMath(sm, (r) => shapedOf(r).width / size);
+        const { runs, width, shapes } = layoutSansMath(sm, (r) => {
+          const sh = shapedOf(r);
+          return { width: sh.width / size, top: -sh.inkTop / size, bottom: -sh.inkBottom / size };
+        });
+        // fraction rules, radicals and vincula: filled outlines from the formula's start (a piece of no width)
+        if (shapes.length) {
+          const ys = shapes.flat().map((p) => p[1] * size);
+          pieces.push({
+            kind: 'text',
+            width: 0,
+            ascent: Math.max(0, ...ys),
+            descent: Math.max(0, ...ys.map((y) => -y)),
+            inkUp: Math.max(...ys),
+            inkDown: Math.max(...ys.map((y) => -y)),
+            // one winding for all (the radical and its vinculum overlap: opposite windings would cut a hole)
+            d: shapes
+              .map((sh) => (sh.reduce((a, [x0, y0], k) => a + x0 * sh[(k + 1) % sh.length][1] - sh[(k + 1) % sh.length][0] * y0, 0) < 0 ? [...sh].reverse() : sh))
+              .map((sh) => `M${sh.map(([px, py]) => `${n(px * size)} ${n(-py * size)}`).join('L')}Z`)
+              .join(''),
+            shape: true,
+          });
+        }
         // each piece advances by the gap to the next run's x (negative for a superscript stacked over a subscript)
         if (runs.length && runs[0].x) pieces.push({ kind: 'text', width: runs[0].x * size, ascent: 0, descent: 0 });
         runs.forEach((r, k) => {
@@ -841,7 +878,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     let x = x0;
     for (const p of pieces) {
       if (p.kind === 'text') {
-        if (p.d) {
+        if (p.d && p.shape) out.item({ d: p.d, transform: `${turn}translate(${n(x)} ${n(by)})`, fill: color });
+        else if (p.d) {
           out.item({
             d: p.d,
             transform: `${turn}translate(${n(x)} ${n(by - (p.rise ?? 0))})`,
@@ -1882,10 +1920,80 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         }
         const st0 = strokeStyle(o as Style);
         if (o.type === 'graticule') {
-          draw = (_v, _an, out) => {
-            const lines = graticule(m, { step: o.step, meridianLat: o.meridianLat });
+          const lab = o.labels === true ? { lon: 'bottom' as const, lat: 'left' as const } : o.labels ? { lon: o.labels.lon ?? 'bottom', lat: o.labels.lat ?? 'left' } : null;
+          if (o.labels !== undefined && typeof o.labels !== 'boolean') {
+            if (lab && lab.lon !== false && lab.lon !== 'bottom' && lab.lon !== 'top') err(`${path}.labels.lon`, "经度标注写 'bottom'、'top' 或 false");
+            if (lab && lab.lat !== false && lab.lat !== 'left' && lab.lat !== 'right') err(`${path}.labels.lat`, "纬度标注写 'left'、'right' 或 false");
+          }
+          const every = o.labelEvery === undefined ? [1, 1] : typeof o.labelEvery === 'number' ? [o.labelEvery, o.labelEvery] : [...o.labelEvery];
+          if (!every.every((x) => Number.isInteger(x) && x >= 1)) err(`${path}.labelEvery`, 'labelEvery 写正整数（每几条线标一次），或 [经度, 纬度]');
+          // labels are written once (the characters loaded with the figure's other text)
+          if (lab) textOf(`${path}.labels`, '0123456789°NSEW.');
+          const GAP = 1; // mm between a line's end and its label
+          const DEG = Math.PI / 180;
+          // a world map in Robinson or Mollweide: nothing is drawn outside its outline, whose edge the lines end on
+          const outlined = m.projection.def.name === 'robinson' || m.projection.def.name === 'mollweide';
+          draw = (v, _an, out) => {
+            // over the whole box (a conic map's box shows more than its extent), except on a world map's outline
+            const lines = graticule(m, { step: o.step, meridianLat: o.meridianLat, cover: outlined ? 'extent' : 'box' });
             const d = lines.flatMap((g) => g.points.map((q) => polyline(q))).join('');
             out.item({ ...st0, stroke: colour(o.stroke as string) ?? '#CCCCCC', width: (o.width ?? 0.35) * PT, fill: 'none', d });
+            if (!lab) return;
+            const ts = { size: o.size, color: o.color };
+            const st = o.step ?? 30;
+            const step = typeof st === 'number' ? [st, st] : [st[0], st[1]];
+            const bx = { x0: m.left, y0: m.top, x1: m.left + (m.bounds.x1 - m.bounds.x0) * m.k, y1: m.top + (m.bounds.y1 - m.bounds.y0) * m.k };
+            const own = (lo: number, la: number) => {
+              const [X, Y] = m.projection.forward(lo * DEG, la * DEG);
+              return [m.left + (X - m.bounds.x0) * m.k, m.top + (m.bounds.y1 - Y) * m.k];
+            };
+            type Cand = { text: string; at: [number, number]; anchor: 'start' | 'middle' | 'end'; baseline: 'top' | 'middle' | 'bottom'; k: number; box?: Box };
+            const bySide: Record<string, Cand[]> = {};
+            for (const g of lines) {
+              const pts = g.points.flat();
+              const isLon = g.kind === 'meridian';
+              const side = isLon ? lab.lon : lab.lat;
+              if (side === false) continue;
+              const k = Math.round(g.value / step[isLon ? 0 : 1]);
+              if (k % every[isLon ? 0 : 1] !== 0) continue;
+              // where the line leaves the map on that side: on the box's edge (or, on an outlined world map, at its
+              // own end on the outline); a meridian leaving through the left edge is not named at the bottom
+              const end = pts.reduce((q, p) =>
+                side === 'bottom' ? (p[1] > q[1] ? p : q) : side === 'top' ? (p[1] < q[1] ? p : q) : side === 'left' ? (p[0] < q[0] ? p : q) : p[0] > q[0] ? p : q,
+              );
+              const onEdge = side === 'bottom' ? Math.abs(end[1] - bx.y1) < 1e-6 : side === 'top' ? Math.abs(end[1] - bx.y0) < 1e-6 : side === 'left' ? Math.abs(end[0] - bx.x0) < 1e-6 : Math.abs(end[0] - bx.x1) < 1e-6;
+              const lat0 = Math.max(o.meridianLat?.[0] ?? m.lat[0], m.lat[0]);
+              const lat1 = Math.min(o.meridianLat?.[1] ?? m.lat[1], m.lat[1]);
+              const natural = side === 'bottom' ? own(g.value, lat0) : side === 'top' ? own(g.value, lat1) : side === 'left' ? own(m.lon[0], g.value) : own(m.lon[1], g.value);
+              if (!onEdge && !(outlined && Math.hypot(end[0] - natural[0], end[1] - natural[1]) < 1e-6)) continue;
+              const text = degText(Number(g.value.toFixed(6)), isLon ? 'lon' : 'lat');
+              const c: Cand =
+                side === 'bottom'
+                  ? { text, at: [end[0], end[1] + GAP], anchor: 'middle', baseline: 'top', k }
+                  : side === 'top'
+                    ? { text, at: [end[0], end[1] - GAP], anchor: 'middle', baseline: 'bottom', k }
+                    : side === 'left'
+                      ? { text, at: [end[0] - GAP, end[1]], anchor: 'end', baseline: 'middle', k }
+                      : { text, at: [end[0] + GAP, end[1]], anchor: 'start', baseline: 'middle', k };
+              c.box = drawText(text, v, c.at, ts, quietOut, { anchor: c.anchor, baseline: c.baseline });
+              (bySide[side] ??= []).push(c);
+            }
+            // labels closer than 1 mm to each other: every second (third, …) line only, counted from 0°
+            for (const [side, cands] of Object.entries(bySide)) {
+              const isLon = side === 'bottom' || side === 'top';
+              const base = every[isLon ? 0 : 1];
+              let nth = 1;
+              const clash = (list: Cand[]) =>
+                list.some((p, i) => list.some((q, j) => j > i && p.box!.x0 < q.box!.x1 + 1 && q.box!.x0 < p.box!.x1 + 1 && p.box!.y0 < q.box!.y1 + 1 && q.box!.y0 < p.box!.y1 + 1));
+              let keep = cands;
+              while (clash(keep) && nth < 12) {
+                nth++;
+                keep = cands.filter((c) => (c.k / base) % nth === 0);
+              }
+              const note = `经纬网 ${path.replace(/^objects\./, '')} 的${isLon ? '经度' : '纬度'}标注太密，改为每 ${nth * base} 条线标一次（labelEvery 可以指定）`;
+              if (nth > 1 && !notes.includes(note)) notes.push(note);
+              for (const c of keep) drawText(c.text, v, c.at, ts, out, { anchor: c.anchor, baseline: c.baseline });
+            }
           };
           break;
         }
@@ -2004,6 +2112,69 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           sample: (of, box, out) => legendSample(asset.objects[of] as DiagramObject, box.x0, (box.y0 + box.y1) / 2, box.x1 - box.x0, (box.y1 - box.y0) / 2, out as Out),
         });
         if (tab) draw = tab as Draw;
+        break;
+      }
+      case 'mapScale': {
+        const m = f.map;
+        if (!m) {
+          err(`${path}.frame`, 'mapScale 要画在地图坐标系上（frame({ projection, lon, lat, … })）');
+          break;
+        }
+        const a = point(`${path}.at`, o.at, f, deps);
+        const len = scalar(`${path}.length`, o.length, LENGTH, undefined, 'km');
+        // the text: as given, else the length as written ('500 km')
+        const text = textOf(`${path}.text`, o.text ?? (typeof o.length === 'string' ? o.length.trim().replace(/[{}]/g, (c) => c + c) : undefined));
+        if (text === null) err(`${path}.text`, "写 length（如 '500 km'），或写 text");
+        const div = o.divisions ?? 1;
+        if (!(Number.isInteger(div) && div >= 1 && div <= 10)) err(`${path}.divisions`, 'divisions 写 1–10 的整数（比例尺分几段）');
+        if (!a || !len || text === null) break;
+        const st0 = strokeStyle(o as Style);
+        const name = path.replace(/^objects\./, '');
+        // the scale along the parallel at the bar, and how far it is from the scale elsewhere on the map
+        const D = 180 / Math.PI;
+        const scaleNote = (lon: number, lat: number) => {
+          const here = mapScaleAt(m, lon, lat);
+          const ks: number[] = [];
+          for (let i = 0; i <= 8; i++)
+            for (let j = 0; j <= 8; j++) {
+              const lo = m.lon[0] + ((m.lon[1] - m.lon[0]) * i) / 8;
+              const la = m.lat[0] + ((m.lat[1] - m.lat[0]) * j) / 8;
+              if (Math.abs(la) > 89.9) continue;
+              const k = mapScaleAt(m, lo, la);
+              if (Number.isFinite(k.east)) ks.push(k.east / here.east, k.north / here.east);
+            }
+          const lo = Math.min(...ks);
+          const hi = Math.max(...ks);
+          const out: string[] = [];
+          if (hi - lo > 0.02)
+            out.push(`地图 ${name} 的比例尺按 ${degText(Number(lat.toFixed(2)), 'lat')} 处东西方向画出；图内其他地方的比例是它的 ${lo.toFixed(2)}–${hi.toFixed(2)} 倍，图注宜说明比例尺只在该纬度附近准确`);
+          if (Math.abs(here.north / here.east - 1) > 0.01) out.push(`地图 ${name}：比例尺所在处南北方向的比例是东西方向的 ${(here.north / here.east).toFixed(3)} 倍（投影不保角），比例尺只适用于东西方向`);
+          if (Math.abs(here.angle) > 0.5) out.push(`地图 ${name}：比例尺所在处的纬线在图上倾斜 ${Math.abs(here.angle).toFixed(1)}°，比例尺按纬线方向的比例画成水平`);
+          return { k: here.east, notes: out };
+        };
+        let noted = false;
+        draw = (v, an, out) => {
+          const p = a(v, an);
+          const ll = f.fromPage!(p);
+          const lon = ll[0] * D;
+          const lat = ll[1] * D;
+          if (!Number.isFinite(lon) || !Number.isFinite(lat)) throw new Error(`${path}.at 不在地图上`);
+          const sc = scaleNote(lon, lat);
+          if (!noted) {
+            for (const nt of sc.notes) if (!notes.includes(nt)) notes.push(nt);
+            noted = true;
+          }
+          const L = sc.k * len(v);
+          const w = (o.width ?? 0.5) * PT;
+          const tick = 1.2;
+          const stroke = colour(o.stroke as string) ?? '#000000';
+          const ticks = [...Array(div + 1).keys()].map((i) => `M${n(p[0] + (L * i) / div)} ${n(p[1])}V${n(p[1] - (i === 0 || i === div ? tick : tick / 2))}`).join('');
+          out.item({ ...st0, stroke, width: w, fill: 'none', d: `M${n(p[0])} ${n(p[1])}H${n(p[0] + L)}${ticks}` });
+          out.extend([p, [p[0] + L, p[1] - tick]], w / 2);
+          drawText(text, v, [p[0] + L / 2, p[1] - tick - 0.6], o, out, { anchor: 'middle', baseline: 'bottom' });
+          out.anchor('left', p);
+          out.anchor('right', [p[0] + L, p[1]]);
+        };
         break;
       }
       case 'span': {

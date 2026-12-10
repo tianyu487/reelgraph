@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { fromSI, parseUnit, toSI } from '../core/expr';
 import { buildFigure, buildScene, compileDiagram, type CheckResult, type CompiledDiagram, type Item, type Scene } from '../core/diagram/build';
 import { prepareDiagram } from '../core/diagram/index';
+import { effectiveObject, facetEditPath, writeObjectFields } from '../core/diagram/facet';
 import { scanRange, scanTime, type RangeScan, type TimeScan } from '../core/diagram/scan';
 import {
   describeValue,
@@ -418,9 +419,9 @@ export function DiagramEditor() {
     if (!d.changed) checkpoint();
     d.changed = true;
     setTip({ x: e.clientX, y: e.clientY, text: Object.entries(moved.changes).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join('，'), kind: 'ok' });
+    // an object of the figure's own, or a facet's copy for one group (written into that group's `over`)
     edit((doc2) => {
-      const o = (doc2.assets[id] as DiagramAsset).objects[d.object] as unknown as Record<string, unknown>;
-      Object.assign(o, moved.changes);
+      writeObjectFields(doc2.assets[id] as DiagramAsset, d.object, moved.changes);
     }, { history: false });
   };
 
@@ -798,7 +799,8 @@ function ObjectPanel({
   object: string;
   onChoose: (param: string) => void;
 }) {
-  const spec = useEditor((s) => (s.doc.assets[id] as DiagramAsset | undefined)?.objects[object]);
+  const asset = useEditor((s) => s.doc.assets[id] as DiagramAsset | undefined);
+  const spec = useMemo(() => effectiveObject(asset, object), [asset, object]);
   const info = c.info[object];
   const candidates = dragCandidates(c, object);
   const hint = info?.drag;
@@ -853,16 +855,17 @@ function ObjectPanel({
 }
 
 function ExprField({ id, object, label, path }: { id: string; object: string; label: string; path: (string | number)[] }) {
-  const value = useEditor((s) => {
-    let cur: unknown = (s.doc.assets[id] as DiagramAsset | undefined)?.objects[object];
+  // a facet's object: as expanded for its group (the code's value is the expansion of the code's facet)
+  const docAsset = useEditor((s) => s.doc.assets[id] as DiagramAsset | undefined);
+  const baseAsset = useEditor((s) => s.base.assets[id] as DiagramAsset | undefined);
+  const at = (o: unknown) => {
+    let cur = o;
     for (const k of path) cur = (cur as Record<string | number, unknown> | undefined)?.[k];
     return cur;
-  });
-  const codeValue = useEditor((s) => {
-    let cur: unknown = (s.base.assets[id] as DiagramAsset | undefined)?.objects[object];
-    for (const k of path) cur = (cur as Record<string | number, unknown> | undefined)?.[k];
-    return cur;
-  });
+  };
+  const effective = useMemo(() => effectiveObject(docAsset, object), [docAsset, object]);
+  const value = at(effective);
+  const codeValue = useMemo(() => at(effectiveObject(baseAsset, object)), [baseAsset, object, path.join('.')]);
   const [text, setText] = useState(value === undefined ? '' : String(value));
   const focused = useRef(false);
   useEffect(() => {
@@ -873,9 +876,16 @@ function ExprField({ id, object, label, path }: { id: string; object: string; la
     const next: string | number = trimmed === '0' ? 0 : typeof codeValue === 'number' && Number.isFinite(Number(trimmed)) && trimmed !== '' ? Number(trimmed) : raw;
     edit(
       (d) => {
-        let cur = (d.assets[id] as DiagramAsset).objects[object] as unknown as Record<string | number, unknown>;
-        for (const k of path.slice(0, -1)) cur = cur[k] as Record<string | number, unknown>;
-        cur[path[path.length - 1]] = next;
+        // the whole top-level field, with this part changed (a facet's patch replaces arrays whole)
+        const a = d.assets[id] as DiagramAsset;
+        const top = structuredClone((effectiveObject(a, object) as unknown as Record<string | number, unknown> | undefined)?.[path[0]]);
+        if (path.length === 1) writeObjectFields(a, object, { [path[0]]: next });
+        else {
+          let cur = top as Record<string | number, unknown>;
+          for (const k of path.slice(1, -1)) cur = cur[k] as Record<string | number, unknown>;
+          cur[path[path.length - 1]] = next;
+          writeObjectFields(a, object, { [path[0]]: top });
+        }
       },
       { coalesce: `expr:${id}:${object}:${path.join('.')}` },
     );
@@ -887,7 +897,15 @@ function ExprField({ id, object, label, path }: { id: string; object: string; la
       <div className="row-label">
         <span>{label}</span>
         {overridden && (
-          <button className="reset" title={`代码里是 ${String(codeValue)}，点击还原`} onClick={() => resetToCode(['assets', id, 'objects', object, ...path.map(String)])}>
+          <button
+            className="reset"
+            title={`代码里是 ${String(codeValue)}，点击还原`}
+            onClick={() => {
+              const where = docAsset && facetEditPath(docAsset, object);
+              // a facet's object: drop the group's patch of this field (the facet's own value shows again)
+              resetToCode(where && where[0] === 'facets' ? ['assets', id, ...where, String(path[0])] : ['assets', id, 'objects', object, ...path.map(String)]);
+            }}
+          >
             ↺
           </button>
         )}

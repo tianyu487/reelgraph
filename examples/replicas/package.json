@@ -3,7 +3,7 @@
   "version": "0.6.0",
   "private": true,
   "type": "module",
-  "description": "Ten published figures from Nature and Science, redrawn with ReelGraph to find what it cannot do yet (synthetic data).",
+  "description": "Twenty published figures from Nature and Science, redrawn with ReelGraph to find what it cannot do yet (synthetic data).",
   "scripts": {
     "figures": "reelgraph figure --format svg,pdf,png",
     "typecheck": "tsc --noEmit"

@@ -21,9 +21,10 @@
  * - Italic correction (TeX's δ): after an italic letter whose ink runs past its advance, that overhang is added
  *   (the superscript is shifted by it; with a subscript alone it is not, and between two italic letters it is
  *   not either, as TeX does for a text font: the pair is shaped together, with the font's kerning).
- * - Symbols the bundled Arimo subsets lack (≤ ≥ ≈ ≠ ≡ ∝ ∞ ∂ ∇ → ← ↔ ∈ ⊥ ∥ ≪ ≫ ⋯) come from Noto Sans SC, whose
- *   advances are a full em: their side bearings are set to Arimo's '=' and the symmetric ones are centred on
- *   Arimo's maths axis (the middle of its minus sign), the other relations moved by the axis difference.
+ * - ≤ ≥ ≈ ≠ ≡ ∞ ∂ ∆ ∑ ∏ √ ∫ → ← ↔ are Arimo's own (src/fonts/arimo-math-*.woff2, the characters the fontsource
+ *   subsets leave out). The few Arimo has not (∝ ∇ ∈ ⊥ ∥ ≪ ≫ ⋯) come from Noto Sans SC, whose advances are a
+ *   full em: their side bearings are set to Arimo's '=' and the symmetric ones are centred on Arimo's maths
+ *   axis (the middle of its minus sign).
  *   ∓, ∘, ∼, ≃, ∗, ℏ, ⟨⟩, ‖ are in no bundled file: such formulas fall back.
  *
  * Every number about a glyph below was read from the font files with fontkit; tests/sansmath.test.ts reads
@@ -47,7 +48,50 @@ export interface SansRun {
 export type SansItem =
   | ({ kind: 'run' } & SansRun)
   | { kind: 'kern'; em: number }
-  | { kind: 'scripts'; sub: SansItem[] | null; sup: SansItem[] | null; /** where the superscript starts, after the subscript's start (em) */ supShift: number };
+  | {
+      kind: 'scripts';
+      sub: SansItem[] | null;
+      sup: SansItem[] | null;
+      /** where the superscript starts, after the subscript's start (em) */
+      supShift: number;
+      /**
+       * After a group, fraction or radical (TeX Rule 18a): the scripts move with its ink, the superscript up to
+       * its top less `supDrop`, the subscript down to its bottom less `subDrop` (em of the formula's size).
+       */
+      tall?: { supDrop: number; subDrop: number; supRise: number; subRise: number };
+    }
+  /** A group, fraction or radical carrying scripts (their nucleus, for Rule 18a). */
+  | { kind: 'group'; items: SansItem[] }
+  | {
+      kind: 'frac';
+      num: SansItem[];
+      den: SansItem[];
+      /** Of the fraction's style, em of the formula's size: rule thickness, maths axis (with the style's rise), scale. */
+      rule: number;
+      axis: number;
+      scale: number;
+    }
+  | {
+      kind: 'sqrt';
+      body: SansItem[];
+      /** Arimo's radical at the formula's weight (em of the radical's own size), and its size relative to the formula's. */
+      radical: Radical;
+      rise: number;
+      scale: number;
+    };
+
+/**
+ * Arimo's √ (U+221A) as drawn: a polygon of nine points, em, y up. The long stroke is lengthened (and the hook
+ * moved) for a body taller or deeper than the glyph, keeping both edges' slopes, as a larger radical would be.
+ */
+export interface Radical {
+  /** [x, y] of: top right, bottom right, bottom left, hook, serif ×3, inner joint, top left. */
+  pts: [number, number][];
+  /** Advance of the glyph. */
+  advance: number;
+  /** Thickness of the vinculum: the long stroke's thickness across it. */
+  bar: number;
+}
 
 export interface SansMath {
   items: SansItem[];
@@ -56,6 +100,13 @@ export interface SansMath {
 /** A run placed: x from the start of the formula, em of the formula's size. */
 export interface PlacedSansRun extends SansRun {
   x: number;
+}
+
+/** What a run's ink spans, em of the formula's size, y up from the run's own baseline (before its rise). */
+export interface SansInk {
+  width: number;
+  top: number;
+  bottom: number;
 }
 
 // ---- constants -----------------------------------------------------------------------------------
@@ -73,6 +124,16 @@ const ARIMO_CAP = 0.688;
 export const SANS_SUBSUP_DROP = Math.max(SANS_SUB_DROP, SANS_SCRIPT_SCALE[1] * ARIMO_CAP + 4 * RULE - SANS_SUP_RISE);
 /** TeX's \scriptspace (0.5 pt at 10 pt), em of the formula's size. */
 export const SANS_SCRIPT_SPACE = 0.05;
+/**
+ * Fractions in text style (TeX's \textstyle \frac, Rule 15): numerator and denominator one style smaller,
+ * their baselines TeX's num2 and denom2 from the axis (cmsy10: num2 0.3937, denom2 0.3445, axis 0.25, so
+ * 0.1437 above and 0.5945 below it), kept at least one rule thickness clear of the rule; \nulldelimiterspace
+ * (1.2 pt at 10 pt) on both sides.
+ */
+export const SANS_FRAC = { num: 0.3937 - 0.25, den: 0.3445 + 0.25, nullDelimiter: 0.12 } as const;
+/** TeX's sup_drop and sub_drop (cmsy7 σ18 0.386 and σ19 0.05, em of the script size) for scripts on a tall nucleus. */
+export const SANS_SUP_DROP = 0.386;
+export const SANS_SUB_DROP_TALL = 0.05;
 /** 1 mu, em of the current style. */
 const MU = 1 / 18;
 /** Arimo's word space (hmtx of U+0020: 569/2048), em: "\ " and "~". */
@@ -90,6 +151,10 @@ interface WeightMetrics {
   ic: Record<string, number>;
   /** Noto Sans SC symbols: [left bearing, right bearing, ink bottom, ink top]; advance 1 em. */
   noto: Record<string, [number, number, number, number]>;
+  /** Thickness of Arimo's minus sign: the fraction rule (TeX's θ, here the text font's own stroke). */
+  rule: number;
+  /** Arimo's √. */
+  radical: Radical;
 }
 
 export const SANS_METRICS: Record<400 | 700, WeightMetrics> = {
@@ -103,12 +168,16 @@ export const SANS_METRICS: Record<400 | 700, WeightMetrics> = {
       α: 0.0234, γ: 0.0474, δ: 0.0088, ε: 0.0117, ϵ: 0.0142, ζ: 0.041, ϑ: 0.0254, κ: 0.042, ξ: 0.0376, π: 0.0151, ϖ: 0.0137, σ: 0.0313, τ: 0.0513, χ: 0.0132,
       Γ: 0.0356, Ξ: 0.0229, Π: 0.001, Σ: 0.0269, Υ: 0.0601, Ψ: 0.0142, ℓ: 0.0356,
     },
-    noto: {
-      '≈': [0.126, 0.129, 0.17, 0.59], '≠': [0.137, 0.137, 0.022, 0.729], '≤': [0.103, 0.124, -0.024, 0.793], '≥': [0.124, 0.103, -0.024, 0.793],
-      '≡': [0.137, 0.137, 0.127, 0.624], '∝': [0.034, 0.148, 0.176, 0.575], '∞': [0.034, 0.035, 0.176, 0.575], '∂': [0.217, 0.215, -0.012, 0.763],
-      '∇': [0.151, 0.153, -0.016, 0.717], '→': [0.04, 0.035, 0.147, 0.613], '←': [0.035, 0.04, 0.147, 0.613], '↔': [0.035, 0.035, 0.143, 0.609],
+    noto: { '∝': [0.034, 0.148, 0.176, 0.575],
+      '∇': [0.151, 0.153, -0.016, 0.717],
       '∈': [0.124, 0.128, 0.053, 0.698], '⊥': [0.105, 0.105, 0.036, 0.739], '∥': [0.205, 0.205, -0.012, 0.77], '≪': [0.054, 0.055, -0.012, 0.763],
       '≫': [0.055, 0.054, -0.012, 0.763], '⋯': [0.101, 0.101, 0.314, 0.446],
+    },
+    rule: 0.0713,
+    radical: {
+      pts: [[0.5479, 0.791], [0.3037, -0.0068], [0.252, -0.0068], [0.1138, 0.3799], [0.0249, 0.3799], [0.0249, 0.437], [0.1567, 0.437], [0.2749, 0.1001], [0.4849, 0.791]],
+      advance: 0.5488,
+      bar: 0.0602,
     },
   },
   700: {
@@ -121,24 +190,24 @@ export const SANS_METRICS: Record<400 | 700, WeightMetrics> = {
       α: 0.0347, γ: 0.0449, δ: 0.0015, ε: 0.0093, ϵ: 0.0107, ζ: 0.0396, ϑ: 0.019, κ: 0.0366, ξ: 0.0459, π: 0.0098, ϖ: 0.0186, σ: 0.0317, τ: 0.0425, χ: 0.0229,
       Γ: 0.0396, Ξ: 0.0171, Π: 0.0166, Σ: 0.0161, Υ: 0.0752, Ψ: 0.0366, ℓ: 0.0044,
     },
-    noto: {
-      '≈': [0.132, 0.137, 0.148, 0.612], '≠': [0.145, 0.145, 0.028, 0.73], '≤': [0.098, 0.119, -0.034, 0.802], '≥': [0.119, 0.098, -0.034, 0.802],
-      '≡': [0.145, 0.145, 0.113, 0.645], '∝': [0.028, 0.142, 0.17, 0.589], '∞': [0.028, 0.029, 0.17, 0.589], '∂': [0.195, 0.189, -0.011, 0.769],
-      '∇': [0.14, 0.14, -0.013, 0.727], '→': [0.04, 0.035, 0.142, 0.618], '←': [0.035, 0.04, 0.142, 0.618], '↔': [0.035, 0.035, 0.142, 0.618],
+    noto: { '∝': [0.028, 0.142, 0.17, 0.589],
+      '∇': [0.14, 0.14, -0.013, 0.727],
       '∈': [0.121, 0.129, 0.058, 0.7], '⊥': [0.095, 0.095, 0.03, 0.737], '∥': [0.19, 0.19, -0.013, 0.773], '≪': [0.032, 0.033, -0.011, 0.769],
       '≫': [0.033, 0.032, -0.011, 0.769], '⋯': [0.086, 0.086, 0.299, 0.461],
+    },
+    rule: 0.1094,
+    radical: {
+      pts: [[0.5518, 0.791], [0.3047, -0.0122], [0.2227, -0.0122], [0.0908, 0.356], [0.001, 0.356], [0.001, 0.437], [0.1528, 0.437], [0.2598, 0.127], [0.4609, 0.791]],
+      advance: 0.5488,
+      bar: 0.087,
     },
   },
 };
 
-/**
- * How a Noto symbol is set vertically: centred on Arimo's axis (symmetric about it in Noto too), moved by the
- * difference of the two fonts' axes (≤ ≥: the '<' part is on the axis, the bar below), or left on the baseline.
- */
+/** How a Noto symbol is set vertically: centred on Arimo's axis (symmetric about it in Noto too), or left on the baseline. */
 const NOTO_ALIGN: Record<string, 'centre' | 'axis' | 'baseline'> = {
-  '≈': 'centre', '≠': 'centre', '≡': 'centre', '∝': 'centre', '∞': 'centre', '→': 'centre', '←': 'centre', '↔': 'centre', '∈': 'centre', '≪': 'centre', '≫': 'centre', '⋯': 'centre',
-  '≤': 'axis', '≥': 'axis',
-  '∂': 'baseline', '∇': 'baseline', '⊥': 'baseline', '∥': 'baseline',
+  '∝': 'centre', '∈': 'centre', '≪': 'centre', '≫': 'centre', '⋯': 'centre',
+  '∇': 'baseline', '⊥': 'baseline', '∥': 'baseline',
 };
 
 // ---- symbol tables -------------------------------------------------------------------------------
@@ -263,7 +332,14 @@ interface CharNucleus {
 interface Atom {
   type: AtomType;
   /** char: one character; list: a group, laid out on its own; text: \text{…}; none: an empty nucleus (^2 at the start). */
-  nucleus: CharNucleus | { kind: 'list'; atoms: Node[] } | { kind: 'text'; text: string; italic: boolean; bold: boolean } | { kind: 'op'; text: string } | { kind: 'none' };
+  nucleus:
+    | CharNucleus
+    | { kind: 'list'; atoms: Node[] }
+    | { kind: 'text'; text: string; italic: boolean; bold: boolean }
+    | { kind: 'op'; text: string }
+    | { kind: 'frac'; num: Node[]; den: Node[] }
+    | { kind: 'sqrt'; body: Node[] }
+    | { kind: 'none' };
   sub?: Node[];
   sup?: Node[];
   /** Primes and degree signs written as superscripts: set at text size after the nucleus. */
@@ -422,7 +498,19 @@ class Parser {
         if (!/^[A-Za-z]+$/.test(body)) unsupported();
         return { atom: { type: 'op', nucleus: { kind: 'op', text: body } } };
       }
-      return unsupported(); // \frac, \sqrt, \sum, \left, accents, environments, …
+      // \frac{a}{b} (\tfrac, \dfrac in text style is TeX's \frac too, but \dfrac asks for display style: not here)
+      if (name === 'frac' || name === 'tfrac') {
+        if (level >= 2) unsupported(); // a fraction in a second-level script: no smaller style
+        const num = this.argument(level + 1, font);
+        const den = this.argument(level + 1, font);
+        return { atom: { type: 'inner', nucleus: { kind: 'frac', num, den } } };
+      }
+      if (name === 'sqrt') {
+        this.skipSpaces();
+        if (this.peek() === '[') unsupported(); // \sqrt[n]{…}: the index is not set here
+        return { atom: { type: 'ord', nucleus: { kind: 'sqrt', body: this.argument(level, font) } } };
+      }
+      return unsupported(); // \sum, \left, accents, environments, …
     }
     if (c === '~') {
       this.i++;
@@ -449,7 +537,12 @@ function marksOf(nodes: Node[]): string | null {
 }
 
 function hasCirc(nodes: Node[]): boolean {
-  return nodes.some((n) => 'atom' in n && ((n.atom.nucleus.kind === 'char' && !!n.atom.nucleus.circ) || (n.atom.nucleus.kind === 'list' && hasCirc(n.atom.nucleus.atoms)) || hasCirc(n.atom.sub ?? []) || hasCirc(n.atom.sup ?? [])));
+  return nodes.some((n) => {
+    if (!('atom' in n)) return false;
+    const u = n.atom.nucleus;
+    const inner = u.kind === 'list' ? u.atoms : u.kind === 'frac' ? [...u.num, ...u.den] : u.kind === 'sqrt' ? u.body : [];
+    return (u.kind === 'char' && !!u.circ) || hasCirc(inner) || hasCirc(n.atom.sub ?? []) || hasCirc(n.atom.sup ?? []);
+  });
 }
 
 function symbolAtom(s: Sym): Atom {
@@ -483,6 +576,12 @@ function metricsAt(weight: number) {
     sb: lerp(a.sb, b.sb),
     ic: (ch: string) => lerp(a.ic[ch] ?? 0, b.ic[ch] ?? 0),
     noto: (ch: string): [number, number, number, number] | undefined => (a.noto[ch] ? (a.noto[ch].map((v, k) => lerp(v, b.noto[ch][k])) as [number, number, number, number]) : undefined),
+    rule: lerp(a.rule, b.rule),
+    radical: {
+      pts: a.radical.pts.map(([x, y], k) => [lerp(x, b.radical.pts[k][0]), lerp(y, b.radical.pts[k][1])] as [number, number]),
+      advance: lerp(a.radical.advance, b.radical.advance),
+      bar: lerp(a.radical.bar, b.radical.bar),
+    },
   };
 }
 type Metrics = ReturnType<typeof metricsAt>;
@@ -540,6 +639,9 @@ function run(text: string, italic: boolean, bold: boolean, ctx: Ctx, rise = 0): 
 
 function setAtom(a: Atom, ctx: Ctx, out: SansItem[], next: Atom | undefined) {
   const scale = SANS_SCRIPT_SCALE[ctx.level];
+  // where this atom's items start
+  const marker: SansItem = { kind: 'kern', em: 0 };
+  out.push(marker);
   const n = a.nucleus;
   let ic = 0;
   switch (n.kind) {
@@ -567,8 +669,32 @@ function setAtom(a: Atom, ctx: Ctx, out: SansItem[], next: Atom | undefined) {
     case 'list':
       out.push(...setList(n.atoms, ctx));
       break;
+    case 'frac': {
+      // numerator and denominator one style smaller, on their own baselines (the layout places them)
+      const inner: Ctx = { ...ctx, level: ctx.level + 1, rise: 0 };
+      out.push({
+        kind: 'frac',
+        num: setList(n.num, { ...inner, script: scriptName(ctx, 'sup') }),
+        den: setList(n.den, { ...inner, script: scriptName(ctx, 'sub') }),
+        rule: ctx.m.rule * scale,
+        axis: ctx.rise + ctx.m.axis * scale,
+        scale,
+      });
+      break;
+    }
+    case 'sqrt':
+      out.push({ kind: 'sqrt', body: setList(n.body, { ...ctx, rise: 0 }), radical: ctx.m.radical, rise: ctx.rise, scale });
+      break;
     case 'none':
       break;
+  }
+  // Rule 18a: scripts on a group, fraction or radical go by its ink, not by the fixed raise alone
+  const tall = (n.kind === 'list' || n.kind === 'frac' || n.kind === 'sqrt') && (a.sub || a.sup);
+  if (tall) {
+    let k = out.length;
+    // the nucleus's items: everything this atom added
+    while (k > 0 && out[k - 1] !== marker) k--;
+    out.push({ kind: 'group', items: out.splice(k) });
   }
   if (a.marks) {
     if (ic) out.push({ kind: 'kern', em: ic });
@@ -586,7 +712,22 @@ function setAtom(a: Atom, ctx: Ctx, out: SansItem[], next: Atom | undefined) {
   const sub = a.sub && setList(a.sub, { ...ctx, level: lvl, rise: ctx.rise - (a.sup ? SANS_SUBSUP_DROP : SANS_SUB_DROP) * scale, script: scriptName(ctx, 'sub') });
   const sup = a.sup && setList(a.sup, { ...ctx, level: lvl, rise: ctx.rise + SANS_SUP_RISE * scale, script: scriptName(ctx, 'sup') });
   // the superscript after the italic correction, the subscript tucked under (TeX Rule 18)
-  out.push({ kind: 'scripts', sub: sub ?? null, sup: sup ?? null, supShift: sup ? ic : 0 });
+  out.push({
+    kind: 'scripts',
+    sub: sub ?? null,
+    sup: sup ?? null,
+    supShift: sup ? ic : 0,
+    ...(tall
+      ? {
+          tall: {
+            supDrop: SANS_SUP_DROP * SANS_SCRIPT_SCALE[lvl],
+            subDrop: SANS_SUB_DROP_TALL * SANS_SCRIPT_SCALE[lvl],
+            supRise: ctx.rise + SANS_SUP_RISE * scale,
+            subRise: ctx.rise - (a.sup ? SANS_SUBSUP_DROP : SANS_SUB_DROP) * scale,
+          },
+        }
+      : {}),
+  });
   out.push({ kind: 'kern', em: SANS_SCRIPT_SPACE });
 }
 
@@ -647,7 +788,7 @@ export function sansMath(tex: string, opts: { weight?: number } = {}): SansMath 
   }
 }
 
-/** Every run of a formula, in drawing order (sub before sup). */
+/** Every run of a formula, in drawing order (sub before sup; numerator before denominator). */
 export function sansMathRuns(m: SansMath): SansRun[] {
   const out: SansRun[] = [];
   const walk = (items: SansItem[]) => {
@@ -658,37 +799,160 @@ export function sansMathRuns(m: SansMath): SansRun[] {
       } else if (it.kind === 'scripts') {
         if (it.sub) walk(it.sub);
         if (it.sup) walk(it.sup);
-      }
+      } else if (it.kind === 'group') walk(it.items);
+      else if (it.kind === 'frac') {
+        walk(it.num);
+        walk(it.den);
+      } else if (it.kind === 'sqrt') walk(it.body);
     }
   };
   walk(m.items);
   return out;
 }
 
+/** A filled polygon of a formula (fraction rule, radical, vinculum): em of the formula's size, y up from its baseline. */
+export type SansShape = [number, number][];
+
 /**
- * Places the runs: x of each from the start of the formula and the formula's advance, em of its size.
- * @param measure a run's advance in em of the formula's size, e.g. shapeText(run.text, { size: size * run.scale, … }).width / size
+ * Places the runs: x of each from the start of the formula and the formula's advance, em of its size; and the
+ * rules and radicals as polygons.
+ * @param measure a run's advance in em of the formula's size, e.g. shapeText(run.text, { size: size * run.scale, … }).width / size;
+ *   or its advance and ink (needed for fractions, radicals and scripts on them: without the ink a cap-height
+ *   letter is assumed)
  */
-export function layoutSansMath(m: SansMath, measure: (run: SansRun) => number): { runs: PlacedSansRun[]; width: number } {
-  const runs: PlacedSansRun[] = [];
-  const place = (items: SansItem[], x0: number): number => {
+export function layoutSansMath(m: SansMath, measure: (run: SansRun) => number | SansInk): { runs: PlacedSansRun[]; width: number; shapes: SansShape[]; top: number; bottom: number } {
+  const ink = (r: SansRun): SansInk => {
+    const v = measure(r);
+    return typeof v === 'number' ? { width: v, top: ARIMO_CAP * r.scale, bottom: 0 } : v;
+  };
+  interface Sink {
+    runs: PlacedSansRun[];
+    shapes: SansShape[];
+    top: number;
+    bottom: number;
+  }
+  const empty = (): Sink => ({ runs: [], shapes: [], top: -Infinity, bottom: Infinity });
+  const shape = (sink: Sink, pts: SansShape) => {
+    sink.shapes.push(pts);
+    for (const [, y] of pts) {
+      sink.top = Math.max(sink.top, y);
+      sink.bottom = Math.min(sink.bottom, y);
+    }
+  };
+  const rect = (sink: Sink, x0: number, x1: number, y0: number, y1: number) => shape(sink, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+  /** Lays items out from x, everything raised by dy; returns the end x. */
+  const place = (items: SansItem[], x0: number, dy: number, sink: Sink): number => {
     let x = x0;
+    let last: { top: number; bottom: number } | null = null;
     for (const it of items) {
-      if (it.kind === 'kern') x += it.em;
-      else if (it.kind === 'run') {
+      if (it.kind === 'kern') {
+        x += it.em;
+        last = null;
+      } else if (it.kind === 'run') {
+        last = null;
         const { kind: _k, ...r } = it;
-        runs.push({ ...r, x });
-        x += measure(r);
-      } else {
-        const subEnd = it.sub ? place(it.sub, x) : x;
-        const supEnd = it.sup ? place(it.sup, x + it.supShift) : x;
+        const k = ink(r);
+        sink.runs.push({ ...r, rise: r.rise + dy, x });
+        sink.top = Math.max(sink.top, r.rise + dy + k.top);
+        sink.bottom = Math.min(sink.bottom, r.rise + dy + k.bottom);
+        x += k.width;
+      } else if (it.kind === 'group') {
+        const g = empty();
+        x = place(it.items, x, dy, g);
+        merge2(sink, g);
+        last = { top: g.top, bottom: g.bottom };
+      } else if (it.kind === 'scripts') {
+        // Rule 18a: on a tall nucleus, the superscript at least its top less sup_drop, the subscript its bottom less sub_drop
+        let up = 0;
+        let down = 0;
+        if (it.tall && last && Number.isFinite(last.top)) {
+          up = Math.max(0, last.top - it.tall.supDrop - it.tall.supRise);
+          down = Math.max(0, it.tall.subRise - (last.bottom - it.tall.subDrop));
+        }
+        const subEnd = it.sub ? place(it.sub, x, dy - down, sink) : x;
+        const supEnd = it.sup ? place(it.sup, x + it.supShift, dy + up, sink) : x;
         x = Math.max(subEnd, supEnd);
+        last = null;
+      } else if (it.kind === 'frac') {
+        // Rule 15 in text style: num2 / denom2 from the axis, one rule thickness clear of the rule
+        const t = it.rule;
+        const a = it.axis + dy;
+        const nm = empty();
+        const dn = empty();
+        const wn = place(it.num, 0, 0, nm);
+        const wd = place(it.den, 0, 0, dn);
+        const nb = Number.isFinite(nm.bottom) ? nm.bottom : 0;
+        const dt = Number.isFinite(dn.top) ? dn.top : 0;
+        const up = Math.max(a + SANS_FRAC.num * it.scale, a + t / 2 + t - nb);
+        const downY = Math.min(a - SANS_FRAC.den * it.scale, a - t / 2 - t - dt);
+        const w = Math.max(wn, wd);
+        const nd = SANS_FRAC.nullDelimiter * it.scale;
+        place(it.num, x + nd + (w - wn) / 2, up, sink);
+        place(it.den, x + nd + (w - wd) / 2, downY, sink);
+        rect(sink, x + nd, x + nd + w, a - t / 2, a + t / 2);
+        x += w + 2 * nd;
+        last = null;
+      } else if (it.kind === 'sqrt') {
+        // Rule 11: the body under a vinculum at least 1.25 bar thicknesses clear (text style); the radical
+        // is Arimo's √, its long stroke lengthened where the body is taller or deeper than the glyph
+        const s = it.scale;
+        const R = it.radical;
+        const t = R.bar * s;
+        const clear = 1.25 * t;
+        const b = empty();
+        const wb = place(it.body, 0, 0, b);
+        const bt = Number.isFinite(b.top) ? b.top : 0;
+        const bb = Number.isFinite(b.bottom) ? b.bottom : 0;
+        const [p1, p2, p3, p4, p5, p6, p7, p8, p9] = R.pts;
+        const T0 = p1[1];
+        const B0 = p2[1];
+        const base = it.rise + dy;
+        const top = Math.max(T0 * s, bt + clear + t) + base;
+        const total = Math.max((T0 - B0) * s, bt - bb + clear + t);
+        const bottom = top - total;
+        // em of the radical's size, relative to its own baseline: the hook moves with the bottom
+        const shift = (bottom - base) / s - B0;
+        const H = total / s;
+        const so = (p1[0] - p2[0]) / (p1[1] - p2[1]);
+        const si = (p9[0] - p8[0]) / (p9[1] - p8[1]);
+        const yb = B0 + shift;
+        const inner = p8[1] + shift;
+        const xTop = p2[0] + so * H;
+        const xTopIn = p8[0] + si * (yb + H - inner);
+        const pts: SansShape = [
+          [xTop, yb + H],
+          [p2[0], yb],
+          [p3[0], yb],
+          [p4[0], p4[1] + shift],
+          [p5[0], p5[1] + shift],
+          [p6[0], p6[1] + shift],
+          [p7[0], p7[1] + shift],
+          [p8[0], inner],
+          [xTopIn, yb + H],
+        ];
+        shape(
+          sink,
+          pts.map(([px, py]) => [x + px * s, base + py * s]),
+        );
+        // the body after the radical's advance (lengthened with it), the vinculum over it
+        const bodyX = x + (xTop + (R.advance - p1[0])) * s;
+        place(it.body, bodyX, base, sink);
+        rect(sink, x + xTopIn * s, bodyX + wb, top - t, top);
+        x = bodyX + wb;
+        last = null;
       }
     }
     return x;
   };
-  const width = place(m.items, 0);
-  return { runs, width };
+  const merge2 = (into: Sink, from: Sink) => {
+    into.runs.push(...from.runs);
+    into.shapes.push(...from.shapes);
+    into.top = Math.max(into.top, from.top);
+    into.bottom = Math.min(into.bottom, from.bottom);
+  };
+  const sink = empty();
+  const width = place(m.items, 0, 0, sink);
+  return { runs: sink.runs, width, shapes: sink.shapes, top: Number.isFinite(sink.top) ? sink.top : 0, bottom: Number.isFinite(sink.bottom) ? sink.bottom : 0 };
 }
 
 /** Formulas of a text: "a $x$ b" → ["x"] (a literal dollar is \$, as build.ts's splitMath). */

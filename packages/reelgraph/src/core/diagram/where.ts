@@ -31,7 +31,9 @@ export function selectRows(table: DataTable, where: unknown, path: string, err: 
     err(path, "where 写成 { 列: 值 }：文字列写名字或名字列表（{ group: 'ctrl' }），数值列写 [下限, 上限]（{ week: ['-104 week', '0 week'] }，null 表示不限）");
     return null;
   }
-  const n = Object.values(table.columns)[0]?.values.length ?? 0;
+  // the row count: text columns keep their cells in `text` (their `values` are empty)
+  const first = Object.values(table.columns)[0];
+  const n = first ? (first.text ? first.text.length : first.values.length) : 0;
   let keep = [...Array(n).keys()];
   for (const [col, cond] of Object.entries(where as Record<string, unknown>)) {
     const c = table.columns[col];

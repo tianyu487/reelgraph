@@ -47,6 +47,7 @@ import { dimsEqual, type Dims } from '../expr/units';
 import type { Item } from './build';
 import { n } from './svgpath';
 import { add, areaCentroid, clip, gjk, ISO_AZIMUTH, ISO_ELEVATION, len, makeView, mul, project, sub, unproject, type V2, type V3, type View } from './three/math';
+import { hiddenIntervals, visiblePieces } from './three/occlude';
 import { centre, drawSolid, holeVolume, innerOutline, pageSupport, radius, rayInterval, shrunkSupport, support, translate, type BoxSolid, type FrustumSolid, type HoleGeom, type Solid } from './three/solids';
 
 export type Expr = number | string;
@@ -54,6 +55,8 @@ export type Expr = number | string;
 export type Point3 = readonly [Expr, Expr, Expr];
 /** A world axis direction. 'x' is '+x'. */
 export type Axis3 = 'x' | 'y' | 'z' | '+x' | '+y' | '+z' | '-x' | '-y' | '-z';
+/** Any direction: [x, y, z] (plain numbers; only the direction counts). */
+export type Dir3 = readonly [number, number, number];
 
 export interface HoleSpec {
   /** The box's local axis the hole runs along. */
@@ -91,30 +94,42 @@ export type PartSpec = PartBase &
         /** … or two opposite corners (before rotation). */
         from?: Point3;
         to?: Point3;
-        /** Rotation about a world axis through the centre (right-hand rule). */
-        rotate?: { axis: 'x' | 'y' | 'z'; angle: Expr };
+        /**
+         * Rotation through the centre (right-hand rule) about a world axis or any direction [x, y, z] (numbers);
+         * a list is applied in order (the first rotation first).
+         */
+        rotate?: Rotate3d | readonly Rotate3d[];
         holes?: HoleSpec[];
       }
-    | { shape: 'cylinder'; axis: Axis3; /** Centre of the start face. */ at: Point3; length: Expr; radius: Expr }
+    | { shape: 'cylinder'; axis: Axis3 | Dir3; /** Centre of the start face. */ at: Point3; length: Expr; radius: Expr }
     | {
         shape: 'cone';
-        axis: Axis3;
+        axis: Axis3 | Dir3;
         /** Centre of the start face. */
         at: Point3;
         length: Expr;
         /** [start radius, end radius] (a frustum), or one radius: a cone narrowing to a point at the end. */
         radius: Expr | readonly [Expr, Expr];
       }
-    | { shape: 'disc'; axis: Axis3; /** Centre of the disc. */ at: Point3; radius: Expr; thickness: Expr }
+    | { shape: 'disc'; axis: Axis3 | Dir3; /** Centre of the disc. */ at: Point3; radius: Expr; thickness: Expr }
   );
+
+/** A rotation: about 'x', 'y', 'z' or a direction [x, y, z] (plain numbers, any length but zero). */
+export interface Rotate3d {
+  axis: 'x' | 'y' | 'z' | readonly [number, number, number];
+  angle: Expr;
+}
 
 export interface Line3dSpec {
   points: readonly Point3[];
   arrow?: 'none' | 'start' | 'end' | 'both';
   /** Moves with this part's explode offset. */
   part?: string;
-  /** 'front' (default): over the solids; 'back': under them. */
-  layer?: 'front' | 'back';
+  /**
+   * 'front' (default): over the solids; 'back': under them; 'depth': hidden where a solid is in front of it
+   * (three/occlude.ts: exact for convex solids, a box's holes count as solid).
+   */
+  layer?: 'front' | 'back' | 'depth';
   stroke?: string;
   /** pt */
   width?: number;
@@ -230,6 +245,17 @@ export function moduleTones(c: string): { tones: [string, string, string]; strok
 
 const AXES: Record<string, V3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 
+/** Rotation by t about a unit direction k (Rodrigues): p cos t + (k × p) sin t + k (k·p)(1 − cos t). */
+function rotationAbout(k: V3, t: number): (p: V3) => V3 {
+  const c = Math.cos(t);
+  const s = Math.sin(t);
+  return (p) => {
+    const kp = k[0] * p[0] + k[1] * p[1] + k[2] * p[2];
+    const x: V3 = [k[1] * p[2] - k[2] * p[1], k[2] * p[0] - k[0] * p[2], k[0] * p[1] - k[1] * p[0]];
+    return [p[0] * c + x[0] * s + k[0] * kp * (1 - c), p[1] * c + x[1] * s + k[1] * kp * (1 - c), p[2] * c + x[2] * s + k[2] * kp * (1 - c)];
+  };
+}
+
 function rotation(axis: 'x' | 'y' | 'z', t: number): (p: V3) => V3 {
   const c = Math.cos(t);
   const s = Math.sin(t);
@@ -259,7 +285,15 @@ export function compileScene3d(ctx: Scene3dContext): CompiledScene3d | null {
     if (c.some((x) => !x)) return null;
     return (v) => [c[0]!(v), c[1]!(v), c[2]!(v)];
   };
-  const axisOf = (p: string, a: Axis3 | undefined): V3 | null => {
+  const axisOf = (p: string, a: Axis3 | Dir3 | undefined): V3 | null => {
+    if (Array.isArray(a)) {
+      const v = a as unknown as number[];
+      if (v.length !== 3 || !v.every((x) => typeof x === 'number' && Number.isFinite(x)) || !(Math.hypot(v[0], v[1], v[2]) > 0)) {
+        fail(p, '方向写成三个数 [x, y, z]（不全为 0），或 \'x\'、\'-y\'、\'+z\' 之一');
+        return null;
+      }
+      return mul(v as unknown as V3, 1 / Math.hypot(v[0], v[1], v[2]));
+    }
     const m = /^([+-]?)([xyz])$/.exec(String(a ?? ''));
     if (!m) {
       fail(p, "轴要写成 'x'、'-y'、'+z' 之一");
@@ -343,11 +377,25 @@ export function compileScene3d(ctx: Scene3dContext): CompiledScene3d | null {
         }
         let rot: ((v: Values) => (p: V3) => V3) | null = () => (p) => p;
         if (P.rotate !== undefined) {
-          const ax = P.rotate?.axis;
-          if (ax !== 'x' && ax !== 'y' && ax !== 'z') fail(`${pp}.rotate.axis`, "旋转轴写 'x'、'y' 或 'z'");
-          const ang = ctx.scalar(`${pp}.rotate.angle`, P.rotate?.angle, NONE);
-          if (!ang) ok = false;
-          rot = ang && (ax === 'x' || ax === 'y' || ax === 'z') ? (v) => rotation(ax, ang(v)) : null;
+          const list = (Array.isArray(P.rotate) ? P.rotate : [P.rotate]) as Rotate3d[];
+          if (!list.length) fail(`${pp}.rotate`, 'rotate 写 { axis, angle } 或它们的列表');
+          const steps = list.map((r, k) => {
+            const rp = Array.isArray(P.rotate) ? `${pp}.rotate[${k}]` : `${pp}.rotate`;
+            const ax = r?.axis;
+            let dir: V3 | null = null;
+            if (ax === 'x' || ax === 'y' || ax === 'z') dir = AXES[ax];
+            else if (Array.isArray(ax)) dir = axisOf(`${rp}.axis`, ax as Dir3);
+            else fail(`${rp}.axis`, "旋转轴写 'x'、'y'、'z'，或方向 [x, y, z]");
+            const ang = ctx.scalar(`${rp}.angle`, r?.angle, NONE);
+            if (!ang) ok = false;
+            return dir && ang ? { dir, ang } : null;
+          });
+          rot = steps.every(Boolean)
+            ? (v) => {
+                const fs = steps.map((q) => (q!.dir === AXES.x ? rotation('x', q!.ang(v)) : q!.dir === AXES.y ? rotation('y', q!.ang(v)) : q!.dir === AXES.z ? rotation('z', q!.ang(v)) : rotationAbout(q!.dir, q!.ang(v))));
+                return (p) => fs.reduce((x, f) => f(x), p);
+              }
+            : null;
         }
         const holes = (P.holes ?? []).map((h, k) => {
           const hp = `${pp}.holes[${k}]`;
@@ -446,10 +494,10 @@ export function compileScene3d(ctx: Scene3dContext): CompiledScene3d | null {
     const pts = (L?.points ?? []).map((q, i) => point3(`${lp}.points[${i}]`, q));
     if (L?.part !== undefined && !(L.part in (o.parts ?? {}))) fail(`${lp}.part`, `没有零件 ${L.part}`);
     if (L?.arrow !== undefined && !['none', 'start', 'end', 'both'].includes(L.arrow)) fail(`${lp}.arrow`, "arrow 写 'none'、'start'、'end' 或 'both'");
-    if (L?.layer !== undefined && L.layer !== 'front' && L.layer !== 'back') fail(`${lp}.layer`, "layer 写 'front' 或 'back'");
+    if (L?.layer !== undefined && L.layer !== 'front' && L.layer !== 'back' && L.layer !== 'depth') fail(`${lp}.layer`, "layer 写 'front'（压在立体上）、'back'（在立体下）或 'depth'（被前面的立体挡住）");
     const width = L?.width !== undefined ? L.width * PT : lineWidth;
     const dash = L?.dash === true ? `${n(4 * PT)} ${n(2.5 * PT)}` : typeof L?.dash === 'string' ? L.dash : undefined;
-    return { name, pts, part: L?.part, arrow: L?.arrow ?? 'none', back: L?.layer === 'back', stroke: ctx.colour(L?.stroke) ?? lineStroke, width, dash };
+    return { name, pts, part: L?.part, arrow: L?.arrow ?? 'none', back: L?.layer === 'back', depth: L?.layer === 'depth', stroke: ctx.colour(L?.stroke) ?? lineStroke, width, dash };
   });
   const marks = Object.entries(o.marks ?? {}).map(([name, q]) => {
     if (!NAME.test(name)) fail(`${path}.marks.${name}`, '点的名字要是标识符');
@@ -526,12 +574,59 @@ export function compileScene3d(ctx: Scene3dContext): CompiledScene3d | null {
     }
     const linePts = lines.map(lineOf);
     lines.forEach((l, i) => l.back && drawLine(l, linePts[i]));
+    // lines among the solids: the parts no solid hides, each segment on its own (three/occlude.ts)
+    const outlines = solids.map((s) => innerOutline(V, s));
+    const worldOf = (l: (typeof lines)[number]): V3[] => {
+      const off = l.part ? (G.parts.find((q) => q.name === l.part)?.offset ?? [0, 0, 0]) : [0, 0, 0];
+      return l.pts.map((f) => add(f!(v), off as V3));
+    };
+    const drawDepth = (l: (typeof lines)[number], pts: [number, number][]) => {
+      const W = worldOf(l);
+      const runs: [number, number][][] = [];
+      let cur: [number, number][] = [];
+      let startHidden = false;
+      let endHidden = false;
+      for (let i = 0; i + 1 < W.length; i++) {
+        const hid = hiddenIntervals(V, solids, outlines, W[i], W[i + 1]);
+        const vis = visiblePieces(hid);
+        if (i === 0) startHidden = !(vis.length && vis[0][0] === 0);
+        if (i === W.length - 2) endHidden = !(vis.length && vis[vis.length - 1][1] === 1);
+        const at = (t: number): [number, number] => P(add(W[i], mul(sub(W[i + 1], W[i]), t)));
+        if (!vis.length || vis[0][0] > 0) {
+          if (cur.length > 1) runs.push(cur);
+          cur = [];
+        }
+        vis.forEach(([a, b], k) => {
+          if (k > 0) {
+            if (cur.length > 1) runs.push(cur);
+            cur = [];
+          }
+          if (!cur.length) cur.push(at(a));
+          cur.push(at(b));
+          if (b < 1) {
+            runs.push(cur);
+            cur = [];
+          }
+        });
+      }
+      if (cur.length > 1) runs.push(cur);
+      // arrowheads only at visible ends
+      const arrow = l.arrow;
+      const wantEnd = (arrow === 'end' || arrow === 'both') && !endHidden;
+      const wantStart = (arrow === 'start' || arrow === 'both') && !startHidden;
+      for (const r of runs) {
+        const isFirst = r === runs[0] && wantStart && near(r[0], pts[0]);
+        const isLast = r === runs[runs.length - 1] && wantEnd && near(r[r.length - 1], pts[pts.length - 1]);
+        drawLine({ ...l, arrow: isFirst && isLast ? 'both' : isFirst ? 'start' : isLast ? 'end' : 'none' }, r);
+      }
+    };
+    const near = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9;
     for (const k of ord.order) {
       const p = G.parts[k];
       for (const f of drawSolid(V, p.solid)) out.item({ d: f.d, fill: p.tones[f.tone], stroke: p.stroke, width: p.width });
       out.extend(pageBox(V, p.solid), p.width / 2);
     }
-    lines.forEach((l, i) => !l.back && drawLine(l, linePts[i]));
+    lines.forEach((l, i) => (l.depth ? drawDepth(l, linePts[i]) : !l.back && drawLine(l, linePts[i])));
     // anchors
     out.anchor('origin', P([0, 0, 0]));
     for (const p of G.parts) {

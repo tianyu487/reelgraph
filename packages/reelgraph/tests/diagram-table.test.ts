@@ -88,7 +88,7 @@ function rulesOf(items: Omit<Item, 'id'>[]) {
   return [...it.d!.matchAll(/M(-?[\d.]+) (-?[\d.]+)H(-?[\d.]+)/g)].map((m) => ({ x0: Number(m[1]), y: Number(m[2]), x1: Number(m[3]) }));
 }
 
-const ALL_TEXT = 'DeviceJscFFVocPCEOne stepThree stepn/a—0123456789.-−()% x';
+const ALL_TEXT = 'DeviceJscFFVocPCEOne stepThree stepn/a—0123456789.-−()% xABcontrol and treated longer group';
 
 beforeAll(async () => {
   setFaceSources(nodeFaceSources(import.meta.url));
@@ -294,5 +294,58 @@ describe('table errors', () => {
     expect(msgs({ rows: [['x', 'y']], swatches: ['tab'] }, { sample }).join()).toMatch(/不能写表格自己/);
     expect(msgs({ rows: [['x', 'y']], swatches: ['lineA'] }).join()).toMatch(/画不了色块/);
     expect(msgs({ rows: [['x', 'y']], swatchWidth: 4 }).join()).toMatch(/只和 swatches 一起写/);
+  });
+});
+
+describe('column groups above the header', () => {
+  const [padX, padY] = TABLE_PAD;
+  const header = ['Device', 'Jsc', 'FF', 'Jsc', 'FF'];
+  const rows = [['One step', 'x', 'FF', 'x', 'FF']];
+  const find = (r: ReturnType<typeof harness>, s: string) => r.drawn.filter((d) => d.content === s);
+
+  it('centres each group over its columns, rules under it within the content, header rule below the header', () => {
+    const r = harness({ header, rows, align: 'center', groups: [{ text: 'A', columns: [2, 3] }, { text: 'B', columns: [4, 5] }] });
+    expect(r.errors).toEqual([]);
+    const W = [0, 1, 2, 3, 4].map((j) => Math.max(...[header, ...rows].map((row) => shape(row[j]).width)));
+    const colLeft = (j: number) => 20 + W.slice(0, j).reduce((s, w) => s + w, 0) + 2 * padX * j;
+    const xa = colLeft(1) + padX;
+    const xb = colLeft(2) + padX + W[2];
+    const [A] = find(r, 'A');
+    expect(A.at[0] + shape('A').width / 2).toBeCloseTo((xa + xb) / 2, 10);
+    // rows: group, header, body, all the same height; group row first
+    const H = padY + Math.max(...['A', 'B', ...header, ...rows[0]].map((t) => upOf(t))) + Math.max(...['A', 'B', ...header, ...rows[0]].map((t) => downOf(t))) + padY;
+    expect(find(r, 'Device')[0].at[1] - A.at[1]).toBeCloseTo(H, 10);
+    // rules: the two group rules (separate items), top, header (under the header row), bottom
+    const groupRules = r.items.filter((i) => /^M[-\d.]+ [-\d.]+H[-\d.]+$/.test(i.d ?? '') && i.fill === 'none');
+    expect(groupRules.length).toBe(2);
+    const g = [...groupRules[0].d!.matchAll(/M(-?[\d.]+) (-?[\d.]+)H(-?[\d.]+)/g)][0].slice(1).map(Number);
+    expect(g[0]).toBeCloseTo(xa, 3);
+    expect(g[2]).toBeCloseTo(xb, 3);
+    expect(g[1]).toBeCloseTo(30 + H, 3);
+    const main = rulesOf(r.items.filter((i) => !groupRules.includes(i)));
+    expect(main.map((m) => m.y)).toEqual([30, 30 + 2 * H, 30 + 3 * H].map((y) => expect.closeTo(y, 3)));
+    // the two groups' rules do not join: a gap of two paddings between them
+    const g2 = [...groupRules[1].d!.matchAll(/M(-?[\d.]+) (-?[\d.]+)H(-?[\d.]+)/g)][0].slice(1).map(Number);
+    expect(g2[0] - g[2]).toBeCloseTo(2 * padX, 3);
+    expect(r.anchors.g1[0]).toBeCloseTo((xa + xb) / 2, 10);
+  });
+
+  it('a group wider than its columns widens them equally', () => {
+    const long = 'control and treated longer group';
+    const r = harness({ header, rows, align: 'center', groups: [{ text: long, columns: [2, 3] }] });
+    expect(r.errors).toEqual([]);
+    const W = [0, 1, 2, 3, 4].map((j) => Math.max(...[header, ...rows].map((row) => shape(row[j]).width)));
+    const extra = (shape(long).width - (W[1] + W[2] + 2 * padX)) / 2;
+    expect(extra).toBeGreaterThan(0);
+    const width = W.reduce((s, w) => s + w, 0) + 2 * extra + 10 * padX;
+    expect(r.anchors.topRight[0] - r.anchors.topLeft[0]).toBeCloseTo(width, 10);
+    const [g] = find(r, long);
+    expect(g.at[0]).toBeCloseTo(20 + W[0] + 2 * padX + padX, 10);
+  });
+
+  it('refuses overlapping groups, columns out of range, and groups without a header', () => {
+    expect(harness({ header, rows, groups: [{ text: 'A', columns: [2, 3] }, { text: 'B', columns: [3, 4] }] }).errors[0].message).toMatch(/重叠/);
+    expect(harness({ header, rows, groups: [{ text: 'A', columns: [2, 6] }] }).errors[0].message).toMatch(/1 到 5/);
+    expect(harness({ rows, groups: [{ text: 'A', columns: [2, 3] }] }).errors[0].message).toMatch(/先写 header/);
   });
 });

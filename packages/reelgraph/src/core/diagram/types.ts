@@ -162,7 +162,26 @@ export type Shape =
       acknowledge?: 'rainbow';
     })
   /** Meridians and parallels on a map frame every `step` degrees (or [lon, lat] steps). */
-  | (Base & { type: 'graticule'; step?: number | readonly [number, number]; meridianLat?: readonly [number, number] })
+  | (Base & {
+      type: 'graticule';
+      step?: number | readonly [number, number];
+      meridianLat?: readonly [number, number];
+      /**
+       * Degree labels where the lines leave the map: true (longitudes below, latitudes on the left) or
+       * { lon: 'bottom' | 'top' | false, lat: 'left' | 'right' | false }. Every `labelEvery`-th line (default 1).
+       */
+      labels?: boolean | { lon?: 'bottom' | 'top' | false; lat?: 'left' | 'right' | false };
+      labelEvery?: number | readonly [number, number];
+      /** Label size, pt (default: the figure's text size). */
+      size?: number;
+      color?: string;
+    })
+  /**
+   * A scale bar on a map frame: `length` (e.g. '500 km') drawn at the map's true scale along the parallel
+   * through `at` ([lon, lat], the bar's left end), with its length written above. The check notes where
+   * the scale changes across the map or differs north–south.
+   */
+  | (Base & { type: 'mapScale'; at: Point; length: Expr; text?: string; divisions?: number } & TextStyle)
   /** An exploded 3-D view: solids in one scene, drawn with correct hidden faces (three.ts). */
   | (Base & Scene3dSpec)
   /** A table of text templates (values from the model), journal-style rules: see table.ts. */

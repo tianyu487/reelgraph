@@ -18,6 +18,8 @@ import {
   SANS_SUP_RISE,
   formulasOf,
   layoutSansMath,
+  SANS_FRAC,
+  SANS_SUP_DROP,
   sansMath,
   sansMathNeeds,
   sansMathRuns,
@@ -46,7 +48,9 @@ const view = (items: SansItem[]): View[] =>
       ? it.em
       : it.kind === 'run'
         ? `${it.text}|${it.italic ? 'i' : 'u'}${it.bold ? 'b' : ''}|${it.scale}|${+it.rise.toFixed(6)}`
-        : { sub: it.sub && view(it.sub), sup: it.sup && view(it.sup), shift: it.supShift },
+        : it.kind === 'scripts'
+          ? { sub: it.sub && view(it.sub), sup: it.sup && view(it.sup), shift: it.supShift }
+          : `[${it.kind}]`,
   );
 const close = (a: View[], b: View[]) => {
   // numbers to 1e-9, the rest exactly
@@ -61,8 +65,11 @@ const TYPESET = [
   '|H|', 'T', 'f_c', 't', 'x', 'y', 'z', 's', 'k', 'A', 'm', 'N', 'f', 'mg', 'x = 0', 'c_0/2', '\\gamma', '\\omega', '\\nu', '\\theta', '\\chi^2/\\nu',
   'x = A e^{-\\gamma t}\\cos\\omega t', 'x = A e^{-\\gamma t}\\cos(\\omega t + \\varphi)', 'x(t) = A\\cos(\\omega t + \\varphi)',
   'V_\\mathrm{OC}', 'J_\\mathrm{sc}', 'V_\\mathrm{oc}', 'v_x/v_\\mathrm{rec}', '\\nu_\\mathrm{LFS}', '\\lambda_\\mathrm{rest}', 'f_\\nu',
+  'T = 2\\pi\\sqrt{m/k}', '2\\pi\\sqrt{L/g}',
+  'B_\\mathrm{ARM}', 'B_\\mathrm{IRM}', 'F_\\mathrm{final}', 'F_\\mathrm{max}', '^\\mathrm{FLAG}',
+  ...['12–29', '19–42', '1–19', '40–64', '65–82', '6–24', '6–28', '85–104'].map((r) => `^\\text{${r}}`),
 ];
-const FALLBACK = ['T = 2\\pi\\sqrt{m/k}', '2\\pi\\sqrt{L/g}'];
+const FALLBACK: string[] = [];
 
 describe('formulas of the replicas and figures', () => {
   it('finds them in the sources, each either typeset or deliberately left to MathJax', () => {
@@ -229,7 +236,7 @@ describe('scripts', () => {
 
 describe('fallbacks to MathJax', () => {
   it.each([
-    '\\frac{a}{b}', '\\sqrt{x}', '\\sum_i x_i', '\\int f', '\\left(x\\right)', '\\begin{pmatrix}a\\end{pmatrix}', '\\hat{x}', '\\vec v', '\\bar x',
+    '\\sqrt[3]{x}', '\\dfrac{a}{b}', 'x^{a_{\\frac{1}{2}}}', '\\sum_i x_i', '\\int f', '\\left(x\\right)', '\\begin{pmatrix}a\\end{pmatrix}', '\\hat{x}', '\\vec v', '\\bar x',
     'x^{a^{b^c}}', 'x^2^3', 'x_1_2', '\\mp', '\\sim', '\\simeq', '\\hbar', '\\circ', '\\langle x\\rangle', 'a*b', '{x', 'x}', 'x^', '50%', 'a&b',
     '\\mathcal{L}', '\\mathbb{R}', '\\boldsymbol{x}', '\\displaystyle x', '中', '\\text{a$b}', '\\\\',
   ])('%s', (t) => expect(sansMath(t)).toBeNull());
@@ -239,7 +246,7 @@ describe('fallbacks to MathJax', () => {
 describe('needs', () => {
   it('splits formulas like build.ts and lists the upright and italic characters', () => {
     expect(formulasOf('a $x$ b \\$5 $y_1$')).toEqual(['x', 'y_1']);
-    const n = sansMathNeeds(['$V_\\mathrm{OC}$ × FF (V)', '$\\chi^2/\\nu$ = 1', '2$\\pi\\sqrt{x}$']);
+    const n = sansMathNeeds(['$V_\\mathrm{OC}$ × FF (V)', '$\\chi^2/\\nu$ = 1', '2$\\int f$']);
     expect([...n.italic].sort().join('')).toBe(['V', 'χ', 'ν'].sort().join(''));
     expect([...n.upright].sort().join('')).toBe(['O', 'C', '2', '/'].sort().join(''));
     expect(n.fallback).toBe(true);
@@ -265,6 +272,7 @@ const ARIMO = filesOf('@fontsource-variable/arimo');
 const arimo = open(ARIMO, /^arimo-(latin|latin-ext|greek)-wght-normal\.woff2$/);
 const arimoItalic = open(ARIMO, /^arimo-(latin|latin-ext|greek)-wght-italic\.woff2$/);
 const noto = open(filesOf('@fontsource-variable/noto-sans-sc'), /-wght-normal\.woff2$/);
+const arimoSymbols = open(path.resolve(__dirname, '../src/fonts'), /^arimo-math-wght-normal\.woff2$/);
 function glyph(fonts: Fk[], ch: string, w: number) {
   const cp = ch.codePointAt(0)!;
   const f = fonts.find((x) => x.hasGlyphForCodePoint(cp));
@@ -293,8 +301,24 @@ describe('metrics read from the fonts', () => {
       expect(g.adv, ch).toBe(1);
       expect([l, r, y0, y1], ch).toEqual([g.x0, g.adv - g.x1, g.y0, g.y1].map((v) => expect.closeTo(v, 3)));
       // and none of them is in the Arimo files (else they would come from there)
-      expect(arimo.some((f) => f.hasGlyphForCodePoint(ch.codePointAt(0)!)), ch).toBe(false);
+      expect([...arimo, ...arimoSymbols].some((f) => f.hasGlyphForCodePoint(ch.codePointAt(0)!)), ch).toBe(false);
     }
+    // the fraction rule: the minus sign's thickness; the radical: Arimo's √ (bounding box, advance, stroke)
+    expect(M.rule).toBeCloseTo(minus.y1 - minus.y0, 3);
+    const r = glyph(arimoSymbols, '√', w);
+    const xs = M.radical.pts.map((p) => p[0]);
+    const ys = M.radical.pts.map((p) => p[1]);
+    expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), M.radical.advance]).toEqual([r.x0, r.x1, r.y0, r.y1, r.adv].map((v) => expect.closeTo(v, 3)));
+    const [p1, p2, , , , , , , p9] = M.radical.pts;
+    const slope = (p1[0] - p2[0]) / (p1[1] - p2[1]);
+    expect(M.radical.bar).toBeCloseTo((p1[0] - p9[0]) * Math.cos(Math.atan(slope)), 3);
+  });
+  it.each([400, 700] as const)("weight %i: the radical's nine points are the glyph's outline", (w) => {
+    const f = arimoSymbols[0].getVariation({ wght: w }) as unknown as { glyphForCodePoint(cp: number): { path: { commands: { command: string; args: number[] }[] } }; unitsPerEm: number };
+    const cmds = f.glyphForCodePoint(0x221a).path.commands.filter((c) => c.command !== 'closePath');
+    const pts = cmds.map((c) => [c.args[0] / f.unitsPerEm, c.args[1] / f.unitsPerEm]);
+    expect(pts.length).toBe(9);
+    expect(pts).toEqual(SANS_METRICS[w].radical.pts.map(([x, y]) => [expect.closeTo(x, 3), expect.closeTo(y, 3)]));
   });
   it("Arimo's word space and cap height", () => {
     expect(glyph(arimo, ' ', 400).adv).toBeCloseTo(ARIMO_SPACE, 9);
@@ -303,17 +327,22 @@ describe('metrics read from the fonts', () => {
     expect([SANS_SUP_RISE, SANS_SUB_DROP]).toEqual([0.36, 0.14]);
   });
   it('a Noto relation ends up with Arimo\'s bearings and centred on its axis', () => {
-    const m = must('a\\approx b');
+    const m = must('a\\propto b');
     const k = m.items.filter((i) => i.kind === 'kern').map((i) => (i as { em: number }).em);
-    const [l, r, y0, y1] = SANS_METRICS[400].noto['≈'];
+    const [l, r, y0, y1] = SANS_METRICS[400].noto['∝'];
     // ic(a) = 0, thick space, then the bearing trimmed to Arimo's
     expect(k[0]).toBeCloseTo(5 * MU - (l - SANS_METRICS[400].sb), 12);
     expect(k[1]).toBeCloseTo(5 * MU - (r - SANS_METRICS[400].sb), 12);
-    const rel = sansMathRuns(m).find((x) => x.text === '≈')!;
+    const rel = sansMathRuns(m).find((x) => x.text === '∝')!;
     expect(rel.rise + (y0 + y1) / 2).toBeCloseTo(SANS_METRICS[400].axis, 12);
-    const le = sansMathRuns(must('a\\le b')).find((x) => x.text === '≤')!;
-    expect(le.rise).toBeCloseTo(SANS_METRICS[400].axis - SANS_METRICS[400].notoAxis, 12);
-    expect(sansMathRuns(must('\\partial x')).find((x) => x.text === '∂')!.rise).toBe(0);
+  });
+  it("Arimo's own relations and symbols are set as they are (no bearing kerns, on the baseline)", () => {
+    for (const [tex, ch] of [['a\\le b', '≤'], ['a\\approx b', '≈'], ['a\\ne b', '≠'], ['\\partial x', '∂'], ['x\\to\\infty', '∞']]) {
+      const m = must(tex);
+      expect(sansMathRuns(m).find((x) => x.text.includes(ch))!.rise, tex).toBe(0);
+      expect(SANS_METRICS[400].noto[ch], tex).toBeUndefined();
+    }
+    expect(must('a\\le b').items.filter((i) => i.kind === 'kern').map((i) => (i as { em: number }).em)).toEqual([5 * MU, 5 * MU]);
   });
 });
 
@@ -353,5 +382,91 @@ describe('every glyph exists', () => {
           expect(r.x + (noto ? noto[0] * r.scale : 0), t).toBeGreaterThanOrEqual(-1e-9);
         }
       }
+  });
+});
+
+describe('fractions, radicals and scripts on tall nuclei', () => {
+  const size = 10; // mm
+  const lay = async (t: string, weight = 400) => {
+    const m = must(t, weight);
+    const runs = sansMathRuns(m);
+    await loadText('sans', runs.filter((r) => !r.italic).map((r) => r.text).join('') || 'x');
+    await loadText('sans', runs.filter((r) => r.italic).map((r) => r.text).join('') || 'x', true);
+    return layoutSansMath(m, (r) => {
+      const sh = shapeText(r.text, { family: 'sans', weight: r.bold ? 700 : weight, size: size * r.scale, italic: r.italic });
+      return { width: sh.width / size, top: -sh.inkTop / size, bottom: -sh.inkBottom / size };
+    });
+  };
+  const ink = (r: { text: string; italic: boolean; scale: number }, weight = 400) => {
+    const sh = shapeText(r.text, { family: 'sans', weight, size: size * r.scale, italic: r.italic });
+    return { top: -sh.inkTop / size, bottom: -sh.inkBottom / size, width: sh.width / size };
+  };
+
+  it('\\frac{a}{b}: script size, rule on the axis with the minus sign\'s thickness, both one thickness clear, centred', async () => {
+    const L = await lay('\\frac{a}{b}');
+    const M = SANS_METRICS[400];
+    expect(L.shapes.length).toBe(1);
+    const ys = L.shapes[0].map((p) => p[1]);
+    const xs = L.shapes[0].map((p) => p[0]);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(M.rule, 12);
+    expect((Math.max(...ys) + Math.min(...ys)) / 2).toBeCloseTo(M.axis, 12);
+    const [a, b] = L.runs;
+    expect([a.text, b.text, a.scale, b.scale]).toEqual(['a', 'b', 0.7, 0.7]);
+    // the numerator: TeX's num2 above the axis unless that brings it within one thickness of the rule
+    expect(a.rise).toBeCloseTo(Math.max(M.axis + SANS_FRAC.num, M.axis + 1.5 * M.rule - ink(a).bottom), 12);
+    expect(a.rise + ink(a).bottom - (M.axis + M.rule / 2)).toBeGreaterThanOrEqual(M.rule - 1e-12);
+    expect(M.axis - M.rule / 2 - (b.rise + ink(b).top)).toBeGreaterThanOrEqual(M.rule - 1e-12);
+    // rule as wide as the wider of the two, null delimiter space on both sides, each centred
+    const w = Math.max(ink(a).width, ink(b).width);
+    expect([Math.min(...xs), Math.max(...xs)]).toEqual([SANS_FRAC.nullDelimiter, SANS_FRAC.nullDelimiter + w].map((v) => expect.closeTo(v, 12)));
+    expect(L.width).toBeCloseTo(w + 2 * SANS_FRAC.nullDelimiter, 12);
+    expect(a.x + ink(a).width / 2).toBeCloseTo(SANS_FRAC.nullDelimiter + w / 2, 12);
+    expect(b.x + ink(b).width / 2).toBeCloseTo(SANS_FRAC.nullDelimiter + w / 2, 12);
+  });
+
+  it('\\sqrt{x} is Arimo\'s √ exactly, the vinculum on its top, the body right after its advance', async () => {
+    for (const weight of [400, 700] as const) {
+      const L = await lay('\\sqrt{x}', weight);
+      const R = SANS_METRICS[weight].radical;
+      expect(L.shapes[0]).toEqual(R.pts.map(([x, y]) => [expect.closeTo(x, 12), expect.closeTo(y, 12)]));
+      const bar = L.shapes[1];
+      expect(Math.max(...bar.map((p) => p[1]))).toBeCloseTo(R.pts[0][1], 12);
+      expect(Math.max(...bar.map((p) => p[1])) - Math.min(...bar.map((p) => p[1]))).toBeCloseTo(R.bar, 12);
+      expect(L.runs[0].x).toBeCloseTo(R.advance, 12);
+      expect(Math.max(...bar.map((p) => p[0]))).toBeCloseTo(L.width, 12);
+      expect(Math.min(...bar.map((p) => p[0]))).toBeCloseTo(R.pts[8][0], 12);
+    }
+  });
+
+  it('a taller or deeper body lengthens the long stroke (same slopes) and keeps the vinculum 1.25 thicknesses clear', async () => {
+    const R = SANS_METRICS[400].radical;
+    const L = await lay('\\sqrt{x^2+y^2}');
+    const body = L.runs.map((r) => ({ top: r.rise + ink(r).top, bottom: r.rise + ink(r).bottom }));
+    const top = Math.max(...body.map((b) => b.top));
+    const bottom = Math.min(...body.map((b) => b.bottom));
+    const rad = L.shapes[0];
+    const radTop = Math.max(...rad.map((p) => p[1]));
+    expect(radTop).toBeCloseTo(Math.max(R.pts[0][1], top + 2.25 * R.bar), 12);
+    expect(radTop - Math.min(...rad.map((p) => p[1]))).toBeCloseTo(Math.max(R.pts[0][1] - R.pts[1][1], top - bottom + 2.25 * R.bar), 12);
+    const slope = (p: number[], q: number[]) => (p[0] - q[0]) / (p[1] - q[1]);
+    expect(slope(rad[0], rad[1])).toBeCloseTo(slope(R.pts[0], R.pts[1]), 12);
+    expect(slope(rad[8], rad[7])).toBeCloseTo(slope(R.pts[8], R.pts[7]), 12);
+    expect(radTop - top).toBeGreaterThanOrEqual(2.25 * R.bar - 1e-12);
+  });
+
+  it('Rule 18a: a superscript on a group with a superscript of its own goes up with its ink', async () => {
+    const plain = (await lay('x^3')).runs.find((r) => r.text === '3')!;
+    const L = await lay('{x^2}^3');
+    const two = L.runs.find((r) => r.text === '2')!;
+    const three = L.runs.find((r) => r.text === '3')!;
+    expect(plain.rise).toBeCloseTo(SANS_SUP_RISE, 12);
+    expect(three.rise).toBeCloseTo(two.rise + ink(two).top - SANS_SUP_DROP * 0.7, 12);
+    expect(three.rise).toBeGreaterThan(plain.rise);
+    // a character nucleus keeps the fixed raise (TeX: u = 0 for a character)
+    expect((await lay('\\frac{a}{b}^2')).runs.find((r) => r.text === '2')!.rise).toBeGreaterThan(SANS_SUP_RISE);
+  });
+
+  it('fractions and radicals in figure labels: T = 2π√(m/k) needs no MathJax', () => {
+    expect(sansMathNeeds(['$T = 2\\pi\\sqrt{m/k}$', '$\\frac{1}{2}mv^2$']).fallback).toBe(false);
   });
 });

@@ -117,3 +117,12 @@ describe('by', () => {
     expect(errs({ p: points({ frame: 'p', data: 't', x: 'week', y: 'pct', where: { g: 'a' }, by: 'g', groups: ['a'] }) })).toBe('');
   });
 });
+
+describe('a table whose first column is text', () => {
+  it('where selects its rows (GAPS B3: the row count came from the text column\'s empty values)', () => {
+    const errs: string[] = [];
+    const t = csv('g,v\na,1\nb,2\na,3\n', { columns: { g: 'text', v: '' }, source: 'test' });
+    expect(selectRows(t as never, { g: 'a' }, 'w', (p, m) => errs.push(`${p}: ${m}`))).toEqual([0, 2]);
+    expect(errs).toEqual([]);
+  });
+});

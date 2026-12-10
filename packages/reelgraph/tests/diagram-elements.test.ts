@@ -4,10 +4,11 @@
  * Page positions are worked out here from the frame (box [10, 10, 60, 40] mm, x 0…5, y 0…6).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { axes, band, brace, buildFigure, geo, label, param, plot, heatmap, panelLabels, rect, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
+import { axes, band, brace, buildFigure, geo, graticule, mapScale, label, param, plot, heatmap, panelLabels, rect, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
 import { nodeFaceSources } from '../src/core/diagram/fonts-node';
 import { run, scanText } from '../src/core/diagram/scan';
 import { colourAudit, markersOf } from '../src/core/diagram/audit';
+import { mapScaleAt } from '../src/core/diagram/geo';
 
 beforeAll(() => {
   setFaceSources(nodeFaceSources(import.meta.url));
@@ -334,5 +335,36 @@ describe('colour audit and marker shapes', () => {
     expect(sameNotes.some((n) => /\ba（#e05a00）与 b/.test(n) || /\bb（#d55e00）与 a/.test(n))).toBe(true);
     const differ = await build(two('circle', 'square'));
     expect(colourAudit(differ, kinds, undefined, markersOf({ objects: two('circle', 'square') } as never))).toEqual([]);
+  });
+});
+
+describe('map furniture: scale bar, graticule labels, projection text', () => {
+  const mapFrames = { ...frames, m: frame({ projection: { name: 'equirectangular' }, lon: [-30, 30], lat: [-30, 30], box: [10, 5, 60] } as never) };
+  it('mapScale: as long on the page as the length at the map scale of its latitude, along the parallel', async () => {
+    const s = await build({ sb: mapScale({ frame: 'm', at: ['-20 deg', '-20 deg'], length: '1000 km' } as never) }, { frames: mapFrames });
+    const c = compileDiagram(diagram({ label: 't', size: { width: 100, height: 70, unit: 'mm' }, data, frames: mapFrames, objects: { sb: mapScale({ frame: 'm', at: ['-20 deg', '-20 deg'], length: '1000 km' } as never) } }));
+    await prepareDiagram(c);
+    const fm = (await import('../src/core/expr/frame')).makeFrame({ projection: { name: 'equirectangular' }, lon: [-30, 30], lat: [-30, 30], box: [10, 5, 60] } as never).map!;
+    const k = mapScaleAt(fm, -20, -20).east;
+    const bar = s.items.find((i) => i.id === 'sb' && i.fill === 'none')!;
+    const v = nums(bar.d!);
+    near(v[2] - v[0], k * 1e6);
+    // its text is the length as written
+    expect(s.texts?.some((t) => t.content === '1000 km') ?? s.items.some((i) => i.text?.content === '1000 km')).toBe(true);
+    // the scale differs across ±30° of latitude by more than 2 %: said in the notes
+    buildFigure(c);
+    expect((c.notes ?? []).join()).toMatch(/比例尺按 20°S 处东西方向画出/);
+  });
+
+  it('graticule labels: each meridian named below where it leaves the map, each parallel on the left', async () => {
+    const s = await build({ g: graticule({ frame: 'm', step: 15, labels: true } as never) }, { frames: mapFrames });
+    const texts = s.items.filter((i) => i.id === 'g' && i.text).map((i) => i.text!.content);
+    expect(texts).toEqual(['30°W', '15°W', '0°', '15°E', '30°E', '30°S', '15°S', '0°', '15°N', '30°N']);
+  });
+
+  it('{m:projection} writes the map frame\'s projection; anything else after the frame name is an error', async () => {
+    const s = await build({ cap: label({ at: ['10 mm', '68 mm'], text: 'Map: {m:projection}' }) }, { frames: mapFrames, size: { width: 160, height: 70, unit: 'mm' } } as never);
+    expect(s.items.filter((i) => i.id === 'cap' && i.text).map((i) => i.text!.content).join('')).toBe('Map: Equirectangular projection (central meridian 0°; WGS84 ellipsoid)');
+    expect(await problems({ cap: label({ at: ['10 mm', '50 mm'], text: '{m:area}' }) }, { frames: mapFrames })).toMatch(/只有 \{m:projection\}/);
   });
 });

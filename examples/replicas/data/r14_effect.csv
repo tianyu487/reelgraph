@@ -1,0 +1,15 @@
+# 合成示例数据（不是测量值），由 data/make2.py 以固定随机种子生成
+pos,type,lfc
+1,basalprol,0
+2,basal,-1
+3,tgm2,0
+4,mecom,0
+5,krt14,0.58
+6,krt4,1.05
+7,secretory,0
+8,secmecom,0
+9,deut,0
+10,ciliated,0
+11,neuro,0
+12,iono,0
+13,tuft,0

@@ -21,6 +21,7 @@ import { kinetics } from './kinetics';
 import { micrograph } from './micrograph';
 import { multipanel } from './panels';
 import { pendulum } from './pendulum';
+import { europe } from './map';
 import { protocol } from './protocol';
 import { workflow } from './workflow';
 import { stats } from './stats';
@@ -36,7 +37,7 @@ export default defineVideo({
   width: 1280,
   height: 720,
   fps: FPS,
-  assets: { oscillator, damped, explode, incline, track, pendulum, fitting, bode, histogram, decay, field, multipanel, micrograph, kinetics, stats, protocol, workflow },
+  assets: { oscillator, damped, explode, incline, track, pendulum, fitting, bode, histogram, decay, field, multipanel, micrograph, kinetics, stats, protocol, workflow, europe },
   scenes: {
     // half speed; the amplitude grows from 0 to 3 cm over the first 2 seconds (60 frames)
     spring: scene({

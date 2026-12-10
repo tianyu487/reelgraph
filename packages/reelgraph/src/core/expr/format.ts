@@ -266,7 +266,8 @@ export function formatTemplate(template: string, model: CompiledModel, values: R
   return template.replace(/\{\{|\}\}|\{([^{}]*)\}/g, (whole, inner: string | undefined) => {
     if (whole === '{{') return '{';
     if (whole === '}}') return '}';
-    const m = /^\s*([\p{L}_][\p{L}\p{N}_]*)\s*(?:in\s+([^:\s]+))?\s*(?::\s*(\S+))?\s*$/u.exec(inner ?? '');
+    // the unit may hold spaces, as journals write them ({J in mA cm^-2:.2f}): everything up to the format's ':'
+    const m = /^\s*([\p{L}_][\p{L}\p{N}_]*)\s*(?:in\s+([^:]*?))?\s*(?::\s*(\S+))?\s*$/u.exec(inner ?? '');
     if (!m) throw new FormatError(`占位符 {${inner}} 写法不对，例如 {T in s:.2f}`);
     const [, name, unit, format] = m;
     const fit = model.fits.get(name);

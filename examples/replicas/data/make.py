@@ -38,9 +38,7 @@ for key, (lvl, slope, jump, dslope, noise) in panels.items():
     y = lvl + slope * weeks + (weeks > 0) * (jump + dslope * weeks) + rng.normal(0, noise, len(weeks))
     if key == 'a':
         y[weeks < 0] = np.clip(y[weeks < 0], 0.05, None)
-    inside = np.abs(weeks) <= 104
-    write(f'r01_{key}_in.csv', ['week', 'pct'], [(int(w), float(v)) for w, v in zip(weeks[inside], y[inside])], fmt='{:.3f}')
-    write(f'r01_{key}_out.csv', ['week', 'pct'], [(int(w), float(v)) for w, v in zip(weeks[~inside], y[~inside])], fmt='{:.3f}')
+    write(f'r01_{key}.csv', ['week', 'pct'], [(int(w), float(v)) for w, v in zip(weeks, y)], fmt='{:.3f}')
 
 
 # ---- r02: perovskite solar cells (imitates Nature 2025, triple-junction solar cells, Fig. 2): Voc × FF
@@ -49,10 +47,12 @@ for key, (lvl, slope, jump, dslope, noise) in panels.items():
 from PIL import Image  # noqa: E402
 
 rng = np.random.default_rng(202)
+rows02 = []
 for name, mu, sd, n in (('control', 1.05, 0.025, 12), ('hba', 1.065, 0.045, 25), ('bmp', 1.13, 0.04, 15)):
     v = rng.normal(mu, sd, n)
     pos = {'control': 1, 'hba': 2, 'bmp': 3}[name] + rng.uniform(-0.18, 0.18, n)
-    write(f'r02_{name}.csv', ['device', 'vff', 'pos'], [(f'd{i + 1}', float(a), float(b)) for i, (a, b) in enumerate(zip(v, pos))], fmt='{:.4f}')
+    rows02 += [(name, f'{name}{i + 1}', float(a), float(b)) for i, (a, b) in enumerate(zip(v, pos))]
+write('r02_devices.csv', ['group', 'device', 'vff', 'pos'], rows02, fmt='{:.4f}')
 
 
 def smooth(a, k):
@@ -147,9 +147,7 @@ d18 = np.clip(d18, 2.65, 5.35)
 write('r05_d18o.csv', ['age', 'd18o'], [(float(a), float(b)) for a, b in zip(age, d18)], fmt='{:.4f}')
 sites = rng.uniform(100, 7300, 38)
 c4 = np.clip(60 - sites / 140 + rng.normal(0, 7, len(sites)), 18, 68)
-for name, lo, hi in (('high', 52, 100), ('mid', 38, 52), ('low', 0, 38)):
-    m = (c4 >= lo) & (c4 < hi)
-    write(f'r05_c4_{name}.csv', ['age', 'c4'], [(float(a), float(b)) for a, b in zip(sites[m], c4[m])], fmt='{:.2f}')
+write('r05_c4.csv', ['age', 'c4'], [(float(a), float(b)) for a, b in zip(sites, c4)], fmt='{:.2f}')
 ages = np.concatenate([rng.uniform(80, 400, 8), rng.uniform(600, 2300, 10), rng.uniform(2500, 4200, 16), rng.uniform(5900, 7500, 7)])
 errs = np.clip(ages * rng.uniform(0.02, 0.12, len(ages)), 15, 700)
 rows = 1 + (np.arange(len(ages)) % 9) * 1.0
@@ -173,8 +171,7 @@ for region, top, lapse in (('peru', 47, 0.0072), ('kenya', 55, 0.0055)):
             margin = t - 36
             key = 'bg' if margin < -6 else 'c480' if margin < 0 else 'c60' if margin < 3 else 'c10' if margin < 6.5 else 'c1'
             rows[key].append((float(elev), float(t)))
-    for key, rr in rows.items():
-        write(f'r06_{region}_{key}.csv', ['elev', 'temp'], rr, fmt='{:.2f}')
+    write(f'r06_{region}.csv', ['elev', 'temp', 'coma'], [(e, t, key) for key, rr in rows.items() for e, t in rr], fmt='{:.2f}')
 
 
 # ---- r07: zebrafish spinal cord, myelin swellings (imitates Science 2025, myelin sheaths withstand
@@ -252,7 +249,9 @@ for gi, (g, levels) in enumerate(cats):
 for wave, gap in (('t1', 0.0), ('t2', 0.08), ('t3', 0.24)):
     boys = np.array(base) + gap / 2 + rng.normal(0, 0.012, len(base)) + (0.1 if wave == 't3' else 0)
     girls = np.array(base) - gap / 2 + rng.normal(0, 0.012, len(base)) + (0.02 if wave == 't3' else 0)
-    write(f'r09_{wave}.csv', ['pos', 'boys', 'girls'], [(float(p), float(b), float(c)) for p, b, c in zip(x, boys, girls)], fmt='{:.4f}')
+    school = [g for g, levels in cats for _ in levels]
+    long = [(float(p), float(v), sex, f'{sex} {sc}') for p, b, c, sc in zip(x, boys, girls, school) for v, sex in ((b, 'Boys'), (c, 'Girls'))]
+    write(f'r09_{wave}.csv', ['pos', 'z', 'sex', 'series'], long, fmt='{:.4f}')
     pct = np.arange(2, 100, 4.0)
     tilt = {'t1': 0, 't2': 0.6, 't3': 2.5}[wave]
     b_counts = 11500 + tilt * 1500 * ((pct - 50) / 50) ** 3 * 2 + rng.normal(0, 400, len(pct))

@@ -165,7 +165,7 @@ figures with your own SVG or components: the diagram engine checks units and geo
   y: { unit, ticks, minor, side: 'right', title } })` draws its box, ticks and labels (log axes put majors
   at powers of 10, write no `ticks` there). A second frame over the same box with `side: 'right'` is a twin
   axis. Data must lie inside the range: a row outside it, or ≤ 0 on a log axis, is an error naming the row;
-  widen the range or check the data, never filter rows to hide it. Curves (`plot`) are cut at the box.
+  widen the range or check the data, never select rows (`where`) to hide it. Curves (`plot`) are cut at the box.
   Also: `legend({ at, entries: [{ of: 'curve', text: '…' }] })` (every entry an object that is drawn; the
   samples copy its style), `band({ data, x, lo, hi })` or `band({ var, fn: ['lower', 'upper'] })`,
   `bars({ data, x, y, width, yerr? })`, `histogram({ data, column, bins: { from, to, width }, density? })`
@@ -173,6 +173,20 @@ figures with your own SVG or components: the diagram engine checks units and geo
   colormap })` or `heatmap({ data, x, y, z, range })` (a regular grid; values outside `range` are an error),
   `colorbar({ of: 'map', box, ticks, title })` and `contour({ fn, levels })`. Colour maps: `viridis`
   (default), `cividis`, `magma`, `coolwarm` (diverging, for values around 0), `gray`.
+- Selecting and grouping rows: keep one table per file and select rather than split files.
+  `where: { group: 'ctrl' }` (a text column: a name or a list) or `where: { week: ['-104 week', '0 week'] }`
+  (a numeric column: inclusive bounds with units, null for none) on any object that reads data, and on `fit`.
+  `points({ …, by: 'group', groups: ['ctrl', 'drug'], colors: { ctrl: 'blue', drug: 'red' } })` draws one series
+  per group (also `dataLine` — a line per group, never joined across groups —, `band`, `bars`); every group in
+  the data must be listed (select the others away with `where`). A legend entry `{ of: 'pts' }` lists all its
+  groups, `{ of: 'pts', group: 'ctrl', text }` one. Box plots: `colors` and `fills` per group.
+  `points({ …, colorBy: { column: 'c4', range: [0, 100], colormap } })` colours each marker by its value
+  (outside the range is an error) and `colorbar({ of: 'pts', box })` shows the scale.
+- Markers: `marker: 'circle' | 'square' | 'diamond' | 'triangle' | 'triangleDown' | 'star' | 'cross' | 'plus'`
+  (filled shapes have equal areas at one size); `edge: 'black'` outlines them, `fill: 'none'` with an edge gives
+  open markers. Axis titles take '\n' for a second line. `x: { hidden: true }` draws nothing of an axis (still a
+  panel for letters). `legend({ …, title })` puts a heading on the first row. For bars, box plots, nodes and
+  icons `width` is a size: their line width is `lineWidth`.
 - Multi-panel figures: a grid `layout: { cols: [2, 1], rows: [1.6, 1], gap: [6, 5], cells: { a: [0, 0], b: [0, 1],
   c: [1, 0, 1, 2] } }` ([row, col] or [row, col, rows spanned, cols spanned]) and frames placed by `cell`
   instead of `box`: `frame({ cell: 'a', x: …, y: … })`, `imageFrame(img, { cell: 'b', region })`. The layout

@@ -1,4 +1,4 @@
-import { arrow, axes, bars, csv, diagram, frame, label, legend, line, node, panelLabels, points, type DiagramAsset } from 'reelgraph/diagram';
+import { arrow, axes, bars, csv, dataLine, diagram, frame, label, legend, line, node, panelLabels, points, type DiagramAsset } from 'reelgraph/diagram';
 import t1 from './data/r09_t1.csv?raw';
 import t2 from './data/r09_t2.csv?raw';
 import t3 from './data/r09_t3.csv?raw';
@@ -12,7 +12,9 @@ import h3 from './data/r09_t3_hist.csv?raw';
  * how many boys and girls fall in each maths-rank bin (c). Synthetic data (data/make.py).
  */
 const src = 'data/make.py（合成示例数据）';
-const zCols = { pos: '', boys: '', girls: '' };
+const zCols = { pos: '', z: '', sex: 'text', series: 'text' };
+const SERIES = ['Boys Private', 'Boys Regular public', 'Boys PE', 'Boys HPE', 'Girls Private', 'Girls Regular public', 'Girls PE', 'Girls HPE'];
+const LINE_COLOURS = Object.fromEntries(SERIES.map((x) => [x, x.startsWith('Boys') ? '#14205C' : '#F2384A']));
 const hCols = { pct: '', boys: '', girls: '' };
 const BOYS = '#14205C';
 const GIRLS = '#F2384A';
@@ -20,8 +22,9 @@ const GIRLS = '#F2384A';
 function wave(k: string, d: string, h: string, title: string, first: boolean): DiagramAsset['objects'] {
   return {
     [`${k}Zero`]: line({ frame: k, from: [0.3, 0], to: [13.1, 0], stroke: '#BBBBBB', width: 0.5 }),
-    [`${k}Boys`]: points({ frame: k, data: d, x: 'pos', y: 'boys', size: 3, fill: BOYS }),
-    [`${k}Girls`]: points({ frame: k, data: d, x: 'pos', y: 'girls', size: 3, fill: GIRLS }),
+    // a line through each gender's points within a school type, then the points
+    [`${k}Lines`]: dataLine({ frame: k, data: d, x: 'pos', y: 'z', by: 'series', groups: SERIES, colors: LINE_COLOURS, width: 0.6 }),
+    [`${k}Pts`]: points({ frame: k, data: d, x: 'pos', y: 'z', by: 'sex', groups: ['Boys', 'Girls'], colors: { Boys: BOYS, Girls: GIRLS }, size: 3 }),
     [`${k}Title`]: label({ frame: k, at: [6.7, 0.55], text: title, anchor: 'middle', baseline: 'bottom' }),
     [`${k}Ax`]: axes({ frame: k, x: { labels: false, ticks: 100 }, y: { labels: first, ticks: 0.25, format: '.2f', title: 'Maths level, z score' }, box: false }),
     [`${k}Private`]: label({ frame: k, at: [1.5, -0.8], text: 'Private', size: 5.5, anchor: 'middle', baseline: 'top' }),
@@ -61,11 +64,11 @@ export const gendergap = diagram({
     w1: node({ frame: 'a', at: [0.5, 0.5], text: 'T1\nSeptember, Year 1\n8 language tests\n6 maths tests', shape: 'rect' }),
     w2: node({ frame: 'a', at: [1.5, 0.5], text: 'T2\nJanuary, Year 1\n7 language tests\n6 maths tests', shape: 'rect' }),
     w3: node({ frame: 'a', at: [2.5, 0.5], text: 'T3\nSeptember, Year 2\n8 language tests\n9 maths tests', shape: 'rect' }),
-    axTime: axes({ frame: 'a', x: { labels: false, ticks: 10 }, y: { labels: false, ticks: 10 }, box: false, stroke: 'none' }),
+    axTime: axes({ frame: 'a', x: { hidden: true }, y: { hidden: true }, box: false }),
     ...wave('b1', 't1', 'c1', 'T1', true),
     ...wave('b2', 't2', 'c2', 'T2', false),
     ...wave('b3', 't3', 'c3', 'T3', false),
-    keyB: legend({ frame: 'b3', at: [9.5, 0.45], entries: [{ of: 'b3Boys', text: 'Boys' }, { of: 'b3Girls', text: 'Girls' }] }),
+    keyB: legend({ frame: 'b3', at: [9.5, 0.45], title: 'Gender', entries: [{ of: 'b3Pts' }] }),
     keyC: legend({ frame: 'c1', at: [55, 19800], entries: [{ of: 'c1BoysBars', text: 'Boys' }, { of: 'c1GirlsBars', text: 'Girls' }] }),
     letters: panelLabels({ of: ['axTime', 'b1Ax', 'c1Ax'] }),
   },

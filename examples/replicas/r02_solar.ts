@@ -1,7 +1,5 @@
 import { axes, band, boxplot, csv, diagram, frame, image, imageFrame, label, legend, panelLabels, picture, plot, points, scaleBar } from 'reelgraph/diagram';
-import controlCsv from './data/r02_control.csv?raw';
-import hbaCsv from './data/r02_hba.csv?raw';
-import bmpCsv from './data/r02_bmp.csv?raw';
+import devicesCsv from './data/r02_devices.csv?raw';
 import crossOne from './images/r02_cross_one.png?inline';
 import crossThree from './images/r02_cross_three.png?inline';
 import topWide from './images/r02_top_wide.png?inline';
@@ -14,7 +12,8 @@ import topZoom from './images/r02_top_zoom.png?inline';
  * between two spectra filled (e). Synthetic data (data/make.py).
  */
 const src = 'data/make.py（合成示例数据）';
-const cols = { device: 'text', vff: 'V', pos: '' };
+const cols = { group: 'text', device: 'text', vff: 'V', pos: '' };
+const GROUPS = ['control', 'hba', 'bmp'];
 const sem = (raw: string, name: string) => image(raw, { pixelSize: '2 nm', source: `images/${name}.png（噪声纹理，代替电镜照片；data/make.py）` });
 const one = sem(crossOne, 'r02_cross_one');
 const three = sem(crossThree, 'r02_cross_three');
@@ -29,9 +28,7 @@ export const solar = diagram({
   style: { textSize: 7 },
   images: { one, three, wide, zoomed },
   data: {
-    control: csv(controlCsv, { columns: cols, source: src }),
-    hba: csv(hbaCsv, { columns: cols, source: src }),
-    bmp: csv(bmpCsv, { columns: cols, source: src }),
+    devices: csv(devicesCsv, { columns: cols, source: src }),
   },
   params: {},
   derived: {
@@ -58,13 +55,10 @@ export const solar = diagram({
     keyA: legend({ frame: 'a', at: ['0.05 V', '-1 mA/cm^2'], entries: [{ of: 'jvControl', text: 'Control' }, { of: 'jvHba', text: '4-HBA' }, { of: 'jvBmp', text: '4-HBA + BMP' }] }),
     axA: axes({ frame: 'a', x: { unit: 'V', ticks: '0.2 V', title: 'Voltage (V)' }, y: { unit: 'mA/cm^2', ticks: '4 mA/cm^2', title: 'Current density (mA cm⁻²)' }, box: false }),
 
-    // b: one box per group (each from its own table), every device on top
-    boxC: boxplot({ frame: 'b', data: 'control', column: 'vff', at: 1, width: 0.38, fill: '#BFE3DF', stroke: '#1B9E8F', outliers: false }),
-    boxH: boxplot({ frame: 'b', data: 'hba', column: 'vff', at: 2, width: 0.38, fill: '#F2C4BF', stroke: '#C0392B', outliers: false }),
-    boxB: boxplot({ frame: 'b', data: 'bmp', column: 'vff', at: 3, width: 0.38, fill: '#DEDDB0', stroke: '#8C8C1E', outliers: false }),
-    dotsC: points({ frame: 'b', data: 'control', x: 'pos', y: 'vff', size: 2.6, fill: '#1B9E8F' }),
-    dotsH: points({ frame: 'b', data: 'hba', x: 'pos', y: 'vff', size: 2.6, fill: '#C0392B' }),
-    dotsB: points({ frame: 'b', data: 'bmp', x: 'pos', y: 'vff', size: 2.6, fill: '#8C8C1E' }),
+    // b: a box per group and every device on top, coloured per group, from one table
+    boxes: boxplot({ frame: 'b', data: 'devices', column: 'vff', by: 'group', groups: GROUPS, width: 0.38, outliers: false,
+      colors: { control: '#1B9E8F', hba: '#C0392B', bmp: '#8C8C1E' }, fills: { control: '#BFE3DF', hba: '#F2C4BF', bmp: '#DEDDB0' } }),
+    dots: points({ frame: 'b', data: 'devices', x: 'pos', y: 'vff', by: 'group', groups: GROUPS, size: 2.6, colors: { control: '#1B9E8F', hba: '#C0392B', bmp: '#8C8C1E' } }),
     axB: axes({ frame: 'b', x: { categories: ['Control', '4-HBA', '4-HBA + BMP'] }, y: { unit: 'V', ticks: '0.1 V', title: '$V_\\mathrm{OC}$ × FF (V)' }, box: false }),
 
     // c: two cross-sections

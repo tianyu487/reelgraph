@@ -9,6 +9,7 @@
  * - `Point` is [x, y] in the object's frame, or an anchor of an object drawn
  *   earlier: 'block.left'.
  */
+import type { WhereSpec } from './where';
 import type { DerivedSpec, FitSpec, FrameSpec, OdeSpec, ParamSpec } from '../expr';
 
 export type Expr = number | string;
@@ -41,6 +42,24 @@ interface Base extends Style {
   drag?: string;
   /** Text and lines here may overlap others on purpose (a value written on a bar): the collision check skips it. */
   overlap?: boolean;
+  /**
+   * Objects that read a table: only the rows matching every condition. A text column: a name or a list
+   * ({ group: 'ctrl' }); a numeric column: [lo, hi] inclusive, with units, null for no bound
+   * ({ week: ['-104 week', '0 week'] }). Messages still give the rows' lines in the file.
+   */
+  where?: WhereSpec;
+}
+
+/**
+ * One series per group of a text column (points, dataLine, band, bars): `by: 'group'`, `groups` the order
+ * (default: as they appear; every group in the data must be listed), `colors` { group: colour } (default
+ * blue, orange, green, red, …). A legend entry `{ of: 'obj' }` gives one line per group (text: the name),
+ * or `{ of: 'obj', group: 'ctrl', text }` one of them.
+ */
+interface ByGroup {
+  by?: string;
+  groups?: string[];
+  colors?: Record<string, string>;
 }
 
 export interface TextStyle {
@@ -76,7 +95,7 @@ export type Shape =
    * band of a fit (`fit`, with `level`, e.g. 0.95, or `sigma`, e.g. 1 for ±1σ; over the fit's data by
    * default). Clipped to a plot frame's box.
    */
-  | (Base & {
+  | (Base & ByGroup & {
       type: 'band';
       data?: string;
       x?: string;
@@ -90,7 +109,7 @@ export type Shape =
       sigma?: number;
     })
   /** Bars from data: centred on x, `width` in x units, from `base` (default 0; the bottom of a log axis) to y. */
-  | (Base & { type: 'bars'; data: string; x: string; y: string; width: Expr; base?: Expr; yerr?: string })
+  | (Base & ByGroup & { type: 'bars'; data: string; x: string; y: string; width: Expr; base?: Expr; yerr?: string })
   /**
    * A histogram of one column. The bins are given, never guessed: { from, to, width } in the column's
    * unit. Counts on y (or, with density, counts / (n · width)). Values outside the bins are an error.
@@ -118,7 +137,7 @@ export type Shape =
   /** Lines where an expression of two variables equals each of `levels` (with units), within 0.01 mm. */
   | (Base & { type: 'contour'; fn: string; vars?: readonly [string, string]; levels: readonly Expr[]; grid?: readonly [number, number] })
   /** A key: one row per entry, the sample drawn in the style of the object it names. `at` is the top left. */
-  | (Base & { type: 'legend'; at: Point; entries: { of: string; text: string }[] } & TextStyle)
+  | (Base & { type: 'legend'; at: Point; entries: { of: string; text?: string; group?: string }[]; /** A heading on the first row. */ title?: string } & TextStyle)
   /**
    * Panel letters (a), (b), … for the plot frames whose axes are listed, in that order: aligned in
    * columns (left of the furthest tick numbers) and rows (above the highest). `format` e.g. '(a)', 'A'.
@@ -144,6 +163,10 @@ export type Shape =
        * drawn as points (a box plot with every value shown), or each outlier appears twice.
        */
       outliers?: boolean;
+      /** Outline colour of each group's box ({ ctrl: 'blue', … }; every group). */
+      colors?: Record<string, string>;
+      /** Fill of each group's box (every group); otherwise `fill` for all. */
+      fills?: Record<string, string>;
     })
   /**
    * Significance brackets between groups (as boxplot: `data`, `column`, `by`, `groups` at x = 1, 2, … or
@@ -177,12 +200,22 @@ export type Shape =
   | (Base & { type: 'panelLabels'; of: string[]; format?: string; start?: number } & TextStyle)
   /** A function of `var` (default x) over `range`; or, with `fit`, a fit's curve (default range: its data). */
   | (Base & { type: 'plot'; fn?: string; fit?: string; var?: string; range?: readonly [Expr, Expr] })
-  | (Base & {
+  | (Base & ByGroup & {
       type: 'points';
       data: string;
       x: string;
       y: string;
-      marker?: 'circle' | 'square' | 'cross';
+      /** Filled shapes (circle, square, diamond, triangle, triangleDown, star: equal areas at one size) or lines (cross, plus). */
+      marker?: 'circle' | 'square' | 'diamond' | 'triangle' | 'triangleDown' | 'star' | 'cross' | 'plus';
+      /** Outline colour of filled markers; with `fill: 'none'` (or white) they are open. */
+      edge?: string;
+      /** Outline width in pt (default 0.5). */
+      edgeWidth?: number;
+      /**
+       * Fill each marker from a colour map by the value in `column` within `range` (with units); a value
+       * outside the range is an error. `colorbar({ of })` draws its scale.
+       */
+      colorBy?: { column: string; range: readonly [Expr, Expr]; colormap?: 'viridis' | 'cividis' | 'magma' | 'coolwarm' | 'gray' };
       /** Marker size in pt. */
       size?: number;
       /** Column of standard deviations of y: drawn as error bars (±1σ). */
@@ -190,7 +223,7 @@ export type Shape =
       /** Name of a fit: plots y − fit instead of y (residuals). */
       residual?: string;
     })
-  | (Base & { type: 'dataLine'; data: string; x: string; y: string })
+  | (Base & ByGroup & { type: 'dataLine'; data: string; x: string; y: string })
   /**
    * A raster image (micrograph, photograph, rendering) filling its plot frame: the frame's x and y ranges
    * select the part of the image shown, in the image's units (`pixelSize` lengths, or pixels without one);
@@ -383,12 +416,15 @@ export interface AxisSpec {
   tickDir?: 'out' | 'in';
   /** Plot frames: false leaves out the tick numbers and the title (inner panels that share an axis). */
   labels?: boolean;
+  /** Plot frames: true draws nothing of this axis (no line, ticks or numbers); the panel still gets its letter. */
+  hidden?: boolean;
   /** Plot frames: named categories at 1, 2, … (box plots, bars by group) instead of numbers. */
   categories?: string[];
   /** Unit tick numbers are written in, e.g. 's'. */
   unit?: string;
   /** '.1f' etc. */
   format?: string;
+  /** Lines separated by '\n' are stacked (the first on top, or on the left for a y title reading upwards). */
   title?: string;
   /**
    * Plot frames: distance (mm) from the box edge to the title, at least; the layout sets it so the titles
@@ -404,6 +440,8 @@ export interface DataTable {
   columns: Record<string, { unit: string; values: number[]; text?: string[] }>;
   /** Where it came from, e.g. the file name. */
   source?: string;
+  /** A selection of another table's rows (`where`, `by`): their 1-based numbers there, for messages. */
+  rows?: number[];
 }
 
 export type Check =

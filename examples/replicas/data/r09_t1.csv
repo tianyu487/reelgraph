@@ -1,12 +1,22 @@
 # 合成示例数据（不是测量值），由 data/make.py 以固定随机种子生成
-pos,boys,girls
-1.0000,0.2705,0.2699
-2.0000,0.1573,0.1493
-3.8000,0.2224,0.2374
-4.8000,0.1362,0.1513
-5.8000,0.0552,0.0296
-6.8000,-0.1250,-0.1283
-8.6000,-0.2314,-0.2210
-9.6000,-0.4643,-0.4225
-11.4000,-0.4148,-0.3996
-12.4000,-0.6141,-0.6249
+pos,z,sex,series
+1.0000,0.2705,Boys,Boys Private
+1.0000,0.2699,Girls,Girls Private
+2.0000,0.1573,Boys,Boys Private
+2.0000,0.1493,Girls,Girls Private
+3.8000,0.2224,Boys,Boys Regular public
+3.8000,0.2374,Girls,Girls Regular public
+4.8000,0.1362,Boys,Boys Regular public
+4.8000,0.1513,Girls,Girls Regular public
+5.8000,0.0552,Boys,Boys Regular public
+5.8000,0.0296,Girls,Girls Regular public
+6.8000,-0.1250,Boys,Boys Regular public
+6.8000,-0.1283,Girls,Girls Regular public
+8.6000,-0.2314,Boys,Boys PE
+8.6000,-0.2210,Girls,Girls PE
+9.6000,-0.4643,Boys,Boys PE
+9.6000,-0.4225,Girls,Girls PE
+11.4000,-0.4148,Boys,Boys HPE
+11.4000,-0.3996,Girls,Girls HPE
+12.4000,-0.6141,Boys,Boys HPE
+12.4000,-0.6249,Girls,Girls HPE

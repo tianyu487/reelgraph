@@ -30,7 +30,8 @@ panels). Read it first. This skill is the workflow around it.
 4. **Build it**: a `layout` grid with frames placed by `cell` for any figure of more than one panel
    (it lines up the axes boxes and images for you), plot frames for data, `axes`,
    `directLabels` (curves named at their ends; better than a legend when they end apart) or `legend`,
-   `callout` for arrows to features, `significance` for P values between groups (computed from the
+   `callout` for arrows to features, `where`/`by` to select rows and draw one series per group from a single table (never split a CSV by hand),
+   `significance` for P values between groups (computed from the
    data, or read with `p` from the table another program exported, with `method`; never typed), `node` + `connector` for flowcharts and `intervals` + `events` on a time
    frame for experimental timelines, `icon` for drawings of animals, organs and equipment (added from
    Bioicons with `npx reelgraph icons add`, credited with `{icons:credit}`; never drawn by hand), `panelLabels` (never panel letters with `label`). Write objects out; use `repeat`

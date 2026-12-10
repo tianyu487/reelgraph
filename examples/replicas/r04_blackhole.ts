@@ -52,8 +52,7 @@ export const blackhole = diagram({
     typicalPts: points({ frame: 'b', data: 'typical', x: 'z', y: 'b', size: 2.4, fill: '#BBBBBB' }),
     lrdPts: points({ frame: 'b', data: 'lrd', x: 'z', y: 'b', yerr: 'e', size: 2.4, stroke: '#E0245E' }),
     qgPts: points({ frame: 'b', data: 'qg', x: 'z', y: 'b', yerr: 'e', size: 2.4, stroke: '#F39C12' }),
-    // a five-pointed star in the original
-    mePt: points({ frame: 'b', data: 'me', x: 'z', y: 'b', yerr: 'e', size: 6, stroke: '#1A237E', marker: 'square' }),
+    mePt: points({ frame: 'b', data: 'me', x: 'z', y: 'b', yerr: 'e', size: 8, stroke: '#1A237E', marker: 'star' }),
     meText: label({ frame: 'b', at: [7.76, 4.9], text: 'MoM-BH*-1', baseline: 'top', color: '#1A237E' }),
     keyB: legend({ frame: 'b', at: [4.2, 10.2], entries: [{ of: 'lrdPts', text: 'LRDs' }, { of: 'qgPts', text: 'Quiescent' }, { of: 'typicalPts', text: 'Typical galaxies' }] }),
     axB: axes({ frame: 'b', x: { ticks: 1, title: 'Redshift' }, y: { ticks: 2, title: 'Balmer break strength' } }),

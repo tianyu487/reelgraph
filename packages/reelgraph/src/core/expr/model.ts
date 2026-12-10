@@ -74,6 +74,8 @@ export interface FitSpec {
   params: Record<string, string | number>;
   /** More starting points; the converged fit with the smallest χ² wins. */
   starts?: Record<string, string | number>[];
+  /** Fit only the rows matching (see `where` on objects); resolved before the model is compiled. */
+  where?: Record<string, unknown>;
 }
 
 /** A fit as the diagram sees it: its data and its curve. */

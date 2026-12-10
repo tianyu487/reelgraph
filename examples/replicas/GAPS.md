@@ -1,11 +1,13 @@
 # Gaps found while replicating (working notes)
 
+Items marked **Done** have been fixed since; the replicas use the fix.
+
 ## r01 vaccine (p11 Fig. 1, medicine, regression discontinuity)
-- G1 markers have no outline: open circles (outside the bandwidth) impossible; used light grey fill.
-- G2 axis titles are one line: long titles ("Had the flu vaccine within 1 year before program start (%)") had to be shortened; '\n' is refused as a missing glyph.
+- G1 markers have no outline: open circles (outside the bandwidth) impossible; used light grey fill. **Done:** open markers: `edge` (+ `edgeWidth`) with `fill: 'none'` or white.
+- G2 axis titles are one line: long titles ("Had the flu vaccine within 1 year before program start (%)") had to be shortened; '\n' is refused as a missing glyph. **Done:** axis titles take `\n`.
 - G3 `line` in a plot frame is not clipped to the box: a line from y=0 on a 5–20 axis ran below the box (the collision check did report it crossing the tick label).
 - G4 no confidence-interval format: the original writes "Coef., 47.2 / 95% CI = 46.1 to 48.7"; only value(uncertainty) exists.
-- G5 no row filtering: points inside/outside the window and each side of the cutoff need their own CSV files (12 files for 6 panels).
+- G5 no row filtering: points inside/outside the window and each side of the cutoff need their own CSV files (12 files for 6 panels). **Done:** `where` on objects and fits.
 - G6 six identical panels: only a TypeScript helper function avoids repeating 13 objects × 6 (and the editor/bake cannot write into helper-generated objects). Needs a panel template / facet.
 - G7 '%' is not a unit; the column is unitless.
 - G8 '0 1/week' as a parameter start value fails with a confusing message; 'week^-1' works.
@@ -15,7 +17,7 @@
 ## r02 solar (p34 Fig. 2, materials)
 - B1 (bug, fixed) when the layout ran out of room only after measuring, `reelgraph figure` wrote a blank SVG/PNG and `check` passed: the error added by prepareDiagram was never read. Now reported (and only the layout error, not the frames that follow from it).
 - G11 units with a space ("mA cm^-2", as journals write them) are refused; 'mA/cm^2' works. Axis unit and tick strings the same.
-- G12 per-group colours in a box plot need one boxplot and one CSV per group (no colour by group).
+- G12 per-group colours in a box plot need one boxplot and one CSV per group (no colour by group). **Done:** boxplot `colors` / `fills` per group; points `by`.
 - G13 no table object: the J–V parameters table inside panel d (Jsc, FF, Voc, PCE for two devices) cannot be drawn (only by placing 15 labels by hand).
 - G14 no integral of curves: the EQE gain "+0.53 mA cm⁻²" (∫ ΔEQE × photon flux) cannot be computed, so it is left out rather than typed.
 - G15 no inset in a panel: the device photo inside a (and the device schematic inside g/h) needs a frame placed relative to another panel's box; imageFrame takes page mm or a whole cell.
@@ -24,29 +26,29 @@
 
 ## r03 hydrogen (p32 Fig. 3, atomic physics)
 - G18 no 'mrad', 'kcts' (counts) units; the axis is unitless with the unit in its title.
-- G19 legend samples of points with error bars show the marker only, not the bar.
-- G20 legends have no title ("Velocity group, v̄").
+- G19 legend samples of points with error bars show the marker only, not the bar. **Done:** legend shows the error bar of points with `yerr`.
+- G20 legends have no title ("Velocity group, v̄"). **Done:** legend `title`.
 - G21 piecewise functions need one plot per piece (no conditional expression); curves with a pole need two ranges.
 
 ## r04 black hole (p37 Fig. 2, astronomy)
 - G22 no step (histogram-style) line for binned spectra; dataLine joins the points.
-- G23 no star (or triangle) marker; only circle, square, cross.
+- G23 no star (or triangle) marker; only circle, square, cross. **Done:** `star` (and triangle, diamond) markers.
 - G24 symbols in $…$ are set in the TeX serif italic, while the text is Arimo: journals set z, f_ν, λ in the sans italic of the text.
 - G25 shading an x interval over the full height needs a rect with centre and size in data units; no x-span / y-span object.
 
 ## r05 Arabia (p12 Fig. 1, palaeoclimate / earth science)
-- G26 no triangle markers (panel d's ▲ symbols; also the C4/C3 legend arrows).
+- G26 no triangle markers (panel d's ▲ symbols; also the C4/C3 legend arrows). **Done:** `triangle`, `triangleDown` markers.
 - G27 no horizontal error bars (xerr): the dated humid episodes (U–Th/U–Pb ages ± 2σ) lose their bars.
 - G28 `intervals` puts every item on one row: hominin ranges stacked on rows need one object per row.
 - G29 no 'ka'/'Ma' (geological ages) — years were left out of the units on purpose; the axis is unitless.
 - G30 no area under a data line: band needs a column of zeros as its lower edge.
 - G31 the font has no "‰" (per mil): δ18O axes cannot be labelled as journals do.
 - G32 interval text that does not fit goes above its bar and collides with the row above; it should be refused with the room needed, or abbreviated by the author (done here).
-- G33 an axis cannot be hidden: inner panels of a stack show x ticks (no numbers) and the hominin / ages panels a bare y axis; the original has neither.
+- G33 an axis cannot be hidden: inner panels of a stack show x ticks (no numbers) and the hominin / ages panels a bare y axis; the original has neither. **Done:** axis `hidden: true`.
 - G34 panelLabels number consecutively: the original's a, b, c, f, g (d, e not redrawn) cannot be kept.
 - G35 no thousands separator in tick numbers (journal style "8,000").
 - G36 no italic in plain text (Homo erectus, Australopithecus) except through $…$, which changes the font.
-- G37 colour by value (C4 fraction on a continuous colour map) needs binning into separate CSVs.
+- G37 colour by value (C4 fraction on a continuous colour map) needs binning into separate CSVs. **Done:** points `colorBy` (colour map by value), `colorbar({ of })` for them.
 - G38 the twin y axis of g (U–Th and U–Pb frequencies) was not redone.
 
 ## r06 insects (p33 Fig. 3, ecology)
@@ -69,7 +71,7 @@
 
 ## r09 maths gender gap (p18 Fig. 1, social science)
 - B2 (bug, fixed) `node({ width })` is the box width in mm but is also read as the line width in pt: a 52 mm box was drawn with a 52 pt outline and the preset check reported "最粗的是 52 pt". Same for bars and box plots (`width` 0.5 in data units became a 0.5 pt line). Now `width` is the size for bars, boxplot, node and icon, and `lineWidth` their line width.
-- G49 no line through the points of each group (dumbbells / connected categories): dataLine joins every row of a table, so the lines between school levels were left out.
+- G49 no line through the points of each group (dumbbells / connected categories): dataLine joins every row of a table, so the lines between school levels were left out. **Done:** `by` on dataLine: one line per group.
 - G50 no rotated category labels (Higher, Lower… at 45°) and no group brackets under the axis (Private, Regular public, PE, HPE): the group names were placed as plain labels.
 - G52 objects on the page are not part of the layout: the time arrow and boxes of a had to become a frame in its own grid row (with an invisible axes object just to get a panel letter).
 - (G20 again) legend title "Gender"; book and abacus icons in a (Bioicons could supply them) not added.

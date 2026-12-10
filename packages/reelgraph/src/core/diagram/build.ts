@@ -9,6 +9,7 @@
  * the anchors of every object, bounding boxes, and the result of every check.
  * Text and formulas are glyph outlines too, so the result needs no fonts.
  */
+import { rowNumber, selectAndGroup } from './where';
 import { creditLine, iconSvg, IconError, LICENCES, sanitizeIcon, type CleanIcon, type IconCredit } from './icons';
 import {
   compileModel,
@@ -32,7 +33,7 @@ import {
 import { typeset } from './math';
 import { sampleCurve } from './sample';
 import { decimalsFor, linearTicks, logTicks, niceStep } from './ticks';
-import { COLORMAPS, colourAt } from './colormaps';
+import { COLORMAPS, colourAt, type ColormapName } from './colormaps';
 import { contourLines } from './contour';
 import { boxStats } from './boxstats';
 import { compileSignificance, fillSignificance } from './significance';
@@ -359,6 +360,52 @@ export interface CompiledDiagram {
   layout?: { margins: Record<string, Margins>; titles: TitleOffsets; boxes: Record<string, Box>; done: boolean; /** Images that do not fill their cells, and the height that would. */ notes: string[] };
 }
 
+export const MARKERS = ['circle', 'square', 'diamond', 'triangle', 'triangleDown', 'star', 'cross', 'plus'] as const;
+export type Marker = (typeof MARKERS)[number];
+/** Line-only markers: drawn with the stroke, never filled. */
+const LINE_MARKERS = new Set<Marker>(['cross', 'plus']);
+
+/**
+ * A marker centred on (x, y) with "radius" R (mm): half the side of the square, the circle's radius; the
+ * triangle, diamond and star have the same area as the circle, so equal sizes read as equal weight.
+ */
+export function markerPath(marker: Marker, x: number, y: number, R: number, n: (v: number) => string): string {
+  const poly = (pts: [number, number][]) => `M${pts.map(([a, b]) => `${n(x + a)} ${n(y + b)}`).join('L')}Z`;
+  switch (marker) {
+    case 'square':
+      return `M${n(x - R)} ${n(y - R)}H${n(x + R)}V${n(y + R)}H${n(x - R)}Z`;
+    case 'cross':
+      return `M${n(x - R)} ${n(y - R)}L${n(x + R)} ${n(y + R)}M${n(x - R)} ${n(y + R)}L${n(x + R)} ${n(y - R)}`;
+    case 'plus':
+      return `M${n(x - R)} ${n(y)}H${n(x + R)}M${n(x)} ${n(y - R)}V${n(y + R)}`;
+    case 'diamond': {
+      // area 2a² = πR²
+      const a = R * Math.sqrt(Math.PI / 2);
+      return poly([[0, -a], [a, 0], [0, a], [-a, 0]]);
+    }
+    case 'triangle':
+    case 'triangleDown': {
+      // equilateral, centroid on the point, area (3√3/4)·r² = πR² (r: circumradius)
+      const r = R * Math.sqrt((4 * Math.PI) / (3 * Math.sqrt(3)));
+      const s = marker === 'triangle' ? -1 : 1;
+      return poly([0, 1, 2].map((k) => [r * Math.sin((2 * Math.PI * k) / 3), s * r * Math.cos((2 * Math.PI * k) / 3)] as [number, number]));
+    }
+    case 'star': {
+      // five points, inner radius 0.382 of the outer (a regular star), area = πR²
+      const k = 0.381966;
+      const unitArea = 5 * Math.sin(Math.PI / 5) * k; // area of the star with outer radius 1
+      const r = R * Math.sqrt(Math.PI / unitArea);
+      return poly([...Array(10).keys()].map((i) => {
+        const rr = i % 2 ? r * k : r;
+        const t = (i * Math.PI) / 5;
+        return [rr * Math.sin(t), -rr * Math.cos(t)] as [number, number];
+      }));
+    }
+    default:
+      return `M${n(x - R)} ${n(y)}A${n(R)} ${n(R)} 0 1 0 ${n(x + R)} ${n(y)}A${n(R)} ${n(R)} 0 1 0 ${n(x - R)} ${n(y)}Z`;
+  }
+}
+
 /** Objects whose `width` is a size (data units or mm), not a line width. */
 const SIZED = new Set(['bars', 'boxplot', 'node', 'icon']);
 
@@ -395,9 +442,11 @@ export function compileDiagram(source: DiagramAsset, options: { margins?: Record
   return c;
 }
 
-function compileAsset(asset: DiagramAsset): CompiledDiagram {
+function compileAsset(input: DiagramAsset): CompiledDiagram {
   const errors: string[] = [];
   const err = (path: string, message: string) => errors.push(`${path}：${message}`);
+  // rows selected with `where`, series split with `by`: views of the tables, one object per group
+  const asset = selectAndGroup(input, err);
   const texts: string[] = [];
   /** Placeholders of significance objects ({sig:method}, {sig:p1}, …), filled when they compile. */
   const sigRegistry = new Map<string, Record<string, string>>();
@@ -856,6 +905,7 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
         }
       }
       if (spec.labels !== undefined && typeof spec.labels !== 'boolean') err(`${p}.labels`, 'labels 写 false 可以去掉刻度数字和标题（共用坐标轴的内侧面板）');
+      if (spec.hidden !== undefined && typeof spec.hidden !== 'boolean') err(`${p}.hidden`, 'hidden 写 true 可以整根轴都不画');
       sides.push({ which, spec, side, title: spec.labels === false ? null : textOf(`${p}.title`, spec.title), step, categories });
     }
     if (!sides.length) {
@@ -895,6 +945,8 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
       }
       const lbl: TextStyle = { size: tickSize, color: o.color };
       for (const { which, spec, side, title, step, categories } of sides) {
+        // hidden: nothing drawn (a panel with no axis line, e.g. ranges or a timeline), still a panel for letters
+        if (spec.hidden === true) continue;
         const u = spec.unit ? parseUnit(spec.unit) : { mul: 1, div: 1 };
         const toDisp = (si: number) => (si * u.div) / u.mul;
         const toSIv = (d: number) => (d * u.mul) / u.div;
@@ -986,8 +1038,16 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
           const gap = 1.0 * outward;
           // the layout may ask for a larger distance from the box edge, so titles of a column (row) line up
           const at = spec.titleOffset !== undefined && Math.abs(spec.titleOffset) > Math.abs(reach + gap - edge) ? edge + outward * Math.abs(spec.titleOffset) : reach + gap;
-          if (horizontal) drawText(title, v, [(B.x0 + B.x1) / 2, at], { ...o, size: tickSize }, out, { anchor: 'middle', baseline: outward > 0 ? 'top' : 'bottom' });
-          else drawText(title, v, [at, (B.y0 + B.y1) / 2], { ...o, size: tickSize }, out, { anchor: 'middle', baseline: outward > 0 ? 'top' : 'bottom', rotate: -90 });
+          // lines ('\n') stacked outwards from the box: the line read first is on top (x) or on the left (y,
+          // reading upwards), so on the left and top sides the last line is the nearest
+          const lines = title.split('\n');
+          const lh = tickSize * PT * 1.2;
+          const nearFirst = outward > 0;
+          lines.forEach((line, k) => {
+            const step = (nearFirst ? k : lines.length - 1 - k) * lh * outward;
+            if (horizontal) drawText(line, v, [(B.x0 + B.x1) / 2, at + step], { ...o, size: tickSize }, out, { anchor: 'middle', baseline: outward > 0 ? 'top' : 'bottom' });
+            else drawText(line, v, [at + step, (B.y0 + B.y1) / 2], { ...o, size: tickSize }, out, { anchor: 'middle', baseline: outward > 0 ? 'top' : 'bottom', rotate: -90 });
+          });
           out.anchor(`${side}Title`, horizontal ? [(B.x0 + B.x1) / 2, at] : [at, (B.y0 + B.y1) / 2]);
         }
       }
@@ -1484,15 +1544,15 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
           const hi = column(`${path}.hi`, table, o.hi ?? '', f.y.dims);
           if (xs && lo && hi) {
             const bad = xs.flatMap((x, i) =>
-              (f.xLog && !(x > 0)) || (f.yLog && !(lo[i] > 0)) ? [`第 ${i + 1} 行：不能画在对数轴上（≤ 0）`] : lo[i] > hi[i] ? [`第 ${i + 1} 行：下边界大于上边界`] : [],
+              (f.xLog && !(x > 0)) || (f.yLog && !(lo[i] > 0)) ? [`第 ${rowNumber(table, i)} 行：不能画在对数轴上（≤ 0）`] : lo[i] > hi[i] ? [`第 ${rowNumber(table, i)} 行：下边界大于上边界`] : [],
             );
             if (f.box && !bad.length) {
               const [xlo, xhi] = f.xRange!;
               const [ylo, yhi] = f.yRange!;
               const tol = (a: number, b: number) => 1e-12 * Math.max(Math.abs(a), Math.abs(b));
               xs.forEach((x, i) => {
-                if (x < xlo - tol(xlo, xhi) || x > xhi + tol(xlo, xhi) || lo[i] < ylo - tol(ylo, yhi) || hi[i] > yhi + tol(ylo, yhi)) bad.push(`第 ${i + 1} 行在坐标范围外`);
-                else if (inBreak(f.xBreaks, x) || inBreak(f.yBreaks, lo[i]) || inBreak(f.yBreaks, hi[i])) bad.push(`第 ${i + 1} 行落在断轴的断口里`);
+                if (x < xlo - tol(xlo, xhi) || x > xhi + tol(xlo, xhi) || lo[i] < ylo - tol(ylo, yhi) || hi[i] > yhi + tol(ylo, yhi)) bad.push(`第 ${rowNumber(table, i)} 行在坐标范围外`);
+                else if (inBreak(f.xBreaks, x) || inBreak(f.yBreaks, lo[i]) || inBreak(f.yBreaks, hi[i])) bad.push(`第 ${rowNumber(table, i)} 行落在断轴的断口里`);
               });
             }
             if (bad.length) err(path, `${bad.slice(0, 5).join('；')}${bad.length > 5 ? `；另有 ${bad.length - 5} 行` : ''}。请调整坐标系的 range，或检查数据`);
@@ -1745,7 +1805,7 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
             const [ylo, yhi] = f.yRange!;
             const tol = 1e-12 * Math.max(Math.abs(ylo), Math.abs(yhi));
             const bad = vals.flatMap((y, i) =>
-              y < ylo - tol || y > yhi + tol ? [`第 ${i + 1} 行（${o.column} = ${table!.columns[o.column].values[i]}）在坐标范围外`] : f.yLog && !(y > 0) ? [`第 ${i + 1} 行 ≤ 0，不能画在对数轴上`] : [],
+              y < ylo - tol || y > yhi + tol ? [`第 ${rowNumber(table, i)} 行（${o.column} = ${table!.columns[o.column].values[i]}）在坐标范围外`] : f.yLog && !(y > 0) ? [`第 ${rowNumber(table, i)} 行 ≤ 0，不能画在对数轴上`] : [],
             );
             if (bad.length) err(path, `${bad.slice(0, 5).join('；')}${bad.length > 5 ? `；另有 ${bad.length - 5} 行` : ''}。请调整坐标系的 range，或检查数据`);
           }
@@ -1762,13 +1822,38 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
             if (twins.length)
               notes.push(`箱线图 ${path.replace(/^objects\./, '')} 的 ${nOut} 个离群点也在散点 ${twins.map(([k]) => k).join('、')} 里画了，会出现两次：给箱线图写 outliers: false`);
           }
+          // colours per group: outline (colors) and fill (fills), each naming every group
+          const perGroup = (key: 'colors' | 'fills') => {
+            const m = (o as { colors?: Record<string, string>; fills?: Record<string, string> })[key];
+            if (m === undefined) return null;
+            const names = groups.map((g) => g.name);
+            const missing = names.filter((g) => !(g in m));
+            const extra = Object.keys(m).filter((g) => !names.includes(g));
+            if (missing.length || extra.length) err(`${path}.${key}`, `${missing.length ? `没有给组 ${missing.join('、')} 颜色` : ''}${missing.length && extra.length ? '；' : ''}${extra.length ? `没有组 ${extra.join('、')}` : ''}`);
+            return m;
+          };
+          const strokes = perGroup('colors');
+          const fills = perGroup('fills');
           if (stats.every(Boolean))
             draw = (v, _an, out) => {
               const half = w(v) / 2;
-              const rects: string[] = [];
-              const lines: string[] = [];
-              const meds: string[] = [];
-              const dots: string[] = [];
+              let rects: string[] = [];
+              let lines: string[] = [];
+              let meds: string[] = [];
+              let dots: string[] = [];
+              // with colours per group, each group is drawn as its own items
+              const flush = (gi: number | null) => {
+                const sk = gi !== null && strokes ? { stroke: colour(strokes[groups[gi].name]) } : {};
+                const fill = gi !== null && fills ? colour(fills[groups[gi].name]) : colour(o.fill);
+                out.item({ ...st, ...sk, d: rects.join(''), fill: fill ?? 'none' });
+                out.item({ ...st, ...sk, d: lines.join(''), fill: 'none' });
+                out.item({ ...st, ...sk, d: meds.join(''), fill: 'none', width: st.width! * 2 });
+                if (dots.length) out.item({ ...st, ...sk, d: dots.join(''), fill: 'none' });
+                rects = [];
+                lines = [];
+                meds = [];
+                dots = [];
+              };
               stats.forEach((b, gi) => {
                 const x = atList[gi]!(v);
                 if (f.box) {
@@ -1793,11 +1878,9 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
                   out.extend([[px - R, py - R], [px + R, py + R]]);
                 }
                 out.extend([f.toPage([x - half, b!.low]), f.toPage([x + half, b!.high])], st.width!);
+                if (strokes || fills) flush(gi);
               });
-              out.item({ ...st, d: rects.join(''), fill: colour(o.fill) ?? 'none' });
-              out.item({ ...st, d: lines.join(''), fill: 'none' });
-              out.item({ ...st, d: meds.join(''), fill: 'none', width: st.width! * 2 });
-              if (dots.length) out.item({ ...st, d: dots.join(''), fill: 'none' });
+              if (!(strokes || fills)) flush(null);
             };
         }
         break;
@@ -1897,7 +1980,7 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
                   uy.flatMap((y, j) =>
                     ux.map((x, i) => {
                       const k = index.get(`${x},${y}`)!;
-                      return { r: [ex[i][0], Math.min(...ey[j]), ex[i][1], Math.max(...ey[j])] as [number, number, number, number], z: zs[k], at: `第 ${k + 1} 行` };
+                      return { r: [ex[i][0], Math.min(...ey[j]), ex[i][1], Math.max(...ey[j])] as [number, number, number, number], z: zs[k], at: `第 ${rowNumber(table, k)} 行` };
                     }),
                   );
             }
@@ -2709,12 +2792,15 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
         break;
       }
       case 'colorbar': {
-        const target = asset.objects[o.of] as DiagramObject | undefined;
-        if (!target || target.type !== 'heatmap') {
-          err(`${path}.of`, `${o.of} 不是热图`);
+        const found = asset.objects[o.of] as DiagramObject | undefined;
+        // a heat map, or points coloured by value (their colorBy has the same range and colour map)
+        const target: Extract<DiagramObject, { type: 'heatmap' }> | undefined =
+          found?.type === 'heatmap' ? found : found?.type === 'points' && found.colorBy ? ({ type: 'heatmap', range: found.colorBy.range, colormap: found.colorBy.colormap } as Extract<DiagramObject, { type: 'heatmap' }>) : undefined;
+        if (!target) {
+          err(`${path}.of`, `${o.of} 不是热图，也不是按数值着色（colorBy）的散点`);
           break;
         }
-        const zr = heatRange(`objects.${o.of}`, target);
+        const zr = heatRange(found!.type === 'heatmap' ? `objects.${o.of}` : `objects.${o.of}.colorBy`, target);
         const [bx, by, bw, bh] = o.box ?? [];
         if (![bx, by, bw, bh].every(Number.isFinite) || !(bw > 0 && bh > 0)) {
           err(`${path}.box`, 'box 应是 [左, 上, 宽, 高]（mm）');
@@ -2862,28 +2948,33 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
           return { target, text: textOf(`${path}.entries[${i}].text`, e?.text) };
         });
         const size = o.size ?? (style.textSize ?? 9) - 1;
+        const heading = o.title === undefined ? null : textOf(`${path}.title`, o.title);
         if (a && rows.every((r) => r.target && r.text !== null))
           draw = (v, an, out) => {
             const [x, y] = a(v, an);
             const rowH = size * PT * 1.45;
             const sw = 6; // sample width, mm
+            // a title takes the first row, flush with the samples
+            const first = heading !== null ? 1 : 0;
+            if (heading !== null) drawText(heading, v, [x, y + rowH * 0.5], { ...o, size }, out, { anchor: 'start', baseline: 'middle' });
             rows.forEach(({ target, text }, i) => {
-              const cy = y + rowH * (i + 0.5);
+              const cy = y + rowH * (i + first + 0.5);
               const t = target!;
               const ts = strokeStyle(t);
               if (t.type === 'points') {
                 // the same marker, at its size
                 const R = ((t.size ?? 3.4) * PT) / 2;
                 const cx = x + sw / 2;
-                const marker = t.marker ?? 'circle';
+                const marker = (t.marker ?? 'circle') as Marker;
                 const fill = colour(t.fill) ?? ts.stroke;
-                const d =
-                  marker === 'square'
-                    ? `M${n(cx - R)} ${n(cy - R)}H${n(cx + R)}V${n(cy + R)}H${n(cx - R)}Z`
-                    : marker === 'cross'
-                      ? `M${n(cx - R)} ${n(cy - R)}L${n(cx + R)} ${n(cy + R)}M${n(cx - R)} ${n(cy + R)}L${n(cx + R)} ${n(cy - R)}`
-                      : `M${n(cx - R)} ${n(cy)}A${n(R)} ${n(R)} 0 1 0 ${n(cx + R)} ${n(cy)}A${n(R)} ${n(R)} 0 1 0 ${n(cx - R)} ${n(cy)}Z`;
-                out.item(marker === 'cross' ? { ...ts, d, fill: 'none' } : { ...ts, d, fill, stroke: 'none' });
+                const d = markerPath(marker, cx, cy, R, n);
+                const edge = t.edge !== undefined ? { stroke: colour(t.edge), width: (t.edgeWidth ?? 0.5) * PT } : { stroke: 'none' };
+                if (t.yerr !== undefined) {
+                  // a sample error bar through the marker, as tall as two markers
+                  const e: [number, number][] = [[cx, cy - 2 * R], [cx, cy + 2 * R]];
+                  out.item({ ...ts, d: `${polyline(e)}M${n(cx - R)} ${n(cy - 2 * R)}H${n(cx + R)}M${n(cx - R)} ${n(cy + 2 * R)}H${n(cx + R)}`, fill: 'none' });
+                }
+                out.item(LINE_MARKERS.has(marker) ? { ...ts, d, fill: 'none' } : { ...ts, ...edge, d, fill: t.colorBy ? '#9A9A9A' : fill });
                 out.extend([[cx - R, cy - R], [cx + R, cy + R]]);
               } else if (t.type === 'band' || t.type === 'bars' || t.type === 'histogram' || (t.fill && t.fill !== 'none')) {
                 // filled things (bands, bars, areas): a small box filled as they are
@@ -3098,7 +3189,7 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
           const problems: string[] = [];
           xs.forEach((x, i) => {
             const y = ys[i];
-            const row = `第 ${i + 1} 行（${o.x} = ${table!.columns[o.x].values[i]}，${o.y} = ${table!.columns[o.y].values[i]}）`;
+            const row = `第 ${rowNumber(table, i)} 行（${o.x} = ${table!.columns[o.x].values[i]}，${o.y} = ${table!.columns[o.y].values[i]}）`;
             if (f.xLog && !(x > 0)) problems.push(`${row}：x ≤ 0，不能画在对数轴上`);
             else if (f.yLog && !(y > 0)) problems.push(`${row}：y ≤ 0，不能画在对数轴上`);
             else if (x < xlo - tol(xlo, xhi) || x > xhi + tol(xlo, xhi) || y < ylo - tol(ylo, yhi) || y > yhi + tol(ylo, yhi)) problems.push(`${row} 在坐标范围外`);
@@ -3110,6 +3201,32 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
           if (problems.length) err(path, `${problems.slice(0, 5).join('；')}${problems.length > 5 ? `；另有 ${problems.length - 5} 行` : ''}。请调整坐标系的 range，或检查数据`);
         }
         if (yerr?.some((e) => !(e >= 0))) err(`${path}.yerr`, '误差棒的长度（标准差）不能是负数');
+        // colour by value: each marker takes the colour-map entry of its value within `range`
+        let byValue: { groups: (v: Values) => { colour: string; rows: number[] }[] } | null = null;
+        if (o.type === 'points' && o.colorBy !== undefined) {
+          const cb = o.colorBy;
+          const cmap = cb?.colormap ?? 'viridis';
+          if (!(cmap in COLORMAPS)) err(`${path}.colorBy.colormap`, `没有色表 ${cmap}（有：${Object.keys(COLORMAPS).join('、')}）`);
+          const zr = cb ? heatRange(`${path}.colorBy`, { type: 'heatmap', range: cb.range } as Extract<DiagramObject, { type: 'heatmap' }>) : null;
+          const zs = zr ? column(`${path}.colorBy.column`, table, cb.column, zr.dims) : null;
+          if (zs && cmap in COLORMAPS)
+            byValue = {
+              groups: (v) => {
+                const lo = zr!.lo(v);
+                const hi = zr!.hi(v);
+                if (!(hi > lo)) throw new Error(`${path}.colorBy.range：上限要大于下限`);
+                const at = new Map<number, number[]>();
+                zs.forEach((z, i) => {
+                  const tol = 1e-12 * Math.max(Math.abs(lo), Math.abs(hi));
+                  if (z < lo - tol || z > hi + tol) throw new Error(`${path}：第 ${rowNumber(table, i)} 行（${cb.column} = ${table!.columns[cb.column].values[i]}）在 colorBy 的范围外`);
+                  // matplotlib's lookup: entry floor(t·256), the last one for t = 1
+                  const k = Math.min(255, Math.max(0, Math.floor(((z - lo) / (hi - lo)) * 256)));
+                  (at.get(k) ?? at.set(k, []).get(k)!).push(i);
+                });
+                return [...at].sort((a, b) => a[0] - b[0]).map(([k, rows]) => ({ colour: COLORMAPS[cmap as ColormapName][k], rows }));
+              },
+            };
+        }
         let residual: FitInfo | undefined;
         if (o.type === 'points' && o.residual !== undefined) {
           residual = model.fits.get(o.residual);
@@ -3149,18 +3266,15 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
               return;
             }
             const R = markerSize / 2;
-            const marker = o.marker ?? 'circle';
+            const marker = (o.marker ?? 'circle') as Marker;
             const fill = colour(o.fill) ?? st.stroke;
-            const d = pts
-              .map(([x, y]) =>
-                marker === 'square'
-                  ? `M${n(x - R)} ${n(y - R)}H${n(x + R)}V${n(y + R)}H${n(x - R)}Z`
-                  : marker === 'cross'
-                    ? `M${n(x - R)} ${n(y - R)}L${n(x + R)} ${n(y + R)}M${n(x - R)} ${n(y + R)}L${n(x + R)} ${n(y - R)}`
-                    : `M${n(x - R)} ${n(y)}A${n(R)} ${n(R)} 0 1 0 ${n(x + R)} ${n(y)}A${n(R)} ${n(R)} 0 1 0 ${n(x - R)} ${n(y)}Z`,
-              )
-              .join('');
-            out.item(marker === 'cross' ? { ...st, d, fill: 'none' } : { ...st, d, fill, stroke: 'none' });
+            // an outline (`edge`) makes open markers possible: fill 'none' or 'white' with an edge
+            const edge = o.edge !== undefined ? { stroke: colour(o.edge), width: (o.edgeWidth ?? 0.5) * PT } : { stroke: 'none' };
+            if (LINE_MARKERS.has(marker)) out.item({ ...st, d: pts.map(([x, y]) => markerPath(marker, x, y, R, n)).join(''), fill: 'none' });
+            else if (byValue)
+              // colour by value: one item per colour step, in row order within it
+              byValue.groups(v).forEach(({ colour: c, rows }) => out.item({ ...st, ...edge, d: rows.map((i) => markerPath(marker, pts[i][0], pts[i][1], R, n)).join(''), fill: c }));
+            else out.item({ ...st, ...edge, d: pts.map(([x, y]) => markerPath(marker, x, y, R, n)).join(''), fill });
             out.extend(
               pts.flatMap(([x, y]) => [[x - R, y - R], [x + R, y + R]] as [number, number][]),
               0,
@@ -3216,7 +3330,8 @@ function compileAsset(asset: DiagramAsset): CompiledDiagram {
 
   for (const [id, obj] of Object.entries(asset.objects ?? {})) {
     const path = `objects.${id}`;
-    if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(id)) {
+    // ·group: one series of an object split with `by` (made in where.ts)
+    if (!/^[\p{L}_][\p{L}\p{N}_]*(·.+)?$/u.test(id)) {
       err(path, `对象名 "${id}" 只能用字母、数字和下划线`);
       continue;
     }

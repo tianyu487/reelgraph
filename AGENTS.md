@@ -86,3 +86,8 @@ notes in `audit.ts` (`iconAudit`). `reelgraph icons search/add` is `scripts/icon
 placement, credits and the command; the visual test (`tests/icons/check.mjs`) draws every example icon before and after
 sanitising in Chrome and requires identical pixels, and checks the measured `crop` cuts off no ink.
 `tests/icons/run-compare.ts <list.json | files>` (with `npx vite-node`) runs the same comparison over any set of icons.
+Row selection (`where`) and grouping (`by`) are in `src/core/diagram/where.ts`: before compiling, objects and fits with `where`
+read a view of their table (keeping the rows' line numbers for messages) and objects with `by` are expanded into one per
+group (`name·group`); `tests/diagram-where.test.ts` checks the rows, colours, legends and a fit on a selection against least
+squares. Markers (`markerPath`: equal-area shapes, outlines), `colorBy`, box-plot colours per group, multi-line axis titles,
+hidden axes and legend titles are tested in `tests/diagram-markers.test.ts`.

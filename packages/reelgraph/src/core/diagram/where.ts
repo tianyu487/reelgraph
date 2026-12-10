@@ -1,0 +1,250 @@
+/**
+ * Selecting rows and splitting by group, done before anything is compiled.
+ *
+ * `where` on an object (or a fit) keeps the rows that match: a text column equal to a name (or one of
+ * several), a numeric column within [lo, hi] (inclusive, with units; null for an open end). The object
+ * then reads a view of its table holding those rows only, which remembers the rows' numbers in the file,
+ * so every message still names the right line.
+ *
+ * `by` on points, dataLine, band and bars draws one series per group (one colour each, a line per group)
+ * by expanding the object into one per group, each with its rows selected. A legend entry naming the
+ * object stands for all its groups.
+ */
+import { dimsEqual, parseUnit, toSI, type Dims } from '../expr/units';
+
+const NONE: Dims = [0, 0, 0, 0, 0, 0, 0];
+import type { DataTable, DiagramAsset } from './types';
+
+export type WhereSpec = Record<string, string | readonly string[] | readonly [number | string | null, number | string | null]>;
+
+/** A table view: the selected rows, and their 1-based numbers in the original file. */
+export type TableView = DataTable;
+
+/** The row number to name in a message: its line in the original table. */
+export const rowNumber = (table: { rows?: number[] } | undefined, i: number) => (table?.rows ? table.rows[i] : i + 1);
+
+const QUANTITY = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*(.*?)\s*$/;
+
+/** Which rows of `table` satisfy `where`; problems are reported with `path`. */
+export function selectRows(table: DataTable, where: unknown, path: string, err: (path: string, msg: string) => void): number[] | null {
+  if (!where || typeof where !== 'object' || Array.isArray(where)) {
+    err(path, "where 写成 { 列: 值 }：文字列写名字或名字列表（{ group: 'ctrl' }），数值列写 [下限, 上限]（{ week: ['-104 week', '0 week'] }，null 表示不限）");
+    return null;
+  }
+  const n = Object.values(table.columns)[0]?.values.length ?? 0;
+  let keep = [...Array(n).keys()];
+  for (const [col, cond] of Object.entries(where as Record<string, unknown>)) {
+    const c = table.columns[col];
+    const p = `${path}.${col}`;
+    if (!c) {
+      err(p, `数据里没有 "${col}" 列（有：${Object.keys(table.columns).join('、')}）`);
+      return null;
+    }
+    if (c.unit === 'text') {
+      const names = typeof cond === 'string' ? [cond] : Array.isArray(cond) && cond.every((x) => typeof x === 'string') ? (cond as string[]) : null;
+      if (!names || !names.length) {
+        err(p, `"${col}" 是文字列：写一个名字或名字列表`);
+        return null;
+      }
+      const present = new Set(c.text ?? []);
+      const missing = names.filter((x) => !present.has(x));
+      if (missing.length) {
+        err(p, `"${col}" 列里没有 ${missing.map((x) => `"${x}"`).join('、')}（有：${[...present].slice(0, 12).join('、')}）`);
+        return null;
+      }
+      keep = keep.filter((i) => names.includes(c.text![i]));
+      continue;
+    }
+    if (!Array.isArray(cond) || cond.length !== 2) {
+      err(p, `"${col}" 是数值列：写 [下限, 上限]（含两端，带单位；null 表示不限）`);
+      return null;
+    }
+    let unit;
+    try {
+      unit = parseUnit(c.unit);
+    } catch (e) {
+      err(p, e instanceof Error ? e.message : String(e));
+      return null;
+    }
+    const bound = (b: unknown, which: string): number | null | undefined => {
+      if (b === null) return null;
+      if (typeof b === 'number') {
+        if (!dimsEqual(unit.dims, NONE)) {
+          err(p, `${which} ${b} 没有单位，"${col}" 列的单位是 ${c.unit}`);
+          return undefined;
+        }
+        return b;
+      }
+      const m = typeof b === 'string' ? QUANTITY.exec(b) : null;
+      if (!m) {
+        err(p, `${which} 写成带单位的数（例如 '0 ${c.unit}'）`);
+        return undefined;
+      }
+      try {
+        const u = parseUnit(m[2] || '1');
+        if (!dimsEqual(u.dims, unit.dims)) {
+          err(p, `${which} ${b} 的单位和 "${col}" 列（${c.unit}）不一致`);
+          return undefined;
+        }
+        return toSI(Number(m[1]), u);
+      } catch (e) {
+        err(p, e instanceof Error ? e.message : String(e));
+        return undefined;
+      }
+    };
+    const lo = bound(cond[0], '下限');
+    const hi = bound(cond[1], '上限');
+    if (lo === undefined || hi === undefined) return null;
+    if (lo !== null && hi !== null && lo > hi) {
+      err(p, '下限大于上限');
+      return null;
+    }
+    // compared in SI, exactly: a row on a bound is kept
+    keep = keep.filter((i) => {
+      const v = toSI(c.values[i], unit);
+      return (lo === null || v >= lo) && (hi === null || v <= hi);
+    });
+  }
+  if (!keep.length) {
+    err(path, '没有一行满足 where 的条件');
+    return null;
+  }
+  return keep;
+}
+
+/** The table holding `rows` of `table` (row numbers kept for messages). */
+export function viewOf(table: TableView, rows: number[]): TableView {
+  const columns: DataTable['columns'] = {};
+  for (const [k, c] of Object.entries(table.columns))
+    columns[k] = { unit: c.unit, values: rows.map((i) => c.values[i]), ...(c.text ? { text: rows.map((i) => c.text![i]) } : {}) };
+  return { type: 'table', columns, source: table.source, rows: rows.map((i) => rowNumber(table, i)) };
+}
+
+/** Objects that take `by`, and the property their per-group colour goes to. */
+const GROUPABLE: Record<string, 'fill' | 'stroke'> = { points: 'fill', dataLine: 'stroke', band: 'fill', bars: 'fill' };
+
+/** Default colours of groups, in order (Okabe–Ito, as the named colours). */
+const GROUP_COLOURS = ['blue', 'orange', 'green', 'red', 'purple', 'sky', 'yellow', 'gray'];
+
+/**
+ * Expand `by` into one object per group and give every object with `where` (and every fit) a view of
+ * its table. Returns the asset to compile; errors are reported with their paths.
+ */
+export function selectAndGroup(asset: DiagramAsset, err: (path: string, msg: string) => void): DiagramAsset {
+  // `by` is ours on points, lines, bands and bars; box plots and significance group rows themselves
+  const hasWhere = (o: unknown) => !!o && typeof o === 'object' && ('where' in o || ('by' in o && (o as { type?: string }).type! in GROUPABLE));
+  const anyObj = Object.values(asset.objects ?? {}).some(hasWhere);
+  const anyFit = Object.values(asset.fits ?? {}).some((f) => !!f && typeof f === 'object' && 'where' in f);
+  if (!anyObj && !anyFit) return asset;
+  const data: Record<string, TableView> = { ...(asset.data ?? {}) };
+  const view = (path: string, name: unknown, where: unknown, id: string): string | null => {
+    const table = typeof name === 'string' ? data[name] : undefined;
+    if (!table) return null; // reported where the object reads it
+    const rows = selectRows(table, where, `${path}.where`, err);
+    if (!rows) return null;
+    const key = `${name}⟨${id}⟩`;
+    data[key] = viewOf(table, rows);
+    return key;
+  };
+
+  const fits = { ...(asset.fits ?? {}) };
+  for (const [k, f] of Object.entries(fits)) {
+    if (!f || typeof f !== 'object' || !('where' in f)) continue;
+    const { where, ...rest } = f as typeof f & { where: unknown };
+    const key = view(`fits.${k}`, rest.data, where, `fit ${k}`);
+    fits[k] = key ? { ...rest, data: key } : rest;
+  }
+
+  const objects: DiagramAsset['objects'] = {};
+  const groupsOf: Record<string, { id: string; group: string }[]> = {};
+  for (const [id, o] of Object.entries(asset.objects ?? {})) {
+    if (!hasWhere(o)) {
+      objects[id] = o;
+      continue;
+    }
+    const path = `objects.${id}`;
+    const own = (o as { type: string }).type in GROUPABLE;
+    const { where, ...afterWhere } = o as unknown as Record<string, unknown> & { type: string; data?: string };
+    const { by, groups, colors, ...rest } = own ? afterWhere : { ...afterWhere, by: undefined, groups: undefined, colors: undefined };
+    if (!own) Object.assign(rest, { by: afterWhere.by, groups: afterWhere.groups, colors: afterWhere.colors });
+    for (const k of ['by', 'groups', 'colors'] as const) if (rest[k] === undefined) delete rest[k];
+    let base = rest as typeof rest;
+    if (where !== undefined) {
+      const key = view(path, rest.data, where, id);
+      base = key ? { ...rest, data: key } : rest;
+    }
+    if (by === undefined) {
+      objects[id] = base as DiagramAsset['objects'][string];
+      continue;
+    }
+    const prop = GROUPABLE[rest.type];
+    const table = typeof base.data === 'string' ? data[base.data] : undefined;
+    const col = typeof by === 'string' && table ? table.columns[by] : undefined;
+    if (!table) {
+      objects[id] = base as DiagramAsset['objects'][string];
+      continue;
+    }
+    if (!col || col.unit !== 'text') {
+      err(`${path}.by`, col ? `"${by}" 要是文字列（组名）` : `数据里没有 "${String(by)}" 列`);
+      continue;
+    }
+    const present = [...new Set(col.text ?? [])];
+    let order = present;
+    if (groups !== undefined) {
+      if (!Array.isArray(groups) || !groups.every((g) => typeof g === 'string')) {
+        err(`${path}.groups`, '写组名的列表（决定顺序和颜色顺序）');
+        continue;
+      }
+      const missing = present.filter((g) => !groups.includes(g));
+      const extra = (groups as string[]).filter((g) => !present.includes(g));
+      if (missing.length || extra.length) {
+        err(`${path}.groups`, `${missing.length ? `数据里还有组 ${missing.join('、')} 没列出（每个组都要画，或先用 where 选掉）` : ''}${missing.length && extra.length ? '；' : ''}${extra.length ? `数据里没有组 ${extra.join('、')}` : ''}`);
+        continue;
+      }
+      order = groups as string[];
+    }
+    const palette = colors as Record<string, string> | undefined;
+    if (palette !== undefined && (typeof palette !== 'object' || Array.isArray(palette))) {
+      err(`${path}.colors`, '写成 { 组名: 颜色 }');
+      continue;
+    }
+    if (palette) {
+      const unknown = Object.keys(palette).filter((g) => !order.includes(g));
+      const missing = order.filter((g) => !(g in palette));
+      if (unknown.length || missing.length) {
+        err(`${path}.colors`, `${missing.length ? `没有给组 ${missing.join('、')} 颜色` : ''}${missing.length && unknown.length ? '；' : ''}${unknown.length ? `没有组 ${unknown.join('、')}` : ''}`);
+        continue;
+      }
+    } else if (order.length > GROUP_COLOURS.length) {
+      err(`${path}.colors`, `有 ${order.length} 个组，默认颜色只有 ${GROUP_COLOURS.length} 种：写 colors`);
+      continue;
+    }
+    groupsOf[id] = [];
+    const rowsAll = [...Array(col.text!.length).keys()];
+    order.forEach((g, k) => {
+      const child = `${id}·${g}`;
+      const key = `${base.data}⟨${child}⟩`;
+      data[key] = viewOf(table, rowsAll.filter((i) => col.text![i] === g));
+      const colour = palette ? palette[g] : GROUP_COLOURS[k];
+      objects[child] = { ...base, data: key, [prop]: colour } as DiagramAsset['objects'][string];
+      groupsOf[id].push({ id: child, group: g });
+    });
+  }
+  // legends: an entry naming a grouped object stands for its groups (text: the group name, unless given per group)
+  for (const [id, o] of Object.entries(objects)) {
+    const lg = o as { type: string; entries?: { of: string; text?: string; group?: string }[] };
+    if (lg.type !== 'legend' || !Array.isArray(lg.entries)) continue;
+    const entries = lg.entries.flatMap((e) => {
+      const gs = groupsOf[e.of];
+      if (!gs) return [e];
+      if (e.group !== undefined) {
+        const hit = gs.find((x) => x.group === e.group);
+        if (!hit) err(`objects.${id}.entries`, `${e.of} 没有组 ${e.group}`);
+        return hit ? [{ ...e, of: hit.id, text: e.text ?? e.group }] : [];
+      }
+      return gs.map((x) => ({ ...e, of: x.id, text: x.group }));
+    });
+    objects[id] = { ...lg, entries } as DiagramAsset['objects'][string];
+  }
+  return { ...asset, data, fits, objects };
+}

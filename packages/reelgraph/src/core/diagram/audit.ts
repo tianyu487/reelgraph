@@ -222,7 +222,7 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
  * arcs and curves are replaced by their chords (a circle marker's two half arcs become its diameter,
  * through its centre), and every subpath is closed (a fill closes it).
  */
-function outlineOf(d: string): Seg[][] {
+function outlineOf(d: string, arcs = false): Seg[][] {
   const out: Seg[][] = [];
   let cur: Seg[] = [];
   let x = 0;
@@ -264,7 +264,24 @@ function outlineOf(d: string): Seg[][] {
         close();
         break;
       case 'A':
-        for (let i = 0; i + 6 < a.length; i += 7) to(a[i + 5], a[i + 6]);
+        for (let i = 0; i + 6 < a.length; i += 7) {
+          const [rx, ry, , large, sweep, ex, ey] = a.slice(i, i + 7);
+          const dist = Math.hypot(ex - x, ey - y);
+          if (arcs && rx === ry && rx > 0 && dist > 0) {
+            // a circular arc, walked in 15° steps (endpoint form to centre form, as SVG defines it)
+            const r = Math.max(rx, dist / 2);
+            const h = Math.sqrt(Math.max(0, r * r - (dist / 2) ** 2)) * (large !== sweep ? 1 : -1);
+            const cx = (x + ex) / 2 + (h * (y - ey)) / dist;
+            const cy = (y + ey) / 2 + (h * (ex - x)) / dist;
+            const a0 = Math.atan2(y - cy, x - cx);
+            let da = Math.atan2(ey - cy, ex - cx) - a0;
+            if (sweep && da < 0) da += 2 * Math.PI;
+            if (!sweep && da > 0) da -= 2 * Math.PI;
+            const n = Math.max(2, Math.ceil(Math.abs(da) / (Math.PI / 12)));
+            for (let k = 1; k < n; k++) to(cx + r * Math.cos(a0 + (da * k) / n), cy + r * Math.sin(a0 + (da * k) / n));
+          }
+          to(ex, ey);
+        }
         break;
       default:
         if (a.length >= 2) to(a[a.length - 2], a[a.length - 1]);
@@ -370,7 +387,7 @@ export function shapeCovers(scene: Scene, written: DiagramAsset, exempt: Set<str
     const m = i.transform ? /^translate\((-?[\d.]+) (-?[\d.]+)\)$/.exec(i.transform) : null;
     if (i.transform && !m) return null;
     const [tx, ty] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
-    return outlineOf(i.d).map((sp) => sp.map(([a, b, c, d]) => [a + tx, b + ty, c + tx, d + ty] as Seg));
+    return outlineOf(i.d, true).map((sp) => sp.map(([a, b, c, d]) => [a + tx, b + ty, c + tx, d + ty] as Seg));
   };
   const inside = (x: number, y: number, sps: Seg[][]) => {
     let odd = false;
@@ -381,7 +398,7 @@ export function shapeCovers(scene: Scene, written: DiagramAsset, exempt: Set<str
     [[0, 0], [0.05, 0], [-0.05, 0], [0, 0.05], [0, -0.05]].every(([dx, dy]) => inside(x + dx, y + dy, sps));
   const covers = scene.items
     .map((i: Item, order) => ({ i, order }))
-    .filter(({ i }) => COVERING.has(objectOf(i.id)?.type ?? '') && !skip(i.id) && isOpaque(i.fill) && (i.opacity ?? 1) >= 1)
+    .filter(({ i }) => COVERING.has(objectOf(i.id)?.type ?? '') && !skip(i.id) && isOpaque(i.fill) && (i.opacity ?? 1) >= 0.8)
     .map(({ i, order }) => {
       const sps = placed(i) ?? [];
       const pts = sps.flat().flatMap((g) => [[g[0], g[1]], [g[2], g[3]]]);

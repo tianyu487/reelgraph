@@ -274,3 +274,8 @@ What they found wrong is fixed in 0.7.0 (CHANGELOG.md). Left open, by design or 
 - A map frame placed by `cell` gets the "all columns are images" layout hint; a `circle` on a map frame reports a
   unit mismatch before the useful line (use `points`); a malformed CSV prints a stack trace before its message.
 - The example in AGENTS.md has a y range from 0: error bars of data near zero then leave the range (the message says so).
+- CSV errors raised while `video.tsx` loads do not name the data set, and stop the whole check.
+- No ×10ⁿ notation on linear tick labels; no error propagation to derived quantities (`Ea = -b * R` has no uncertainty:
+  fit with Ea as the parameter).
+- `sqrt` of a negative number inside `plot` draws nothing there, without a note; a transition longer than its scenes is accepted.
+- Hangul, Arabic and emoji are refused (not in the built-in fonts).

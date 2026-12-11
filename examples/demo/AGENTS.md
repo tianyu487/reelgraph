@@ -442,4 +442,6 @@ npx reelgraph figure --strict   # if the project has diagrams: exports them, fai
 
 The editor (`npm run dev`) reloads by itself when you save `video.tsx`.
 
-An opaque shape (`rect` and the like with a `fill`) drawn after data and over its points, curves or bars fails the check: write it before the data, or add `overlap: true` when it is meant. A derived angle made from angles by sums and scaling (`theta / 2`) is shown in their unit (12.50°); `sin(theta)` and ratios stay plain numbers.
+An opaque shape (`rect` and the like with a `fill`) drawn after data and over its points, curves or bars fails the check: write it before the data, or add `overlap: true` when it is meant. A derived angle made from angles by sums and scaling (`theta / 2`) is shown in their unit (12.50°); `sin(theta)`, ratios and sums of angles in different units stay plain numbers (write `{x in deg}`). A shape with opacity 0.8 or more counts as opaque, and so does a `span` (write it before the data). `rect` takes `center` and `size: [w, h]`; `circle` takes `center` and `r`.
+
+Inside an expression a compound unit is written with `/` and `^` only: `'8.314 J/mol/K'` or `'8.314 J mol^-1 K^-1'`, not `J/(mol K)`. `render` and `still` refuse a film that `check` rejects for its structure (a scene of 0 frames, a scene missing from or listed twice in `sequence`, fps 0).

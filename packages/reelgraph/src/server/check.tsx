@@ -107,7 +107,7 @@ const ANIM_PRESETS: unknown[] = ['none', 'fade', 'fadeUp', 'fadeDown', 'scale', 
 const EASE_NAMES: unknown[] = ['linear', 'inQuad', 'outQuad', 'inOutQuad', 'inCubic', 'outCubic', 'inOutCubic', 'outBack', 'hold'];
 const TRANSITIONS: unknown[] = ['fade', 'fadeBlack', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'wipe', 'zoom'];
 
-export async function checkProject(project: VideoProject | undefined, patch: Patch = {}): Promise<CheckResult> {
+export async function checkProject(project: VideoProject | undefined, patch: Patch = {}, options: { structureOnly?: boolean } = {}): Promise<CheckResult> {
   const errors: string[] = [];
   const warnings: string[] = [];
   if (!project || typeof project !== 'object' || !project.doc) {
@@ -178,10 +178,14 @@ export async function checkProject(project: VideoProject | undefined, patch: Pat
   for (const id of doc.sequence ?? []) {
     if (!scenes[id]) errors.push(`sequence 里的场景 ${id} 不存在。`);
   }
+  // a scene is one stretch of the film: listed twice it would still play once
+  for (const id of new Set((doc.sequence ?? []).filter((s, k, all) => all.indexOf(s) !== k))) {
+    errors.push(`sequence 里场景 ${id} 写了不止一次：一个场景只播放一次。要重复播放，用 scene(...) 再定义一个内容相同的场景（换一个名字）。`);
+  }
   for (const [id, track] of Object.entries(doc.tracks ?? {})) {
     if (!assets[track.asset]) errors.push(`整片轨道 ${id} 引用了不存在的素材 ${track.asset}。`);
   }
-  if (errors.length) return { errors, warnings, summary: '' };
+  if (errors.length || options.structureOnly) return { errors, warnings, summary: '' };
 
   const { doc: final, orphans } = resolveDoc(doc, patch);
   if (orphans.length) {

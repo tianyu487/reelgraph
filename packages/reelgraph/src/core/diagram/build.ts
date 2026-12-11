@@ -732,7 +732,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const filled = t.type === 'band' || t.type === 'bars' || t.type === 'histogram';
         out.item(
           filled
-            ? { d: polyline(r, true), fill: bandFill(t), opacity: t.opacity ?? (t.type === 'band' ? 0.25 : undefined), stroke: t.type !== 'band' && t.stroke ? ts.stroke : 'none', width: ts.width }
+            ? { d: polyline(r, true), fill: bandFill(t as unknown as Style), opacity: t.opacity ?? (t.type === 'band' ? 0.25 : undefined), stroke: t.type !== 'band' && t.stroke ? ts.stroke : 'none', width: ts.width }
             : { ...ts, d: polyline(r, true) },
         );
         out.extend(r, ts.width! / 2);
@@ -1318,6 +1318,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const labelGap = (dir === outward ? MAJOR : 0) + 0.8;
         const rot = horizontal ? (spec.rotate ?? 0) : 0;
         const boxes: Box[] = [];
+        const written = new Map<string, number>();
         for (const t of ticks) {
           const si = toSIv(t.value);
           const at = horizontal ? f.toPage([si, f.yRange![0]])[0] : f.toPage([f.xRange![0], si])[1];
@@ -1337,6 +1338,12 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           if (spec.labels === false) continue;
           const fmt = spec.format === undefined || spec.format === ',' ? `${spec.format ?? ''}.${decimals}f` : spec.format;
           const text = (t.label ?? formatValue(t.value, '', fmt)).replace(/[{}]/g, (c) => (t.label ? c : c + c));
+          // two different values written the same (0, 0, 0 on a range of 1e-299): the axis could not be read
+          if (t.label === undefined) {
+            const twin = written.get(text);
+            if (twin !== undefined && twin !== t.value) throw new Error(`${path}.${horizontal ? 'x' : 'y'}：刻度 ${twin} 和 ${t.value} 都写成 "${text}"，读不出数值：给这根轴换一个单位（unit），或写 format（如 '.2e'）`);
+            written.set(text, t.value);
+          }
           if (rot) {
             // turned about its end, which sits a little out from the tick, at the middle of the line
             const pos: [number, number] = [at, edge + outward * (labelGap + 0.35 * tickSize * PT)];
@@ -2335,7 +2342,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         break;
       }
       case 'band': {
-        const fill = bandFill(o);
+        const fill = bandFill(o as unknown as Style);
         // a polygon in data (SI) or page coordinates, cut to the box (each piece of a broken frame)
         const poly = (shapes: [number, number][][], out: Out) => {
           const ds: string[] = [];
@@ -2493,8 +2500,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       case 'bars':
       case 'histogram': {
         if (f.xLog) err(path, '对数 x 轴上柱子没有固定的宽度；请用线性 x 轴');
-        const fill = bandFill(o);
-        const stroke = o.stroke ? strokeStyle(o) : null;
+        const fill = bandFill(o as unknown as Style);
+        const stroke = o.stroke ? strokeStyle({ ...(o as unknown as Style), width: (o as { lineWidth?: number }).lineWidth }) : null;
         // bars as [x0, x1, y] in SI, computed when drawn (widths and bins can depend on parameters)
         let bars: ((v: Values) => { x0: number; x1: number; y: number; err?: number; base?: number }[]) | null = null;
         const base = o.type === 'bars' && o.base !== undefined ? scalar(`${path}.base`, o.base, f.y.dims) : () => (f.yLog ? f.yRange![0] : 0);
@@ -2610,7 +2617,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               }
             }
             out.item({ d: rects.join(''), fill, opacity: o.opacity, stroke: stroke?.stroke ?? 'none', width: stroke?.width });
-            if (errs.length) out.item({ ...strokeStyle({ ...o, fill: undefined, stroke: o.stroke ?? 'black' }), d: errs.join(''), fill: 'none' });
+            if (errs.length) out.item({ ...strokeStyle({ ...(o as unknown as Style), width: (o as { lineWidth?: number }).lineWidth, fill: undefined, stroke: o.stroke ?? 'black' }), d: errs.join(''), fill: 'none' });
           };
         break;
       }

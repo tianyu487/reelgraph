@@ -41,6 +41,9 @@ export interface Style {
 type FillGradient = Omit<Base, 'fill'> & { fill?: string | GradientFill };
 type StrokeGradient = Omit<Base, 'stroke'> & { stroke?: string | GradientFill };
 
+/** Objects whose `width` is a size on an axis (the line width is `lineWidth`). */
+type Sized = Omit<Base, 'width'>;
+
 interface Base extends Style {
   /** Coordinate frame name. Without one, coordinates are on the page (mm, y down). */
   frame?: string;
@@ -194,7 +197,7 @@ export type Shape =
    * each other, each `width` wide), `stack` piles the bars of objects with the same name, in the order written,
    * `horizontal: true` lays them along the x axis (`x` stays the position column and `y` the length column).
    */
-  | (Base &
+  | (Sized &
       ByGroup & {
         type: 'bars';
         data: string;
@@ -279,7 +282,7 @@ export type Shape =
    * default); whiskers to the furthest data within 1.5 IQR (Tukey; `whisker` sets the factor, 'range' the
    * extremes) and the rest drawn as outliers.
    */
-  | (Base & {
+  | (Sized & {
       type: 'boxplot';
       data: string;
       column: string;
@@ -307,7 +310,7 @@ export type Shape =
    * n − 1), 'mean-sem' (± SD/√n), 'mean-ci95' (± t₀.₉₇₅,ₙ₋₁·SD/√n) or 'median-iqr' (median, quartiles as numpy's
    * default). The caption should say which.
    */
-  | (Base & {
+  | (Sized & {
       type: 'summary';
       data: string;
       column: string;

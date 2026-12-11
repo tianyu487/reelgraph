@@ -96,6 +96,8 @@ export function csv(
       if (!NUMBER.test(cell)) {
         throw new DataError(`CSV 第 ${r.line} 行 "${name}" 列不是数字："${cell}"`);
       }
+      // 1e999 parses to Infinity: a number too large to hold is not a value that can be drawn
+      if (!Number.isFinite(Number(cell))) throw new DataError(`CSV 第 ${r.line} 行 "${name}" 列的数太大，存不下："${cell}"`);
       return Number(cell);
     });
     columns[name] = { unit, values };

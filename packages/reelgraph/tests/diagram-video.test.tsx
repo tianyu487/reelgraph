@@ -164,4 +164,16 @@ describe('the project check (run after every AI edit) checks diagrams', () => {
     (two.doc.scenes.s.layers as Record<string, Layer>).top = layer({ style: { background: 'transparent' } });
     expect((await checkProject(two as never)).warnings.join('\n')).not.toMatch(/盖在/);
   });
+
+  it('second retest: a scene listed twice is an error, and the film\'s own errors come back without drawing anything', async () => {
+    const { checkProject } = await import('../src/server/check');
+    const twice = project(oscillator);
+    twice.doc.sequence = ['s', 's'];
+    expect((await checkProject(twice as never)).errors.join('\n')).toMatch(/sequence 里场景 s 写了不止一次/);
+    const zero = project(oscillator);
+    (zero.doc.scenes.s as { duration: number }).duration = 0;
+    const r = await checkProject(zero as never, {}, { structureOnly: true });
+    expect(r.errors.join('\n')).toMatch(/场景 s 的 duration 必须是正整数（帧数），现在是 0/);
+    expect((await checkProject(project(oscillator) as never, {}, { structureOnly: true })).errors).toEqual([]);
+  });
 });

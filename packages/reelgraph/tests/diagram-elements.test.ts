@@ -4,7 +4,7 @@
  * Page positions are worked out here from the frame (box [10, 10, 60, 40] mm, x 0…5, y 0…6).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { axes, band, bars, boxplot, brace, histogram, buildFigure, geo, graticule, mapScale, label, param, plot, heatmap, panelLabels, rect, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
+import { axes, band, bars, boxplot, brace, circle, histogram, buildFigure, geo, graticule, mapScale, label, param, plot, heatmap, panelLabels, rect, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
 import { nodeFaceSources } from '../src/core/diagram/fonts-node';
 import { run, scanText } from '../src/core/diagram/scan';
 import { colourAudit, markersOf } from '../src/core/diagram/audit';
@@ -661,5 +661,57 @@ describe('retest round: data under an opaque shape, and angles made from angles'
     const text = buildFigure(c).items.filter((i) => i.text).map((i) => i.text!.content).join('').replace(/\s/gu, ' ');
     // 25/2 = 12.5; sin 25° = 0.42262; (25π/180)/0.5 = 0.87266; 25.0; 0.5 + 0.125 = 0.625
     expect(text).toBe('12.50°|0.4226|0.8727|25.0|0.625 rad');
+  });
+});
+
+describe('second retest round', () => {
+  const U = csv('x,y,g\n1,2,a\n2,3,a\n3,4,a\n4,5,b\n5,6,b\n6,7,b\n', { columns: { x: 's', y: 'mV', g: 'text' }, source: 't' });
+  const fr = { q: frame({ box: [14, 4, 71, 44], x: { range: [0, '7 s'] }, y: { range: [0, '8 mV'] } }) };
+  const fig = (objects: DiagramAsset['objects']) => compileDiagram(diagram({ label: 't', size: { width: 100, height: 60, unit: 'mm' }, data: { d: U }, frames: fr, objects }));
+  const covered = async (objects: DiagramAsset['objects']) => {
+    const c = fig(objects);
+    expect(c.errors).toEqual([]);
+    await prepareDiagram(c);
+    return buildFigure(c).checks.find((r) => r.index === -3);
+  };
+  const pts = points({ frame: 'q', data: 'd', x: 'x', y: 'y' });
+  // the point (3 s, 4 mV) is at page x = 14 + 71·3/7 = 44.4286, y = 4 + 44·(1 − 4/8) = 26
+  it('a filled circle over a point fails; one beside it (centre 6 mm away, r = 2 mm) passes', async () => {
+    const on = await covered({ pts, c: circle({ center: ['44.43 mm', '26 mm'], r: '2 mm', fill: 'red' }) });
+    expect(on!.ok).toBe(false);
+    expect(on!.message).toMatch(/后画的 c 是不透明的，盖住了 pts 的数据/);
+    expect((await covered({ pts, c: circle({ center: ['44.43 mm', '32 mm'], r: '2 mm', fill: 'red' }) }))?.ok ?? true).toBe(true);
+  });
+  it('a point inside the circle but outside the square between its four chord ends is found (arcs are walked)', async () => {
+    // centre 1.8 mm left of the point, r = 2 mm: the point is 0.2 mm inside the rim
+    const r = await covered({ pts, c: circle({ center: ['42.63 mm', '26 mm'], r: '2 mm', fill: 'white' }) });
+    expect(r!.ok).toBe(false);
+  });
+  it('opacity 0.97 still hides; 0.3 does not', async () => {
+    const at = { frame: 'q', center: ['3 s', '4 mV'], size: ['1 s', '1 mV'], fill: 'white' } as const;
+    expect((await covered({ pts, c: rect({ ...at, opacity: 0.97 }) }))!.ok).toBe(false);
+    expect((await covered({ pts, c: rect({ ...at, opacity: 0.3 }) }))?.ok ?? true).toBe(true);
+  });
+  it('a number too large to hold (1e999) is refused with its line', () => {
+    expect(() => csv('x,y\n1,2\n2,1e999\n', { columns: { x: 's', y: 'mV' }, source: 't' })).toThrow(/CSV 第 3 行 "y" 列的数太大/);
+    expect(() => csv('x,y\n1,2\n-1e309,1\n', { columns: { x: 's', y: 'mV' }, source: 't' })).toThrow(/CSV 第 3 行 "x" 列的数太大/);
+  });
+  it('bars, box plots and summaries with a width in axis units and a stroke draw a finite line width', async () => {
+    const c = fig({
+      b: bars({ frame: 'q', data: 'd', x: 'x', y: 'y', width: '0.4 s', fill: 'sky', stroke: 'black' }),
+    });
+    expect(c.errors).toEqual([]);
+    await prepareDiagram(c);
+    const s = buildFigure(c);
+    expect(s.errors).toEqual([]);
+    const widths = s.items.filter((i) => i.id === 'b' && i.stroke && i.stroke !== 'none').map((i) => i.width);
+    expect(widths.length).toBeGreaterThan(0);
+    // default line: 0.5 pt = 0.5 × 25.4 / 72 mm
+    for (const w of widths) expect(Math.abs(w! - (0.5 * 25.4) / 72)).toBeLessThan(1e-9);
+  });
+  it('ticks that would all read the same are an error', async () => {
+    const c = compileDiagram(diagram({ label: 't', size: { width: 100, height: 60, unit: 'mm' }, frames: { q: frame({ box: [14, 4, 71, 44], x: { range: [0, '7 s'] }, y: { range: [0, '1e-299 mV'] } }) }, objects: { ax: axes({ frame: 'q', x: { title: 't', unit: 's' }, y: { title: 'V', unit: 'mV' } }) } }));
+    await prepareDiagram(c);
+    expect([...c.errors, ...buildFigure(c).errors].join('\n')).toMatch(/都写成 "0"，读不出数值/);
   });
 });

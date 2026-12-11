@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { renderVideo } from './render-core.mjs';
+import { packageDir } from './vite-config.mjs';
 
 /** Starts a server for the project unless `url` points at a running editor. */
 async function withServer(projectDir, url, fn) {
@@ -43,12 +44,17 @@ export async function runStill({ projectDir, frames, out = 'stills', scale = 1, 
 
 /** A video.tsx that does not load is said at once, not after the page has waited a minute for it. */
 async function loadable(server, projectDir) {
+  let project;
   try {
-    await server.ssrLoadModule(path.join(projectDir, 'video.tsx'));
+    project = (await server.ssrLoadModule(path.join(projectDir, 'video.tsx'))).default;
   } catch (err) {
     // eslint-disable-next-line no-control-regex
     throw new Error(`video.tsx 加载失败：${String(err?.message ?? err).replace(/\u001b\[[0-9;]*m/g, '')}\n运行 reelgraph check 查看。`);
   }
+  // what check refuses about the film itself (a scene of 0 frames, a missing scene, fps 0) is not rendered around
+  const { checkProject } = await server.ssrLoadModule(path.join(packageDir, 'src/server/check.tsx'));
+  const { errors } = await checkProject(project, {}, { structureOnly: true });
+  if (errors.length) throw new Error(`没有导出：\n${errors.map((e) => `- ${e}`).join('\n')}`);
 }
 
 export async function runRender({ projectDir, out = 'out/video.mp4', scale = 1, crf = 18, url = '' }) {

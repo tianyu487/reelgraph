@@ -15,10 +15,10 @@ export const methods = diagram({
   style: { textSize: 11 },
   icons,
   objects: {
-    cells: icon({ icon: 'cell', at: ['8 mm', '50 mm'], origin: 'bottomLeft', height: 18, text: '肿瘤细胞' }),
-    plate: icon({ icon: 'plate', after: 'cells', gap: 12, align: 'bottom', height: 18, text: '96 孔板\nRG-7 ± S，9 个浓度，72 h' }),
-    read: icon({ icon: 'reader', after: 'plate', gap: 12, align: 'bottom', height: 18, text: '发光法测 ATP' }),
-    fitBox: node({ after: 'read', gap: 10, text: '归一化\n4 参数拟合', shape: 'round' }),
+    cells: icon({ icon: 'cell', at: ['8 mm', '50 mm'], origin: 'bottomLeft', height: 18, text: 'Tumour cells' }),
+    plate: icon({ icon: 'plate', after: 'cells', gap: 12, align: 'bottom', height: 18, text: '96-well plate\nRG-7 ± S, 9 doses, 72 h' }),
+    read: icon({ icon: 'reader', after: 'plate', gap: 12, align: 'bottom', height: 18, text: 'Luminescence (ATP)' }),
+    fitBox: node({ after: 'read', gap: 10, text: '% of vehicle\n4-parameter fit', shape: 'round' }),
     s1: connector({ from: 'cells', to: 'plate' }),
     s2: connector({ from: 'plate', to: 'read' }),
     s3: connector({ from: 'read', to: 'fitBox' }),
@@ -38,7 +38,7 @@ export const sweep = diagram({
   style: { textSize: 10 },
   data,
   fits,
-  params: { lc: param(-2, '', { min: -2.5, max: 1.45, label: 'log₁₀(浓度 / µM)' }) },
+  params: { lc: param(-2, '', { min: -2.5, max: 1.45, label: 'log₁₀(concentration / µM)' }) },
   derived: {
     cx: '10^lc * 1 µM',
     yM: 'botM + (topM - botM) / (1 + (cx / IC50M)^hM)',
@@ -51,17 +51,17 @@ export const sweep = diagram({
     curveM: plot({ frame: 'p', fit: 'mono', stroke: 'blue', width: 1.5 }),
     curveC: plot({ frame: 'p', fit: 'combo', stroke: 'orange', width: 1.5 }),
     wells: points({ frame: 'p', data: 'dose', x: 'conc', y: 'viability', by: 'condition', groups: ['mono', 'combo'], colors: { mono: 'blue', combo: 'orange' }, size: 4, edge: 'white' }),
-    ax: axes({ frame: 'p', x: { unit: 'µM', title: 'RG-7 浓度 (µM)' }, y: { unit: '%', ticks: '25 %', title: '存活率（相对溶剂对照，%）' } }),
-    key: legend({ at: ['122 mm', '66 mm'], entries: [{ of: 'curveM', text: 'RG-7 单药' }, { of: 'curveC', text: 'RG-7 + S' }] }),
+    ax: axes({ frame: 'p', x: { unit: 'µM', title: 'RG-7 (µM)' }, y: { unit: '%', ticks: '25 %', title: 'Viability (% of vehicle)' } }),
+    key: legend({ at: ['122 mm', '66 mm'], entries: [{ of: 'curveM', text: 'RG-7 alone' }, { of: 'curveC', text: 'RG-7 + S' }] }),
     // the moving concentration
     guide: line({ frame: 'p', from: ['cx', 0], to: ['cx', '125 %'], stroke: 'gray', dash: true }),
     stemM: line({ frame: 'p', from: ['cx', 0], to: ['cx', 'yM'], stroke: 'none' }),
     stemC: line({ frame: 'p', from: ['cx', 0], to: ['cx', 'yC'], stroke: 'none' }),
     dotM: circle({ center: 'stemM.end', r: '1.6 mm', fill: 'blue', stroke: 'white', overlap: true }),
     dotC: circle({ center: 'stemC.end', r: '1.6 mm', fill: 'orange', stroke: 'white', overlap: true }),
-    readout: label({ at: ['122 mm', '10 mm'], text: '浓度 {cx in µM:.3g}\n\nRG-7：{yM in %:.0f}\nRG-7 + S：{yC in %:.0f}', anchor: 'start', baseline: 'top' }),
-    ic50: label({ at: ['122 mm', '40 mm'], text: 'IC₅₀\nRG-7：{IC50M in µM:u}\n+ S：{IC50C in µM:u}', size: 9, anchor: 'start', baseline: 'top', color: 'gray' }),
-    note: label({ at: ['20 mm', '88 mm'], text: '示意数据；曲线为 4 参数 logistic 拟合，阴影为 95% 置信带', size: 7, anchor: 'start', color: 'gray' }),
+    readout: label({ at: ['122 mm', '10 mm'], text: 'RG-7 dose: {cx in µM:.3g}\n\nRG-7 alone: {yM in %:.0f}\nRG-7 + S: {yC in %:.0f}', anchor: 'start', baseline: 'top' }),
+    ic50: label({ at: ['122 mm', '40 mm'], text: 'IC₅₀\nRG-7 alone: {IC50M in µM:u}\nRG-7 + S: {IC50C in µM:u}', size: 9, anchor: 'start', baseline: 'top', color: 'gray' }),
+    note: label({ at: ['20 mm', '88 mm'], text: 'Illustrative data. Curves: 4-parameter logistic fits; shading: 95% confidence bands.', size: 7, anchor: 'start', color: 'gray' }),
   },
 });
 
@@ -76,8 +76,8 @@ export const compare = diagram({
   objects: {
     bars: summary({ frame: 'c', data: 'endpoint', column: 'viability', by: 'group', groups: ['vehicle', 'S', 'RG7', 'RG7S'], width: 0.62, stat: 'mean-sd', bars: true, fills: { vehicle: '#D9D9D9', S: '#D9D9D9', RG7: '#9EC3E6', RG7S: '#F6C28B' } }),
     dots: points({ frame: 'c', data: 'endpoint', x: 'x', y: 'viability', fill: 'black', size: 3 }),
-    ax: axes({ frame: 'c', x: { categories: ['溶剂对照', 'S', 'RG-7', 'RG-7 + S'] }, y: { unit: '%', ticks: '25 %', title: '1 µM 时的存活率 (%)' } }),
+    ax: axes({ frame: 'c', x: { categories: ['Vehicle', 'S', 'RG-7', 'RG-7 + S'] }, y: { unit: '%', ticks: '25 %', title: 'Viability at 1 µM (%)' } }),
     sig: significance({ frame: 'c', data: 'endpoint', column: 'viability', by: 'group', groups: ['vehicle', 'S', 'RG7', 'RG7S'], pairs: [['vehicle', 'S'], ['vehicle', 'RG7'], ['RG7', 'RG7S']], test: 'welch', adjust: 'holm', show: 'p' }),
-    note: label({ at: ['30 mm', '88 mm'], text: '柱高：均值 ± 标准差，每组 6 孔；{sig:method}。示意数据', size: 7, anchor: 'start', color: 'gray' }),
+    note: label({ at: ['30 mm', '88 mm'], text: 'Bars: mean ± s.d., n = 6 wells per group; {sig:method}. Illustrative data.', size: 7, anchor: 'start', color: 'gray' }),
   },
 });

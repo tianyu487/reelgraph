@@ -66,6 +66,8 @@ panels). Read it first. This skill is the workflow around it.
 - **No rainbow, no 3D effects, no shadows, no chart junk.** Science also asks for no minor ticks
   and no grid lines.
 - **`alt`** on every figure: what it shows, in a sentence.
+- **English by default.** Labels, titles, legends, captions, subtitles and text assets are in English
+  unless the user asks for another language. `{fit:method}` and `{sig:method}` write English; `method_zh` writes Chinese.
 
 ## Video
 

@@ -317,7 +317,7 @@ tracks: {
 ## 参数化图示（论文插图）
 
 `reelgraph/diagram` 用数据描述科研示意图：物理量带单位，几何关系由表达式算出，同一份描述既能导出投稿用的
-SVG / PDF / PNG，也能作为素材放进视频、随时间 `t` 动起来。从数据到论文插图再到讲解视频的完整流程见 `examples/showcase`（剂量-反应实验，含演示步骤）。完整示例见 `examples/figures`（弹簧振子、阻尼振动曲线 + CSV 数据点、斜面受力、斜轨与光电门、大角度单摆（微分方程）、阻尼振动拟合，以及数据图：伯德图、直方图、衰减与置信带、电偶极子电势的热图和等势线，以及四面板组图）。
+SVG / PDF / PNG，也能作为素材放进视频、随时间 `t` 动起来。图和视频里的文字默认用英文（期刊语言），需要时再换成中文等其他语言。从数据到论文插图再到讲解视频的完整流程见 `examples/showcase`（剂量-反应实验，含演示步骤）。完整示例见 `examples/figures`（弹簧振子、阻尼振动曲线 + CSV 数据点、斜面受力、斜轨与光电门、大角度单摆（微分方程）、阻尼振动拟合，以及数据图：伯德图、直方图、衰减与置信带、电偶极子电势的热图和等势线，以及四面板组图）。
 
 ```ts
 import { attached, diagram, frame, ground, param, rect, spring } from 'reelgraph/diagram';
@@ -383,7 +383,7 @@ fits: {
   `plot({ fn: 'theta', var: 't', range })` 画出解随时间的曲线。
 - **参数拟合**：Levenberg–Marquardt（用 Householder QR 解阻尼方程，不形成 JᵀJ），在 NIST StRD 低、中难度数据集上
   从两组起点都达到认证值（至少 6 位有效数字）；收敛不到或参数无法确定（数据区分不了它们）时报错，不给出看起来很小的误差。
-  给了 σ 列时不确定度按 σ 计算，没给时按约化 χ² 缩放（与 SciPy `absolute_sigma` 的两种约定相同），`{damp:method}` 在图上写明是哪一种。
+  给了 σ 列时不确定度按 σ 计算，没给时按约化 χ² 缩放（与 SciPy `absolute_sigma` 的两种约定相同），`{damp:method}` 在图上写明是哪一种（英文；中文图用 `{damp:method_zh}`）。
   `{gamma in 1/s:u}` 写成 `0.452(7) 1/s`（不确定度按粒子数据组的规则保留 1–2 位）。
   `plot({ fit: 'damp' })` 画拟合曲线，`points({ …, residual: 'damp' })` 画残差，`points({ …, yerr: 'dx' })` 画误差棒。
 - **特殊函数**：`ellipk(m)`、`ellipe(m)`（参数 m = k²）、`besselj0`、`besselj1`、`fresnelc`、`fresnels`，
@@ -546,7 +546,7 @@ CC BY、MIT、BSD 图标需要署名：`{icons:credit}` 按 Bioicons 要求的�
 
 `significance` 用图上同一批数据做两两检验（Welch / Student / 配对 t 检验、Mann–Whitney U、Wilcoxon 符号秩检验），可做 Bonferroni、
 Holm、BH 校正，在数据上方画括号并写出精确 P 值（或星号）。P 值与 scipy 的结果比对，相对误差小于 1e-10。
-括号放不下时会报错并给出能放下的 y 上限；`{sig:method}` 写出所用方法。
+括号放不下时会报错并给出能放下的 y 上限；`{sig:method}` 写出所用方法（英文；中文图用 `{sig:method_zh}`）。
 检验无法在这里做时（混合模型、R 里的事后检验），可以用 `p` 从别的程序导出的表里读 P 值，同时必须用 `method` 写明方法；
 表里每一行都要对应一对画出的括号。箱线图上同时画了全部数据点时，写 `outliers: false`，离群值就不会画两次（导出会提示）。
 示例见 `examples/figures/stats.ts`。

@@ -68,7 +68,7 @@ export const figure1 = diagram({
     noteD: label({ frame: 'd', at: [0, 0.6], text: 'n = 3 wells per dose; fits to every well,\nuncertainties from the residual scatter\n(Student t, {mono_dof:.0f} d.f.).', size: 5, anchor: 'start', baseline: 'top', color: 'gray' }),
 
     letters: panelLabels({ of: ['axA', 'axB', 'axC', 'axD'] }),
-    caption: label({ at: ['0 mm', '123.5 mm'], text: 'Bars: mean ± s.d., n = 6 wells; {sig:method_en}. Bands: 95% confidence.\nIllustrative data. Icons: {icons:credit}', size: 5, anchor: 'start', baseline: 'bottom', color: 'gray' }),
+    caption: label({ at: ['0 mm', '123.5 mm'], text: 'Bars: mean ± s.d., n = 6 wells; {sig:method}. Bands: 95% confidence.\nIllustrative data. Icons: {icons:credit}', size: 5, anchor: 'start', baseline: 'bottom', color: 'gray' }),
   },
   derived: { shiftRatio: 'IC50M / IC50C' },
 });

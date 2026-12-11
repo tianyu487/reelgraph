@@ -5,7 +5,7 @@ import raw from './data/treatment.csv?raw';
  * Box plots of three dose groups with every animal as a point (so the box plot draws no outlier circles
  * of its own), and significance brackets whose P values come from Welch's t tests run on the same rows,
  * Holm-adjusted for the three comparisons.
- * The method line under the plot is written by the significance object itself ({sig:method}).
+ * The method line under the plot is written by the significance object itself ({sig:method_zh}, as this figure is in Chinese).
  */
 export const stats = diagram({
   label: '剂量组比较（显著性标记）',
@@ -29,7 +29,7 @@ export const stats = diagram({
       adjust: 'holm',
     }),
     ax: axes({ frame: 'b', x: { categories: ['对照', '低剂量', '高剂量'] }, y: { unit: 'mg', ticks: '5 mg', title: '器官质量 / mg' } }),
-    method: label({ at: ['15 mm', '64 mm'], text: '每组 n = 8（合成示例数据）；{sig:method}', size: 6, anchor: 'start' }),
+    method: label({ at: ['15 mm', '64 mm'], text: '每组 n = 8（合成示例数据）；{sig:method_zh}', size: 6, anchor: 'start' }),
   },
   checks: [inside(['ax', 'box', 'dots', 'sig', 'method'])],
 });

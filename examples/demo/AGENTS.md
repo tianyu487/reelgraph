@@ -160,6 +160,8 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
 - Data: `data: { run: csv(raw, { columns: { t: 's', x: 'cm' }, source: '…' }) }` with
   `import raw from './data/file.csv?raw'`. Never type measured values into code by hand and never
   invent data; if data is illustrative, say so in `source` and in the figure.
+- Language: all text in figures and videos (labels, axis titles, legends, captions, subtitles, `text(...)` assets) is
+  English by default, as journals publish in English. Write it in another language only when the user asks for it.
 - Text: `{T in s:.2f}` inserts a value (`{k in s^-1}` prints `s⁻¹`); `$…$` is TeX. Superscripts and subscripts
   can be typed in plain text (`µm²`, `s⁻¹`, `H₂O`): they are set as smaller raised or lowered characters. Colours: `blue`, `orange`, `green`, `red`,
   `purple`, `sky`, `yellow`, `gray`, `black` (Okabe–Ito, readable with colour blindness).
@@ -253,8 +255,8 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   'v' the value at the interval's rounding): Student's t with the fit's degrees of freedom when the uncertainties are
   scaled by the residuals (no `sigma`), the normal quantile when `sigma` is given (as for bands). Without `sigma`,
   `<fit>_chi2` is the residual sum of squares and `<fit>_redchi2` the residual variance (they carry y's unit squared),
-  not a χ². `{f:method}` writes how the uncertainties were obtained in Chinese, `{f:method_en}` in English (also
-  `{sig:method_en}` for a `significance` object). `{k in µM:#u}` is the value with its uncertainty without the unit
+  not a χ². `{f:method}` writes how the uncertainties were obtained in English, `{f:method_zh}` in Chinese (also
+  `{sig:method}` and `{sig:method_zh}` for a `significance` object; `method_en` is the same as `method`). `{k in µM:#u}` is the value with its uncertainty without the unit
   (for a table whose header has it). A quantity declared in `deg` or `%` prints in that unit (`{theta:.1f}` → 25.0°).
 - Automatic checks also fail when an inset covers data of the frame it is in; colour warnings only compare series
   in the same plot area or legend.
@@ -347,7 +349,7 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   box plot or points show and draws brackets above the data, stacked, inside the box; if there is no room the
   error says what y maximum would fit. Exact P values ('P = 0.013', 'P < 0.001') are the default, as Nature asks.
   Never type P values or stars by hand. Say the method in the figure or caption with `{sig:method}`
-  ('双侧 Welch t 检验，Holm 校正'); `{sig:p1}`… give the (adjusted) P values in the order of `pairs`.
+  ('two-sided Welch's t-test, Holm correction'; `{sig:method_zh}` in Chinese); `{sig:p1}`… give the (adjusted) P values in the order of `pairs`.
   When the test cannot run here (a mixed model, a post-hoc test from R), read its P values from a table:
   `p: { data: 'pv', a: 'group1', b: 'group2', p: 'p' }` (a CSV exported by that program, one row per pair drawn)
   with `method: '线性混合模型（R lme4），Tukey 校正'`, instead of `test`. Never copy P values into code or the CSV by hand.

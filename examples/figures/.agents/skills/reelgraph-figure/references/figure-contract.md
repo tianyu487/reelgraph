@@ -49,7 +49,7 @@ Caption facts:    what the figure cannot say itself
 - Fit bands say what they are: `band({ fit, level: 0.95 })` is a 95 % confidence band of the
   curve, `sigma: 1` is ±1σ. Write which in the figure or the caption.
 - Fitted values are written with their uncertainty (`{gamma in 1/s:u}`) and how it was obtained
-  (`{damp:method}`).
+  (`{damp:method}`, in English; `{damp:method_zh}` for a figure in Chinese).
 
 ## Caption checklist
 

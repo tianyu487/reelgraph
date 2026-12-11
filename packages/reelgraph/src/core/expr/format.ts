@@ -14,7 +14,7 @@
  * - `ci` (fitted parameters): the value with its confidence interval (formatConfidenceInterval),
  *   `{k in 1/s:ci}` → "0.452 1/s (95% CI 0.437 to 0.467 1/s)"; `ci99`, `ci90`, `ci99.9` set the level;
  *   suffix `b` writes brackets "0.452 [0.437, 0.467] 1/s", suffix `r` the range only "0.437 to 0.467 1/s".
- * - `{fit:method}` / `{fit:method_en}` says how a fit's uncertainties were obtained.
+ * - `{fit:method}` says how a fit's uncertainties were obtained, in English (`method_zh`: in Chinese; `method_en` = `method`).
  */
 import type { CompiledModel } from './model';
 import { UnitError, describeDims, dimsEqual, fromSI, fromSIDelta, parseUnit } from './units';
@@ -23,10 +23,12 @@ import { normalQuantile, studentQuantile } from '../numeric/stats';
 
 export class FormatError extends Error {}
 
-/** What `{fit:method}` and `{fit:method_en}` write: how the fit's uncertainties were obtained. */
+/** What `{fit:method}`, `{fit:method_en}` and `{fit:method_zh}` write: how the fit's uncertainties were obtained. */
 export const FIT_METHOD_TEXT = {
-  method: { absolute: '不确定度按给定的测量误差计算', scaled: '不确定度由残差的离散程度估计（按约化卡方缩放）' },
+  // figure text is English by default (the journal's language); method_zh for a figure in Chinese
+  method: { absolute: 'uncertainties from the given measurement errors', scaled: 'uncertainties scaled by the reduced chi-squared' },
   method_en: { absolute: 'uncertainties from the given measurement errors', scaled: 'uncertainties scaled by the reduced chi-squared' },
+  method_zh: { absolute: '不确定度按给定的测量误差计算', scaled: '不确定度由残差的离散程度估计（按约化卡方缩放）' },
 } as const;
 
 /** The digits of |x| as a plain decimal string, from its shortest representation. */
@@ -281,7 +283,7 @@ export function formatTemplate(template: string, model: CompiledModel, values: R
     const format = bare ? formatWritten!.slice(1) || undefined : formatWritten;
     let unit = unitWritten;
     const fit = model.fits.get(name);
-    if (fit && (format === 'method' || format === 'method_en') && unit === undefined) {
+    if (fit && (format === 'method' || format === 'method_en' || format === 'method_zh') && unit === undefined) {
       return FIT_METHOD_TEXT[format][fit.absoluteSigma ? 'absolute' : 'scaled'];
     }
     const q = model.quantities.get(name);

@@ -317,7 +317,7 @@ describe('significance brackets', () => {
   });
 
   it('Wilcoxon signed-rank pairs rows by a column; the caption says which distribution', async () => {
-    const c = compileDiagram(asset({ test: 'wilcoxon', paired: 's', pairs: [['a', 'b']], adjust: undefined }, '30 mg', { cap: label({ at: ['5 mm', '70 mm'], text: '{sig:method}', anchor: 'start', size: 6 }) }));
+    const c = compileDiagram(asset({ test: 'wilcoxon', paired: 's', pairs: [['a', 'b']], adjust: undefined }, '30 mg', { cap: label({ at: ['5 mm', '70 mm'], text: '{sig:method} | {sig:method_zh}', anchor: 'start', size: 6 }) }));
     expect(c.errors).toEqual([]);
     await prepareDiagram(c);
     const scene = buildFigure(c);
@@ -327,14 +327,15 @@ describe('significance brackets', () => {
     expect(wilcoxonSignedRank(a, b).p).toBe(0.125);
     // formatP: two significant digits (0.125 → 0.13)
     expect(scene.texts!.find((t) => t.id === 'sig')!.content).toBe('P = 0.13');
-    expect(scene.texts!.find((t) => t.id === 'cap')!.content).toBe('双侧 Wilcoxon 符号秩检验（对全部符号组合精确计数）');
+    // English by default (figures are in the journal's language), Chinese with method_zh
+    expect(scene.texts!.find((t) => t.id === 'cap')!.content).toBe('two-sided Wilcoxon signed-rank test (exact over all sign patterns) | 双侧 Wilcoxon 符号秩检验（对全部符号组合精确计数）');
     expect(compileDiagram(asset({ test: 'wilcoxon', pairs: [['a', 'b']], adjust: undefined })).errors.join()).toMatch(/Wilcoxon 符号秩检验要写 paired/);
   });
 
   it('P values from a table: drawn as given, the method as written, every row accounted for', async () => {
     const pv = (body: string) => ({ pv: csv('g1,g2,p\n' + body, { columns: { g1: 'text', g2: 'text', p: '' }, source: 'R, lme4' }) });
     const withP = (body: string, sig: Partial<Parameters<typeof significance>[0]>, cap = false) => {
-      const a = asset({ test: undefined, p: { data: 'pv', a: 'g1', b: 'g2', p: 'p' }, method: '线性混合模型（R lme4），Tukey 校正', adjust: 'none', ...sig }, '30 mg', cap ? { cap: label({ at: ['5 mm', '70 mm'], text: '{sig:method}', anchor: 'start', size: 6 }) } : {});
+      const a = asset({ test: undefined, p: { data: 'pv', a: 'g1', b: 'g2', p: 'p' }, method: '线性混合模型（R lme4），Tukey 校正', adjust: 'none', ...sig }, '30 mg', cap ? { cap: label({ at: ['5 mm', '70 mm'], text: '{sig:method_zh}', anchor: 'start', size: 6 }) } : {});
       a.data = { ...a.data, ...pv(body) };
       return a;
     };

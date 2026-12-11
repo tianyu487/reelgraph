@@ -114,7 +114,7 @@ export function methodText(test: TestName, alternative: Alternative, adjust: Adj
   return { zh, en };
 }
 
-/** Fills {sig:method}, {sig:method_en}, {sig:p1}… of significance objects; other placeholders are left. */
+/** Fills {sig:method} (English), {sig:method_zh}, {sig:p1}… of significance objects; other placeholders are left. */
 export function fillSignificance(template: string, registry: ReadonlyMap<string, Record<string, string>>): string {
   if (!registry.size || !template.includes('{')) return template;
   return template.replace(/\{\{|\}\}|\{([^{}]*)\}/g, (whole, inner: string | undefined) => {
@@ -435,7 +435,8 @@ export function compileSignificance(c: SigContext): ((v: Values, a: Record<strin
         return adjust === 'none' ? { zh: o.method!.trim(), en: o.method!.trim() } : { zh: o.method!.trim() + adj[0], en: o.method!.trim() + adj[1] };
       })()
     : methodText(test, alternative, adjust, pairs.length, results);
-  const placeholders: Record<string, string> = { method: method.zh, method_en: method.en };
+  // English by default, as figures are; method_zh for a figure in Chinese
+  const placeholders: Record<string, string> = { method: method.en, method_en: method.en, method_zh: method.zh };
   adjusted.forEach((p, i) => {
     placeholders[`p${i + 1}`] = formatP(p);
     placeholders[`stars${i + 1}`] = stars(p);

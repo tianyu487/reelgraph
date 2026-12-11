@@ -333,7 +333,7 @@ export type Shape =
    * `at`). The tests run on the data (default Welch's t; `paired` names the column that pairs rows for
    * tests 'paired' and 'wilcoxon'), or the P values come from a table (`p`, with `method`); with several pairs `adjust` is required. `show`: 'p' (P = 0.003, P < 0.001) or 'stars'.
    * Brackets sit above what the objects listed before it in the same frame draw (or `above`), stacked.
-   * Templates: {id:method}, {id:method_en}, {id:p1}, {id:stars1}, …
+   * Templates: {id:method} (English), {id:method_zh} (Chinese), {id:p1}, {id:stars1}, …
    */
   | (Base & {
       type: 'significance';

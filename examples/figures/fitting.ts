@@ -46,7 +46,7 @@ export const fitting = diagram({
     legendModel: label({ at: ['64 mm', '6 mm'], text: '$x = A e^{-\\gamma t}\\cos(\\omega t + \\varphi)$', size: 7.5, color: 'blue' }),
     legendGamma: label({ at: ['64 mm', '11.5 mm'], text: '$\\gamma$ = {gamma in 1/s:u}，$\\omega$ = {omega in rad/s:u}', size: 7.5 }),
     legendChi: label({ at: ['64 mm', '16.5 mm'], text: '$\\chi^2/\\nu$ = {damp_redchi2:.2f}（$\\nu$ = {damp_dof:.0f}）', size: 7.5 }),
-    legendMethod: label({ at: ['64 mm', '21.5 mm'], text: '{damp:method}', size: 6.5, color: 'gray' }),
+    legendMethod: label({ at: ['64 mm', '21.5 mm'], text: '{damp:method_zh}', size: 6.5, color: 'gray' }),
     legendSynthetic: label({ at: ['64 mm', '25.5 mm'], text: '测量点为合成示例', size: 6.5, color: 'gray' }),
   },
   checks: [

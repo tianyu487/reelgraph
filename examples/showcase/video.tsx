@@ -17,39 +17,39 @@ const headingStyle = { fontSize: 40, fontWeight: 700, color: '#1d2733', align: '
 const fade = { type: 'fade', duration: 15 } as const;
 
 export default defineVideo({
-  name: '剂量-反应：从数据到论文插图与讲解视频',
+  name: 'Dose–response: from data to a paper figure and an explainer video',
   width: 1920,
   height: 1080,
   fps: FPS,
   assets: {
-    title: text('一次剂量-反应实验', { label: '标题' }),
-    subtitle: text('从原始数据到论文插图与讲解视频 · ReelGraph 演示 · 示意数据', { label: '副标题' }),
-    h1: text('1  实验设计', { label: '小标题 1' }),
-    h2: text('2  剂量-反应曲线：拟合与 95% 置信带', { label: '小标题 2' }),
-    h3: text('3  单一浓度下的组间比较', { label: '小标题 3' }),
-    h4: text('4  同一份数据 → 期刊插图（Nature 双栏，导出 PDF / SVG / PNG）', { label: '小标题 4' }),
-    end1: text('数据 → 拟合与检验 → 论文插图 → 讲解视频', { label: '结尾 1' }),
-    end2: text('图中每个数字都由数据计算得出，改一处数据，插图和视频一起更新', { label: '结尾 2' }),
+    title: text('A dose–response experiment', { label: 'Title' }),
+    subtitle: text('From raw data to a paper figure and an explainer video · ReelGraph demo · illustrative data', { label: 'Subtitle' }),
+    h1: text('1  The assay', { label: 'Heading 1' }),
+    h2: text('2  Dose–response: fits with 95% confidence bands', { label: 'Heading 2' }),
+    h3: text('3  Four groups at one concentration', { label: 'Heading 3' }),
+    h4: text('4  The same data → a journal figure (Nature double column; PDF / SVG / PNG)', { label: 'Heading 4' }),
+    end1: text('Data → fits and tests → paper figure → video', { label: 'Closing 1' }),
+    end2: text('Every number comes from the data: one change updates the figure and the video', { label: 'Closing 2' }),
     methods,
     sweep,
     compare,
     figure1,
     subs: captions(
       [
-        { start: 0.3, end: 3.4, text: '演示：一次药物剂量-反应实验（示意数据）' },
-        { start: 3.8, end: 8.8, text: '肿瘤细胞接种到 96 孔板，RG-7 单药或联合 S 处理 72 小时' },
-        { start: 9.3, end: 13.5, text: '每个浓度 3 个复孔，用 4 参数 logistic 曲线拟合' },
-        { start: 13.5, end: 18.2, text: '加入 S 后曲线左移：达到同样的抑制只需更低的浓度' },
-        { start: 18.8, end: 23.8, text: '1 µM 时比较四组：Welch t 检验，Holm 校正' },
-        { start: 24.3, end: 30.2, text: '同一份数据直接导出期刊插图，数字全部由数据计算' },
-        { start: 30.8, end: 34.3, text: '数据 → 统计 → 插图 → 视频：一处修改，处处更新' },
+        { start: 0.3, end: 3.4, text: 'A drug dose–response experiment (illustrative data)' },
+        { start: 3.8, end: 8.8, text: 'Tumour cells in a 96-well plate, treated with RG-7 alone or with S for 72 h' },
+        { start: 9.3, end: 13.5, text: 'Three wells per dose, fitted with a four-parameter logistic curve' },
+        { start: 13.5, end: 18.2, text: 'With S the curve shifts left: the same inhibition needs a lower dose' },
+        { start: 18.8, end: 23.8, text: 'Four groups at 1 µM: Welch\'s t-tests, Holm correction' },
+        { start: 24.3, end: 30.2, text: 'The same data give the journal figure; every number is computed, none typed' },
+        { start: 30.8, end: 34.3, text: 'Data → statistics → figure → video: change it once, it updates everywhere' },
       ],
-      { label: '字幕' },
+      { label: 'Subtitles' },
     ),
   },
   scenes: {
     intro: scene({
-      label: '片头',
+      label: 'Intro',
       duration: sec(4),
       background: '#10202e',
       layers: {
@@ -58,7 +58,7 @@ export default defineVideo({
       },
     }),
     design: scene({
-      label: '实验设计',
+      label: 'Assay',
       duration: sec(6),
       background: '#ffffff',
       transition: fade,
@@ -68,7 +68,7 @@ export default defineVideo({
       },
     }),
     curve: scene({
-      label: '剂量-反应',
+      label: 'Dose–response',
       duration: sec(10),
       background: '#ffffff',
       transition: fade,
@@ -86,7 +86,7 @@ export default defineVideo({
       },
     }),
     groups: scene({
-      label: '组间比较',
+      label: 'Groups',
       duration: sec(6),
       background: '#ffffff',
       transition: fade,
@@ -96,7 +96,7 @@ export default defineVideo({
       },
     }),
     paper: scene({
-      label: '论文插图',
+      label: 'Paper figure',
       duration: sec(7),
       background: '#ffffff',
       transition: fade,
@@ -107,7 +107,7 @@ export default defineVideo({
       },
     }),
     outro: scene({
-      label: '片尾',
+      label: 'Closing',
       duration: sec(4),
       background: '#10202e',
       transition: fade,

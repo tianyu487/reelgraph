@@ -274,8 +274,10 @@ describe('fits in a diagram', () => {
   it('writes value(uncertainty) and how the uncertainty was obtained', async () => {
     const c = await compiled(asset(noisy));
     const v = c.model.evaluate(0);
-    const text = formatTemplate('γ = {gamma in 1/s:u}；{damp:method}', c.model, v);
-    expect(text).toMatch(/^γ = 0\.4\d\d?\(\d\d?\) 1\/s；不确定度按给定的测量误差计算$/);
+    const text = formatTemplate('γ = {gamma in 1/s:u}; {damp:method}', c.model, v);
+    expect(text).toMatch(/^γ = 0\.4\d\d?\(\d\d?\) 1\/s; uncertainties from the given measurement errors$/);
+    // English by default; method_zh in Chinese
+    expect(formatTemplate('{damp:method_zh}', c.model, v)).toBe('不确定度按给定的测量误差计算');
     const res = c.model.fits.get('damp')!.result(v);
     expect(res.absoluteSigma).toBe(true);
     // the uncertainty printed is the standard error, rounded by the PDG rule

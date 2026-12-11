@@ -88,7 +88,7 @@ export async function exactPageSize(pdfBytes, widthMm, heightMm) {
 
 /** Loads the project's diagrams and draws them (no browser needed). */
 export async function loadFigures({ projectDir, ids = [], at }) {
-  const server = await createProjectServer(projectDir, { middlewareMode: true, hmr: false });
+  const server = await createProjectServer(projectDir, { middlewareMode: true, hmr: false, ws: false });
   try {
     const { renderFigures } = await server.ssrLoadModule(figureModule);
     const project = (await server.ssrLoadModule(path.join(projectDir, 'video.tsx'))).default;
@@ -107,7 +107,7 @@ export async function loadFigures({ projectDir, ids = [], at }) {
 /** `reelgraph values <diagram>`: the diagram's quantities as JSON (for Manim scripts and other tools). */
 export async function runValues({ projectDir, ids = [], at, out }) {
   if (ids.length !== 1) throw new Error('要写一个图示 id，例如 reelgraph values pendulum');
-  const server = await createProjectServer(projectDir, { middlewareMode: true, hmr: false });
+  const server = await createProjectServer(projectDir, { middlewareMode: true, hmr: false, ws: false });
   let result;
   try {
     const { diagramValues } = await server.ssrLoadModule(figureModule);

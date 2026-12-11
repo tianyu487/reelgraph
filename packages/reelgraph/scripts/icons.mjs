@@ -59,7 +59,7 @@ export function searchIndex(entries, words) {
 
 async function loadSanitiser() {
   const { createServer } = await import('vite');
-  const server = await createServer({ configFile: false, root: packageDir, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false } });
+  const server = await createServer({ configFile: false, root: packageDir, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false } });
   try {
     return await server.ssrLoadModule(path.join(packageDir, 'src/core/diagram/icons.ts'));
   } finally {

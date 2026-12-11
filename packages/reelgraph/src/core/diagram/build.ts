@@ -739,7 +739,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       if (tags.length % 2 || tags.some((t, i) => t !== (i % 2 === 0 ? '<i>' : '</i>'))) err(path, '<i> 和 </i> 应成对出现（斜体，如 <i>E. coli</i>）');
     }
     // placeholders (outside formulas) are checked against the model now, filled in when drawing
-    for (const m of parts.filter((_, i) => i % 2 === 0).join(' ').matchAll(/\{([^{}]*)\}/g)) {
+    for (const m of parts.filter((_, i) => i % 2 === 0).join(' ').matchAll(/\{\{|\}\}|\{([^{}]*)\}/g)) {
+      if (m[1] === undefined) continue; // {{ and }}: literal braces
       const name = /^\s*([\p{L}_][\p{L}\p{N}_]*)/u.exec(m[1])?.[1];
       // {map:projection}: the projection of a map frame named map, for the caption
       const fr = name ? (asset.frames?.[name] as { projection?: unknown } | undefined) : undefined;
@@ -751,7 +752,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         if (m[1].trim() !== 'icons:credit') err(path, `占位符 {${m[1]}}：图标只有 {icons:credit}（图标署名）`);
         continue;
       }
-      if (name && !model.quantities.has(name) && !model.fits.has(name) && (asset.objects?.[name] as { type?: string } | undefined)?.type !== 'significance') err(path, `占位符 {${m[1]}} 里的 ${name} 不存在`);
+      if (name && !model.quantities.has(name) && !model.fits.has(name) && (asset.objects?.[name] as { type?: string } | undefined)?.type !== 'significance') err(path, `占位符 {${m[1]}} 里的 ${name} 不存在（{名字} 会被替换成数值；要写花括号本身，写成 {{ 和 }}）`);
       else if (name) collect?.add(name);
     }
     return template;
@@ -765,6 +766,16 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     });
   const escapeBraces = (t: string) => t.replace(/[{}]/g, (c) => c + c);
 
+  /** A size that must be above zero when the figure is drawn (bar and box widths). */
+  const positive = <T extends ((v: Values) => number) | null>(path: string, fn: T): T =>
+    (fn
+      ? (v: Values) => {
+          const x = fn(v);
+          if (!(x > 0)) throw new Error(`${path} 必须大于 0（这里是 ${x}）`);
+          return x;
+        }
+      : null) as T;
+
   /** Lays out one line: plain text in the bundled font, $…$ as formulas. */
   const drawText = (
     template: string,
@@ -774,6 +785,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     out: Out,
     defaults: { anchor?: TextStyle['anchor']; baseline?: TextStyle['baseline']; /** degrees, clockwise on the page (-90 reads upwards, a y axis title) */ rotate?: number } = {},
   ): Box => {
+    if (ts.size !== undefined && !(typeof ts.size === 'number' && ts.size > 0)) throw new Error(`文字大小（size，pt）必须大于 0（这里是 ${ts.size}）`);
     const size = ts.size !== undefined ? ts.size * PT : textSize;
     const weight = ts.weight ?? 400;
     const color = colour(ts.color) ?? colour(style.stroke) ?? '#000000';
@@ -2454,7 +2466,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           const xs = column(`${path}.x`, table, o.x, f.x.dims);
           const ys = column(`${path}.y`, table, o.y, f.y.dims);
           const es = o.yerr !== undefined ? column(`${path}.yerr`, table, o.yerr, f.y.dims, true) : null;
-          const w = scalar(`${path}.width`, o.width, f.x.dims);
+          const w = positive(`${path}.width`, scalar(`${path}.width`, o.width, f.x.dims));
           if (o.dodge !== undefined && o.dodge !== false && !(o.dodge === true && o.offset !== undefined && /·/.test(path)))
             err(`${path}.dodge`, 'dodge: true 和 by 一起用：每组的柱子并排（一组一个 width 宽）');
           // `offset` moves every bar along x (bars of several series side by side: dodged)
@@ -2567,7 +2579,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const table = tables[o.data];
         if (!table) err(`${path}.data`, `没有名为 ${o.data} 的数据`);
         const vals = column(`${path}.column`, table, o.column, f.y.dims);
-        const w = scalar(`${path}.width`, o.width, f.x.dims);
+        const w = positive(`${path}.width`, scalar(`${path}.width`, o.width, f.x.dims));
         const whisker = o.whisker ?? 1.5;
         if (whisker !== 'range' && !(typeof whisker === 'number' && whisker > 0)) err(`${path}.whisker`, "whisker 是正数（几倍四分位距，默认 1.5）或 'range'（最小值到最大值）");
         // the groups: rows of each name in `by`, in the order of `groups`
@@ -2591,6 +2603,13 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               y < ylo - tol || y > yhi + tol ? [`第 ${rowNumber(table, i)} 行（${o.column} = ${table!.columns[o.column].values[i]}）在坐标范围外`] : f.yLog && !(y > 0) ? [`第 ${rowNumber(table, i)} 行 ≤ 0，不能画在对数轴上`] : [],
             );
             if (bad.length) err(path, `${bad.slice(0, 5).join('；')}${bad.length > 5 ? `；另有 ${bad.length - 5} 行` : ''}。请调整坐标系的 range，或检查数据`);
+          }
+          // quartiles of fewer than 5 values say little: suggest showing the values themselves
+          const few = groups.filter((g) => g.rows.length < 5);
+          const shown = Object.values(asset.objects ?? {}).some((x) => x.type === 'points' && (x as { frame?: string }).frame === o.frame && (x as { data?: string }).data?.split('·')[0] === String(o.data).split('·')[0]);
+          if (few.length && !shown) {
+            const nt = `箱线图 ${path.replace(/^objects\./, '')}：${few.map((g) => `${g.name ?? '这一组'}只有 ${g.rows.length} 个值`).join('，')}（少于 5 个），四分位数代表不了分布，建议把每个值画成点（points），或同时画出`;
+            if (!notes.includes(nt)) notes.push(nt);
           }
           const R = ((o.size ?? 2.6) * PT) / 2;
           const showOutliers = o.outliers ?? true;
@@ -2673,7 +2692,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const table = tables[o.data];
         if (!table) err(`${path}.data`, `没有名为 ${o.data} 的数据`);
         const vals = column(`${path}.column`, table, o.column, f.y.dims);
-        const w = scalar(`${path}.width`, o.width, f.x.dims);
+        const w = positive(`${path}.width`, scalar(`${path}.width`, o.width, f.x.dims));
         const STATS = ['mean-sd', 'mean-sem', 'mean-ci95', 'median-iqr'];
         if (!STATS.includes(o.stat)) err(`${path}.stat`, `stat 写 ${STATS.join('、')} 之一（图注里要写明是哪一种）`);
         const groups = groupRows(path, o, table, vals);

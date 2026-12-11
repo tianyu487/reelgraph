@@ -15,7 +15,7 @@ const stripAnsi = (s) => String(s).replace(/\u001b\[[0-9;]*m/g, '');
 
 /** @returns {Promise<{ errors: string[], warnings: string[], summary: string }>} */
 export async function checkFolder(projectDir) {
-  const server = await createProjectServer(projectDir, { middlewareMode: true, hmr: false });
+  const server = await createProjectServer(projectDir, { middlewareMode: true, hmr: false, ws: false });
   try {
     let patch = {};
     try {

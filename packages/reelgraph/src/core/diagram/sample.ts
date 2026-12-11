@@ -4,8 +4,8 @@
  *
  * Each segment is accepted only when the curve at three interior points
  * (¼, ½, ¾) lies within the tolerance of the chord; otherwise it is split.
- * Where the function fails (NaN, a thrown error) or keeps jumping at the finest
- * level, the path is broken instead of drawing a false vertical line.
+ * Where the function fails (NaN, a thrown error) or jumps (tan at π/2, floor, a
+ * step), the path is broken instead of drawing a false vertical line.
  */
 export type CurveFn = (u: number) => readonly [number, number] | null;
 
@@ -20,6 +20,14 @@ function distToChord(p: readonly [number, number], a: readonly [number, number],
   let s = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2;
   s = Math.max(0, Math.min(1, s));
   return Math.hypot(p[0] - (a[0] + s * dx), p[1] - (a[1] + s * dy));
+}
+
+/** Whether p projects onto the chord a–b within 2 % of one of its ends. */
+function atAnEnd(p: readonly [number, number], a: readonly [number, number], b: readonly [number, number]): boolean {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const s = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy);
+  return s < 0.02 || s > 0.98;
 }
 
 const safe = (f: CurveFn, u: number): readonly [number, number] | null => {
@@ -64,7 +72,11 @@ export function sampleCurve(f: CurveFn, a: number, b: number, tolerance: number)
       return;
     }
     const dev = Math.max(distToChord(pm, p0, p1), distToChord(q1, p0, p1), distToChord(q3, p0, p1));
-    if (dev <= tolerance) return; // the chord p0–p1 is good enough
+    // a jump (floor, a step, if): every interior point sits at one end of a long chord, so the chord "fits"
+    // once the interval is narrower than the tolerance. Such a chord is refined to the finest level and
+    // then broken: a discontinuity is not joined by a vertical line.
+    const jump = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > 100 * tolerance && [q1, pm, q3].every((q) => atAnEnd(q, p0, p1));
+    if (dev <= tolerance && !jump) return; // the chord p0–p1 is good enough
     if (depth >= MAX_DEPTH) {
       // still not converging at the finest level: a jump (tan at π/2). Break here.
       if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > 100 * tolerance) {

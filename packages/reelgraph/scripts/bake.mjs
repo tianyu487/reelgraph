@@ -84,7 +84,7 @@ export async function bake({ projectDir, load, invalidate, dryRun = false }) {
 /** `reelgraph bake [--dry-run]` */
 export async function runBake({ projectDir, dryRun = false }) {
   const { createProjectServer } = await import('./vite-config.mjs');
-  const server = await createProjectServer(projectDir, { middlewareMode: true, hmr: false });
+  const server = await createProjectServer(projectDir, { middlewareMode: true, hmr: false, ws: false });
   try {
     const result = await bake({
       projectDir,

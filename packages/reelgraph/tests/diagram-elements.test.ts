@@ -510,3 +510,29 @@ describe('legend anchored at its middle', () => {
     near(t.box.x0, 50 - w / 2 + 7.5);
   });
 });
+
+describe('final round: edges found by simulated use', () => {
+  it('a jump in a plotted function breaks the curve: no vertical riser (floor, if)', async () => {
+    const s = await build({ l: plot({ frame: 'p', fn: 'floor(x)', range: [0, 5] }) });
+    const d = s.items.find((i) => i.id === 'l')!.d!;
+    const pieces = d.split('M').filter(Boolean).map((q) => nums(q));
+    expect(pieces.length).toBe(5);
+    // every piece is flat (one y), and ends within 0.01 mm before the next integer's x
+    pieces.forEach((q, k) => {
+      const ys = q.filter((_, i) => i % 2 === 1);
+      expect(Math.max(...ys) - Math.min(...ys)).toBe(0);
+      near(ys[0], 50 - (40 * k) / 6);
+      expect(10 + 12 * (k + 1) - q[q.length - 2]).toBeLessThan(0.01);
+    });
+    // a steep but continuous curve stays one piece
+    const t = await build({ l: plot({ frame: 'p', fn: '3 + 2.9 * tanh(200 * (x - 2))', range: [0, 5] }) });
+    expect(t.items.find((i) => i.id === 'l')!.d!.split('M').filter(Boolean).length).toBe(1);
+  });
+  it('sizes that must be positive are refused; literal braces are {{ }}', async () => {
+    expect(await problems({ l: label({ at: ['10 mm', '10 mm'], text: 'x', size: 0 }) })).toMatch(/必须大于 0/);
+    expect(await problems({ b: bars({ frame: 'p', data: 't', x: 'x', y: 'y', width: -0.5 }) })).toMatch(/width 必须大于 0/);
+    expect(await problems({ l: label({ at: ['10 mm', '10 mm'], text: 'set {a, b}' }) })).toMatch(/写成 \{\{ 和 \}\}/);
+    const s = await build({ l: label({ at: ['10 mm', '10 mm'], text: 'set {{a, b}}' }) });
+    expect(s.items.find((i) => i.id === 'l' && i.text)!.text!.content).toBe('set {a, b}');
+  });
+});

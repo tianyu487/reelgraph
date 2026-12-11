@@ -2501,7 +2501,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       case 'histogram': {
         if (f.xLog) err(path, '对数 x 轴上柱子没有固定的宽度；请用线性 x 轴');
         const fill = bandFill(o as unknown as Style);
-        const stroke = o.stroke ? strokeStyle({ ...(o as unknown as Style), width: (o as { lineWidth?: number }).lineWidth }) : null;
+        // a bar's `width` is its size on the axis (line width: `lineWidth`); a histogram's bins hold that, so its `width` is the line width
+        const stroke = o.stroke ? strokeStyle(o.type === 'bars' ? { ...(o as unknown as Style), width: (o as { lineWidth?: number }).lineWidth } : (o as unknown as Style)) : null;
         // bars as [x0, x1, y] in SI, computed when drawn (widths and bins can depend on parameters)
         let bars: ((v: Values) => { x0: number; x1: number; y: number; err?: number; base?: number }[]) | null = null;
         const base = o.type === 'bars' && o.base !== undefined ? scalar(`${path}.base`, o.base, f.y.dims) : () => (f.yLog ? f.yRange![0] : 0);

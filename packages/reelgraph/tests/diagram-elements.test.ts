@@ -715,3 +715,18 @@ describe('second retest round', () => {
     expect([...c.errors, ...buildFigure(c).errors].join('\n')).toMatch(/都写成 "0"，读不出数值/);
   });
 });
+
+describe('second retest round: a histogram keeps its own line width', () => {
+  it('histogram width: 0.25 draws 0.25 pt outlines (its bins hold the bin width)', async () => {
+    const c = compileDiagram(diagram({ label: 't', size: { width: 100, height: 60, unit: 'mm' },
+      data: { d: csv('v\n1\n1.5\n2.5\n', { columns: { v: 'mm' }, source: 't' }) },
+      frames: { q: frame({ box: [14, 4, 71, 44], x: { range: [0, '4 mm'] }, y: { range: [0, 3] } }) },
+      objects: { h: histogram({ frame: 'q', data: 'd', column: 'v', bins: { from: '0 mm', to: '4 mm', width: '1 mm' }, fill: '#9ecae1', stroke: 'blue', width: 0.25 }) } }));
+    expect(c.errors).toEqual([]);
+    await prepareDiagram(c);
+    const s = buildFigure(c);
+    const widths = s.items.filter((i) => i.id === 'h' && i.stroke && i.stroke !== 'none').map((i) => i.width);
+    expect(widths.length).toBeGreaterThan(0);
+    for (const w of widths) expect(Math.abs(w! - (0.25 * 25.4) / 72)).toBeLessThan(1e-9);
+  });
+});

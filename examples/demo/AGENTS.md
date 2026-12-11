@@ -113,8 +113,38 @@ Scientific figures are data, not code: `diagram({...})` from `reelgraph/diagram`
 (`assets: { fig }`, `layer('fig', box)`) and exported with `npx reelgraph figure`. Do not draw
 figures with your own SVG or components: the diagram engine checks units and geometry, yours would not.
 
+A complete small diagram (a file `figs/decay.ts`, registered as `assets: { decay }`):
+
+```ts
+import { axes, csv, diagram, fit, frame, label, plot, points } from 'reelgraph/diagram';
+import raw from '../data/decay.csv?raw';
+
+export const decay = diagram({
+  label: 'Decay',                                   // its name in the editor
+  size: { width: 89, height: 60, unit: 'mm' },      // the page; in a video it is scaled to fit the layer box
+  style: { textSize: 7 },                           // default 9 pt; axis numbers, titles and legends are 1 pt smaller
+  alt: 'Signal against time with an exponential fit.',
+  data: { run: csv(raw, { columns: { t: 's', y: 'mV', sy: 'mV' }, source: 'measured 2026-01-12' }) },
+  fits: { f: fit({ data: 'run', x: 't', y: 'y', sigma: 'sy', model: 'A * exp(-t / tau)', params: { A: '5 mV', tau: '2 s' } }) },
+  frames: { p: frame({ box: [14, 4, 71, 44], x: { range: [0, '10 s'] }, y: { range: [0, '6 mV'] } }) },
+  objects: {
+    ax: axes({ frame: 'p', x: { unit: 's', title: 'Time (s)' }, y: { unit: 'mV', title: 'Signal (mV)' } }),
+    pts: points({ frame: 'p', data: 'run', x: 't', y: 'y', yerr: 'sy', fill: 'blue' }),
+    curve: plot({ frame: 'p', fit: 'f', stroke: 'orange' }),
+    result: label({ frame: 'p', at: ['9.5 s', '5.5 mV'], text: 'τ = {tau in s:u}', anchor: 'end' }),
+    note: label({ at: ['14 mm', '57 mm'], text: '{f:method_en}', size: 6, anchor: 'start' }),  // a point on the page
+  },
+});
+```
+
+More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tianyu487/reelgraph/tree/main/examples/figures .
+
 - Every length, time, force… carries a unit: `'2 cm'`, `'9.8 m/s^2'`, `'30 deg'`. A bare number is
-  an error except 0. On the page (no `frame`) lengths are `mm`. Multiplication is explicit (`2 * x`).
+  an error except 0. On the page (no `frame`) points and lengths are written with `mm` (`at: ['14 mm', '57 mm']`);
+  only `size`, a frame's `box` / `origin` / `gap` and a node's or icon's `width` / `height` are bare numbers in mm.
+  Multiplication is explicit (`2 * x`). Natural log is `ln`, base 10 `log10`. An axis `title` is printed as written:
+  include the unit yourself. Colours must exist (palette names, CSS names, `#rrggbb`); `stroke` colours lines and
+  arrows, `color` text.
 - `params: { k: param(20, 'N/m', { min, max, label }) }`, `derived: { omega: 'sqrt(k / m)' }`;
   `t` is the time in seconds (the video's time; `at` sets it for the exported figure).
 - `frames: { lab: frame({ origin: [x_mm, y_mm], scale: '1 cm = 7 mm', yUp: true }) }`. With
@@ -140,7 +170,8 @@ figures with your own SVG or components: the diagram engine checks units and geo
   (the editor and `reelgraph figure` both do). Give every parameter a check depends on a `min`
   and `max` that the figure is really valid for; if the range scan reports a combination, narrow
   the range or fix the figure. Physical constants that must not change get `fixed: true`.
-- `param(value, unit, …)` values and ranges are literals (the editor writes dragged values back);
+- `param(value, unit, …)` values and ranges are literals (edits made in the editor are kept in `canvas.json` on top of
+  the code — `check`, `figure` and `render` all use them — until they are baked into the code);
   anything computed goes in `derived`. `drag: 'A'` on an object says which parameter dragging it changes.
 - `snapshots: { at: ['0 s', 'T/4', 'T/2'] }` makes the static export a strobe figure of those moments.
 - Differential equations: `odes: { swing: ode({ init: { theta: 'theta0', omega: '0 rad/s' }, rates:
@@ -192,6 +223,8 @@ figures with your own SVG or components: the diagram engine checks units and geo
   icons `width` is a size: their line width is `lineWidth`.
 - Text, insets and letters: `<i>E. coli</i>` sets a run in italic (species and gene names; tags must pair).
   `label` and category names take '\n' for more lines; `label({ …, rotate: 90 })` turns text counter-clockwise.
+  A label of several lines is centred on `at` vertically unless `baseline: 'top'` (first line's top at `at`) or
+  `'bottom'` is given. `directLabels({ …, gap: 3 })` moves names away from the curve ends when they meet the box edge.
   Units take SI prefixes (`µM`, `nT`, `MW`, `fF`), `M` is mol/L, `sr` the steradian, and a unit may start with a power
   of ten for scaled columns (`'10^-10 A m^2'`).
   Tick numbers group thousands with `format: ','` on a plot axis (keeps the step's decimals) or a leading comma
@@ -217,7 +250,12 @@ figures with your own SVG or components: the diagram engine checks units and geo
   value, a range, a column or axis unit, never inside a compound unit, and tick steps and error columns (differences)
   are written in K. `step(x)` (1/2 at 0), `if(c, a, b)`, `piecewise(c1, v1, …, else)`, `sinh`/`cosh`/`tanh` and inverses.
   A fitted value with its 95% confidence interval: `{k in unit:ci}` ('ci99', 'b' brackets, 'r' the range only,
-  'v' the value at the interval's rounding), Student's t with the fit's degrees of freedom.
+  'v' the value at the interval's rounding): Student's t with the fit's degrees of freedom when the uncertainties are
+  scaled by the residuals (no `sigma`), the normal quantile when `sigma` is given (as for bands). Without `sigma`,
+  `<fit>_chi2` is the residual sum of squares and `<fit>_redchi2` the residual variance (they carry y's unit squared),
+  not a χ². `{f:method}` writes how the uncertainties were obtained in Chinese, `{f:method_en}` in English (also
+  `{sig:method_en}` for a `significance` object). `{k in µM:#u}` is the value with its uncertainty without the unit
+  (for a table whose header has it). A quantity declared in `deg` or `%` prints in that unit (`{theta:.1f}` → 25.0°).
 - Automatic checks also fail when an inset covers data of the frame it is in; colour warnings only compare series
   in the same plot area or legend.
 - Formulas `$…$` are set in the text font by default (italic symbols, upright digits and `\mathrm{}`, Greek lower
@@ -244,13 +282,17 @@ figures with your own SVG or components: the diagram engine checks units and geo
   thinned and noted), `mapScale({ frame, at: ['-9 deg', '44.5 deg'], length: '500 km' })` (true along the parallel
   through `at`; the check notes how much the scale changes over the map — say in the caption where it holds), and
   `{map:projection}` in any text writes frame `map`'s projection and parameters for the caption.
-  Your own GeoJSON goes in `geodata: { name: json }`; see examples/figures/map.ts.
+  Your own GeoJSON goes in `geodata: { name: json }`; see `map.ts` in https://github.com/tianyu487/reelgraph/tree/main/examples/figures .
 - Gradients (schematics only): `rect({ …, fill: { gradient: ['#2166ac', '#b2182b'], space: 'object' } })`, or on a
   line/arrow's `stroke` with `from`/`to` points; points, bars, bands, heat maps refuse them (values go through a colour
   map). Colour maps: viridis, cividis, magma, coolwarm, gray, turbo; jet only with `acknowledge: 'rainbow'`.
 - 3-D schematics: `scene3d({ origin, scale: '1 cm = 10 mm', view: 'isometric', parts: { name: { shape: 'box' |
   'cylinder' | 'cone' | 'disc', …, color, explode: [dx, dy, dz] } }, lines })` with `touch3d`, `apart3d`, `inside3d`
-  checks (`apart3d(scene, parts, 'k >= 0.9')` checks only while exploded); see examples/figures/explode.ts. A box
+  checks (`apart3d(scene, parts, 'k >= 0.9')` checks only while exploded); see `explode.ts` in https://github.com/tianyu487/reelgraph/tree/main/examples/figures . In `isometric`, lengths along x, y and z are drawn at 0.8165 × the scale
+  (+x to the lower left, +y to the lower right, z up); circles keep their true major axis. A cylinder's or cone's `at` is
+  the centre of its start face, a disc's `at` its centre. `touch3d(scene, a, b, tolerance?)` tests the assembled state;
+  `apart3d` tests that the parts do not overlap on the page. A line moves with a part's explode offset when it
+  names it (`lines: { l: { points, part: 'name' } }`); `marks` are fixed points: write the offset into their coordinates. A box
   turns about any direction (`rotate: { axis: [1, 1, 0], angle: '30 deg' }`, or a list applied in order), a cylinder,
   cone or disc may point along `[x, y, z]`; a line with `layer: 'depth'` is hidden where a solid is in front of it.
   Solids must not intersect; a part cannot sit inside a hole yet, and there are no 3-D data plots.
@@ -330,7 +372,13 @@ figures with your own SVG or components: the diagram engine checks units and geo
   `layer('osc', { ...box, time: { from: 0, speed: 0.5 } })` (speed 0.5 = half speed; default
   from the diagram's `at`, speed 1). Parameters can be animated with the layer's keyframes, in
   each parameter's own unit: `keyframes: { 0: { params: { A: 0 } }, 60: { params: { A: 0.03 }, ease: 'outCubic' } }`.
-  Keyframed values must stay inside the parameter's min–max.
+  Keyframed values must stay inside the parameter's min–max (outside is an error). The layer's time must stay inside
+  what the diagram can draw (an ODE's `to`, the axis ranges): the check tries every moment, and `render` stops on a
+  frame that cannot be drawn. A diagram layer paints its whole page (white by default): to stack diagram layers (a
+  figure that builds up), give the upper ones `style: { background: 'transparent' }`. To mark the current state on a
+  curve, draw it from the model: a `points`-like dot is `circle({ center: 'stem.end', r: '1 mm' })` on the page at the
+  end of a `line` in the plot frame from `['t', 0]` to `['t', 'theta']`, or a vertical `line` at `t`.
+  `$…$` formulas work inside diagrams only, not in `text(...)` assets.
 - After you change code, the project check (`npx reelgraph check`) runs every diagram's checks at its
   static time, over every parameter range and over the time each layer shows it (with its speed and
   keyframes). It reports failures with the parameter values or the time; fix the ranges or the figure.
@@ -378,10 +426,16 @@ until it passes (exit code 0):
 npx reelgraph check   # loads video.tsx like the editor, draws every scene, runs every diagram check
 ```
 
-Then, as needed:
+Always run the type check too: `check` does not read types, and a misspelt option (`markr`, `colour`) is only
+caught there.
 
 ```bash
 npm run typecheck
+```
+
+Then, as needed:
+
+```bash
 npm run render     # writes out/video.mp4 and out/video.srt
 npx reelgraph figure --strict   # if the project has diagrams: exports them, fails on any check
 ```

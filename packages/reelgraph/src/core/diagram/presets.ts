@@ -159,7 +159,7 @@ export function checkPreset(key: string, scene: Scene, textMode: 'outline' | 'fo
     const small = Math.min(...sizes);
     const big = Math.max(...sizes);
     if (p.text.min !== undefined && small < p.text.min - 1e-6) out.push(`${p.name}：文字不小于 ${p.text.min} pt，最小的是 ${small} pt`);
-    if (p.text.max !== undefined && big > p.text.max + 1e-6) out.push(`${p.name}：文字不大于 ${p.text.max} pt，最大的是 ${big} pt`);
+    if (p.text.max !== undefined && big > p.text.max + 1e-6) out.push(`${p.name}：文字不大于 ${p.text.max} pt，最大的是 ${big} pt（图里的默认字号是 9 pt：写 style: { textSize: ${p.text.max} }，个别对象用 size 调）`);
   }
   const widths = scene.items.filter((i) => !i.aux && i.stroke && i.stroke !== 'none' && i.width).map((i) => i.width! / PT);
   if (p.line && widths.length) {

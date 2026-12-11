@@ -181,6 +181,14 @@ export const PALETTE: Record<string, string> = {
   gray: '#767676',
 };
 const colour = (c: string | undefined) => (c ? (PALETTE[c] ?? c) : undefined);
+/** CSS colour names (CSS Color Module Level 4), for telling a typo ('bleu') from a colour. */
+const CSS_COLOURS = new Set(
+  ('aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen none transparent currentcolor').split(' '),
+);
+/** Whether a string is a colour the figure can paint: a palette name, a CSS name, #hex or rgb()/hsl(). */
+export const isColour = (c: string) =>
+  c in PALETTE || CSS_COLOURS.has(c.toLowerCase()) || /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c) || /^(rgb|rgba|hsl|hsla)\([^()]+\)$/i.test(c) || /^url\(#/.test(c);
+
 /** The stand-in colour of what a gradient paints, replaced by the gradient after drawing (gradient objects take no other colour). */
 const GRADIENT_STANDIN = '#fe01fd';
 
@@ -512,6 +520,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     }
     return a as AxisRange;
   };
+  /** Frames that could not be made: their own error is enough, objects in them say nothing more. */
+  const failedFrames = new Set<string>();
   for (const [name, raw] of Object.entries(asset.frames ?? {})) {
     try {
       // a map frame (projection) is made as it is; plot frames take shared axes first
@@ -519,6 +529,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       else frames.set(name, makeFrame('box' in raw ? { ...raw, x: sameAxis(name, 'x'), y: sameAxis(name, 'y') } : raw));
     } catch (e) {
       err(`frames.${name}`, e instanceof Error ? e.message : String(e));
+      failedFrames.add(name);
     }
   }
 
@@ -568,7 +579,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
 
   const frameOf = (path: string, name: string | undefined): Frame | null => {
     const f = frames.get(name ?? 'page');
-    if (!f) err(`${path}.frame`, `没有名为 ${name} 的坐标系`);
+    if (!f && !failedFrames.has(name ?? '')) err(`${path}.frame`, `没有名为 ${name} 的坐标系（有：${[...frames.keys()].join('、')}）`);
     return f ?? null;
   };
 
@@ -1705,8 +1716,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             out.anchor('tip', at(L / 2, depth));
             if (text !== null) {
               const t = at(L / 2, depth + gap);
-              if (vertical) drawText(text, v, t, o, out, { anchor: 'middle', baseline: 'bottom', rotate: o.side === 'left' ? -90 : 90 });
-              else drawText(text, v, t, o, out, { anchor: 'middle', baseline: o.side === 'above' ? 'bottom' : 'top' });
+              if (vertical) drawLines(text, v, t, o, out, { anchor: 'middle', baseline: 'bottom', rotate: o.side === 'left' ? -90 : 90 });
+              else drawLines(text, v, t, o, out, { anchor: 'middle', baseline: o.side === 'above' ? 'bottom' : 'top' });
             }
           };
         break;
@@ -1815,7 +1826,13 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               out.item({ ...st, d: `M${n(p0[0])} ${n(p0[1])}A${n(R)} ${n(R)} 0 ${large} ${sweep} ${n(p1[0])} ${n(p1[1])}`, fill: 'none' });
               out.extend(pts, 0);
               out.anchor('at', [cx, cy]);
-              if (text) drawText(text, v, at((t0 + t1) / 2, R + 2.2), o, out, { anchor: 'middle' });
+              if (text) {
+                // outside the arc on the bisector, its box 0.8 mm clear of the arc however wide the text is
+                const probe = drawText(text, v, [0, 0], o, quietOut, { anchor: 'middle', baseline: 'middle' });
+                const tm = (t0 + t1) / 2;
+                const half = (Math.abs(Math.cos(tm)) * (probe.x1 - probe.x0)) / 2 + (Math.abs(Math.sin(tm)) * (probe.y1 - probe.y0)) / 2;
+                drawText(text, v, at(tm, R + 0.8 + half), o, out, { anchor: 'middle', baseline: 'middle' });
+              }
             }
           };
         break;
@@ -1917,7 +1934,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             out.anchor('end', q);
             if (text) {
               const top = vertical ? (p[1] < q[1] ? p : q) : p[0] > q[0] ? p : q;
-              drawText(text, v, vertical ? [top[0], top[1] - 1.2] : [top[0] + 1.2, top[1]], o, out, vertical ? { anchor: 'middle', baseline: 'bottom' } : { anchor: 'start' });
+              drawLines(text, v, vertical ? [top[0], top[1] - 1.2] : [top[0] + 1.2, top[1]], o, out, vertical ? { anchor: 'middle', baseline: 'bottom' } : { anchor: 'start' });
             }
           };
         break;
@@ -1947,7 +1964,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             out.anchor('end', q);
             const mid: [number, number] = [(p[0] + q[0]) / 2 + nx * 1.2, (p[1] + q[1]) / 2 + ny * 1.2];
             out.anchor('mid', mid);
-            if (text) drawText(text, v, mid, o, out, { anchor: 'middle', baseline: Math.abs(nx) > Math.abs(ny) ? 'middle' : 'bottom' });
+            if (text) drawLines(text, v, mid, o, out, { anchor: 'middle', baseline: Math.abs(nx) > Math.abs(ny) ? 'middle' : 'bottom' });
           };
         break;
       }
@@ -3586,7 +3603,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           draw = (v, an, out) => {
             const target = to(v, an);
             const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
-            const probe = drawText(text, v, [0, 0], o, quiet, { anchor: 'start', baseline: 'top' });
+            const probe = drawLines(text, v, [0, 0], o, quiet, { anchor: 'start', baseline: 'top' });
             const tw = probe.x1 - probe.x0;
             const th = probe.y1 - probe.y0;
             // a candidate: the arrow from its tail to 0.6 mm short of the target, the text beyond the tail
@@ -3653,7 +3670,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             ];
             out.item({ d: polyline(hd, true), fill: st.stroke, stroke: 'none' });
             out.extend([best.tail, best.head], 0.3);
-            drawText(text, v, [best.box.x0, best.box.y0], o, out, { anchor: 'start', baseline: 'top' });
+            drawLines(text, v, [best.box.x0, best.box.y0], o, out, { anchor: 'start', baseline: 'top' });
             out.anchor('tail', best.tail);
             out.anchor('head', best.head);
           };
@@ -4392,6 +4409,19 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       continue;
     }
     const o = obj as DiagramObject;
+    // colours and marker names that do not exist would be painted black or as circles without a word
+    for (const key of ['fill', 'stroke', 'color', 'edge'] as const) {
+      const v = (o as Record<string, unknown>)[key];
+      if (typeof v === 'string' && !isColour(v)) err(`${path}.${key}`, `"${v}" 不是颜色：写调色板里的名字（${Object.keys(PALETTE).join('、')}）、CSS 颜色名或 #rrggbb`);
+    }
+    for (const key of ['colors', 'fills'] as const) {
+      const m = (o as Record<string, unknown>)[key];
+      if (m && typeof m === 'object') for (const [g, v] of Object.entries(m)) if (typeof v === 'string' && !isColour(v)) err(`${path}.${key}.${g}`, `"${v}" 不是颜色：写调色板里的名字（${Object.keys(PALETTE).join('、')}）、CSS 颜色名或 #rrggbb`);
+    }
+    {
+      const mk = (o as { marker?: unknown }).marker;
+      if (mk !== undefined && !(typeof mk === 'string' && (MARKERS as readonly string[]).includes(mk))) err(`${path}.marker`, `没有 ${JSON.stringify(mk)} 这种标记，可用的有：${MARKERS.join('、')}`);
+    }
     const f = frameOf(path, o.frame);
     onMap = !!f?.map;
     if (!f) continue;
@@ -4415,7 +4445,12 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         else if (!f.box) err(`${path}.horizontal`, '横向只用于数据坐标系（plot frame）');
       }
       const g = horizontal === true && f.box && ['bars', 'boxplot', 'summary'].includes(oc.type) ? swapFrame(f) : f;
-      draw = compileShape(path, oc as Shape, g, deps, strokeStyle((SIZED.has(oc.type) ? { ...oc, width: (oc as { lineWidth?: number }).lineWidth } : oc) as Style));
+      try {
+        draw = compileShape(path, oc as Shape, g, deps, strokeStyle((SIZED.has(oc.type) ? { ...oc, width: (oc as { lineWidth?: number }).lineWidth } : oc) as Style));
+      } catch (e) {
+        // something this frame cannot give (a length on a map, …): the object's error, not a crash of the check
+        err(path, e instanceof Error ? e.message : String(e));
+      }
     }
     if (draw && grad) draw = paintGradient(id, draw, grad);
     collect = null;
@@ -4877,7 +4912,7 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
         if (!o.aux) scene.panelLabels!.push({ ...l, size: Math.round(l.size * 1000) / 1000 });
       },
       text: (t) => {
-        if (!o.aux) scene.texts!.push({ id: o.id, ...t });
+        if (!o.aux) scene.texts!.push({ id: o.id, ...t, order: scene.items.length });
       },
       anchor: (name, p) => {
         scene.anchors[`${o.id}.${name}`] = p;

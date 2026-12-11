@@ -250,3 +250,23 @@ here is done yet; the ranking by replicas is in `REPLICAS.md`.
   this commit or with the code before this round: the layout already counts an inset's drawing in its parent's
   cell (`measureMargins`), r13 now has no top margin and passes, and `tests/diagram-layout.test.ts` (inset frames)
   checks the case; the failure was probably an intermediate state of r13.
+
+
+# Final round before the demo (blind tests, 0.7.0)
+
+Three agents used a new project with only its AGENTS.md and skill (data figures, schematics/maps/3-D, videos).
+What they found wrong is fixed in 0.7.0 (CHANGELOG.md). Left open, by design or for later:
+
+- No correlation coefficient R / R² from a fit; no "value ± uncertainty" form (only 0.251(26)).
+- `dodge` is for `bars` only: `summary({ bars: true })`, `points` and `significance` side by side need typed positions; no jitter.
+- No single axis title shared across panels; default ticks on a broken axis are sparse.
+- Error bars of a `by` group are black, not the group's colour; `summary` bars have no outline but their legend sample has.
+- No per-object reveal or opacity over time inside one diagram (a build-up needs stacked transparent layers); plot axis
+  ranges cannot be keyframed.
+- A formula mixing the text-font subset with a TeX fallback (`\sum`) is set in two fonts.
+- `callout` with `dir: 'auto'` can land on a graticule line (the check then fails; shorten or place by hand).
+- `vector` text cannot always be placed clear of a surface; timeline `events` over `intervals` at the same y touch.
+- No circuit symbols; two elbow connectors from one node do not share a trunk; no parameter override on the command line.
+- `{R in ohm}` prints "ohm" (write Ω), `uF` prints "uF" (write µF).
+- Unknown option names (`markr`) are only caught by the type check, not by `check`.
+- Messages, `--help` and the editor are in Chinese only.

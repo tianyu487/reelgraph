@@ -93,7 +93,7 @@ function digitsFor(x: number, spec: { kind: 'f' | 'g'; n: number }): string {
 
 const SUPER: Record<string, string> = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
 /** The SI unit of a dimension as a unit string the parser reads: 'm^2 kg s^-2'. */
-const siText = (dims: readonly number[]) =>
+export const siText = (dims: readonly number[]) =>
   ['m', 'kg', 's', 'A', 'K', 'mol', 'cd']
     .flatMap((b, i) => (dims[i] ? [dims[i] === 1 ? b : `${b}^${dims[i]}`] : []))
     .join(' ');

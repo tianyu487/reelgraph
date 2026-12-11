@@ -221,8 +221,11 @@ function makeBoxFrame(spec: BoxFrameSpec): Frame {
   if (![bx, by, bw, bh].every(Number.isFinite) || !(bw > 0) || !(bh > 0)) throw new FrameError('box 应是 [左, 上, 宽, 高]（mm），宽和高为正数');
   const axis = (name: 'x' | 'y', a: AxisRange | undefined, len: number) => {
     if (!a || !Array.isArray(a.range) || a.range.length !== 2) throw new FrameError(`${name}.range 应写成 [下限, 上限]，例如 ['0 s', '2 s']`);
-    const lo = constantQuantity(a.range[0]);
-    const hi = constantQuantity(a.range[1]);
+    let lo = constantQuantity(a.range[0]);
+    let hi = constantQuantity(a.range[1]);
+    // a bare 0 takes the other end's unit: range: [0, '5 V']
+    if (a.range[0] === 0) lo = { ...lo, dims: hi.dims };
+    else if (a.range[1] === 0) hi = { ...hi, dims: lo.dims };
     if (!dimsEqual(lo.dims, hi.dims)) throw new FrameError(`${name}.range 两端的单位不一致：${describeDims(lo.dims)} 和 ${describeDims(hi.dims)}`);
     if (!(hi.value > lo.value)) throw new FrameError(`${name}.range 要从小到大`);
     if (a.log && !(lo.value > 0)) throw new FrameError(`${name} 是对数轴，range 必须是正数（这里下限是 ${lo.value}）`);
@@ -402,7 +405,7 @@ export function mapAspect(spec: Pick<MapFrameSpec, 'projection' | 'lon' | 'lat'>
 }
 
 const noMapLength = (): number => {
-  throw new FrameError('地图上没有固定的长度比例（随位置变化）：在这里只能画点、线和区域');
+  throw new FrameError('地图上没有固定的长度比例（随位置变化）：在这里只能画点（points）、线和区域；要画一个圆点，用 points 或把圆画在页面上（不写 frame，center 用对象的锚点）');
 };
 
 /** A map frame placed in `box` (see MapFrameSpec). */

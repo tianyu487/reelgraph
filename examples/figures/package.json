@@ -1,6 +1,6 @@
 {
   "name": "reelgraph-figures",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "Parametric diagrams: figures for papers and the same figures in a video.",
@@ -11,6 +11,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "reelgraph": "^0.6.0"
+    "reelgraph": "^0.7.0"
   }
 }

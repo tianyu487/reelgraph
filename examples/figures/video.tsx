@@ -56,7 +56,7 @@ export default defineVideo({
     slope: scene({ label: '斜面受力', duration: sec(3), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('incline', full) } }),
     apparatus: scene({ label: '斜轨与光电门', duration: sec(3), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('track', full) } }),
     // the pendulum swings in real time, from its own t = 0
-    swing: scene({ label: '大角度单摆', duration: sec(4), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('pendulum', full) } }),
+    swing: scene({ label: '大角度单摆', duration: sec(4), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('pendulum', { ...full, time: { from: 0 } }) } }),
     fit: scene({ label: '阻尼振动拟合', duration: sec(3), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('fitting', full) } }),
     bodePlot: scene({ label: '伯德图', duration: sec(2), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('bode', full) } }),
     hist: scene({ label: '直方图', duration: sec(2), background: '#ffffff', transition: { type: 'fade' }, layers: { figure: layer('histogram', full) } }),

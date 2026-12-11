@@ -22,6 +22,8 @@ export interface TextRecord {
   id: string;
   box: Box;
   content: string;
+  /** How many items were drawn before this text (its place in the drawing order). */
+  order?: number;
 }
 
 type Seg = [number, number, number, number];
@@ -153,7 +155,7 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
   const covers = scene.items
     .map((i: Item, order) => ({ i, order }))
     .filter(({ i }) => i.d && !i.text && !i.aux && shiftOf(i.transform) && isOpaque(i.fill) && (i.opacity ?? 1) >= 1 && !/[ACQS]/i.test(i.d))
-    .map(({ i, order }) => ({ order, segs: segsOf(i) }))
+    .map(({ i, order }) => ({ id: i.id, order, segs: segsOf(i) }))
     .filter((c) => c.segs.length >= 3);
   const inside = (x: number, y: number, segs: Seg[]) => {
     let odd = false;
@@ -179,6 +181,16 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
     if (t.box.x0 < -0.05 || t.box.y0 < -0.05 || t.box.x1 > scene.width + 0.05 || t.box.y1 > scene.height + 0.05) {
       found.push(`${name(t)} 超出画幅`);
       continue;
+    }
+    // an opaque shape drawn after the text, over all of it: the text is not seen at all
+    if (t.order !== undefined) {
+      const over = covers.find(
+        (c) => c.id !== t.id && !exempt.has(c.id) && c.order >= t.order! && [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].every(([x, y]) => inside(x, y, c.segs)) && !c.segs.some((g) => segmentHitsBox(g, b)),
+      );
+      if (over) {
+        found.push(`${name(t)} 被后画的 ${over.id} 盖住，看不见（把文字写在它后面，或给它写透明的 fill）`);
+        continue;
+      }
     }
     const crossing = new Set<string>();
     for (const s of strokes) {
@@ -645,4 +657,15 @@ export function iconAudit(icons: { name: string; title: string; license: string;
   const sa = icons.filter((i) => LICENCES[i.license]?.shareAlike);
   if (sa.length) notes.push(`图标 ${sa.map((i) => i.name).join('、')} 是 ${[...new Set(sa.map((i) => i.license))].join('、')}（相同方式共享）：用了它的图也要以同样的许可发布，多数期刊的 CC BY 图做不到；换一个 CC0 或 CC BY 的图标`);
   return notes;
+}
+
+/** Objects drawn partly outside the page (they are cut off there): ids with how far they reach, mm. */
+export function offPage(scene: Scene): string[] {
+  const out: string[] = [];
+  for (const [id, b] of Object.entries(scene.boxes ?? {})) {
+    if (!b || ![b.x0, b.y0, b.x1, b.y1].every(Number.isFinite)) continue;
+    const over = Math.max(-b.x0, -b.y0, b.x1 - scene.width, b.y1 - scene.height);
+    if (over > 0.05) out.push(`${id} 有 ${Number(over.toFixed(1))} mm 画在画幅外面，导出时会被裁掉：移进来，或加大 size`);
+  }
+  return out;
 }

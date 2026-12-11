@@ -2,7 +2,7 @@
 
 What each preset checks on export (`preset: '…'` in the diagram), and what you still have to do
 yourself. Rules were read from the journals' own pages on the dates given in
-`packages/reelgraph/src/core/diagram/presets.ts`, which also holds the URLs; journal rules change,
+`src/core/diagram/presets.ts` of the reelgraph package (`node_modules/reelgraph/…` in a project), which also holds the URLs; journal rules change,
 so for a final submission check the current author guide.
 
 ## Sizes and type

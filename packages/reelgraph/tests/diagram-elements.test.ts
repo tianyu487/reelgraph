@@ -577,3 +577,52 @@ describe('final round: maps and anchors', () => {
     expect(await problems({ r: rect({ frame: 'p', center: [2, 3], size: [1, 1] }), t: label({ at: 'r.middle', text: 'x' }) })).toMatch(/r 没有锚点 middle（它的锚点：.*center.*left/);
   });
 });
+
+describe('final round: a shape that needs a length on a map', () => {
+  it('is an error of that object (no crash): a circle in a map frame', async () => {
+    const mf = { m: frame({ projection: { name: 'laea', lon0: 38, lat0: 0 }, lon: [28, 48], lat: [-12, 12], box: [10, 5, 60] } as never) };
+    const { circle } = await import('../src/core/diagram');
+    expect(await problems({ c: circle({ frame: 'm', center: ['40 deg', '5 deg'], r: '1 mm' } as never) }, { frames: mf })).toMatch(/objects\.c：地图上没有固定的长度比例.*用 points/);
+  });
+});
+
+describe('final round: two lines in brace and callout text', () => {
+  it('are laid out as lines (no missing-character error)', async () => {
+    const { callout } = await import('../src/core/diagram');
+    const s = await build({
+      b: brace({ frame: 'p', from: [1, 1], to: [4, 1], side: 'below', text: 'first\nsecond' } as never),
+      c: callout({ frame: 'p', to: [2, 4], text: 'peak\nhere' } as never),
+    });
+    expect(s.errors).toEqual([]);
+    expect(s.items.filter((i) => i.text).map((i) => i.text!.content)).toEqual(expect.arrayContaining(['first', 'second', 'peak', 'here']));
+  });
+});
+
+describe('final round: text under an opaque shape', () => {
+  it('a shape drawn after a label over all of it is reported; the same shape drawn before is fine', async () => {
+    const t = label({ at: ['30 mm', '30 mm'], text: 'Hidden', anchor: 'middle' });
+    const cover = rect({ center: ['30 mm', '30 mm'], size: ['40 mm', '20 mm'], fill: '#cfe3f5', stroke: 'none' });
+    const c = compileDiagram(diagram({ label: 't', size: { width: 100, height: 70, unit: 'mm' }, objects: { t, cover } }));
+    await prepareDiagram(c);
+    expect(buildFigure(c).checks.find((r) => r.index === -2)!.message).toMatch(/"Hidden"（t） 被后画的 cover 盖住/);
+    const c2 = compileDiagram(diagram({ label: 't', size: { width: 100, height: 70, unit: 'mm' }, objects: { cover, t } }));
+    await prepareDiagram(c2);
+    expect(buildFigure(c2).checks.find((r) => r.index === -2)!.ok).toBe(true);
+  });
+});
+
+describe('final round: colour and marker names', () => {
+  it('a colour or marker that does not exist is an error naming what exists', async () => {
+    expect(await problems({ p: points({ frame: 'p', data: 't', x: 'x', y: 'y', fill: 'bleu' }) })).toMatch(/objects\.p\.fill："bleu" 不是颜色/);
+    expect(await problems({ p: points({ frame: 'p', data: 't', x: 'x', y: 'y', marker: 'sqare' as never }) })).toMatch(/没有 "sqare" 这种标记，可用的有：circle、square/);
+    expect(await problems({ p: points({ frame: 'p', data: 't', x: 'x', y: 'y', by: 'g', groups: ['a', 'b'], colors: { a: 'blue', b: 'redd' } }) })).toMatch(/"redd" 不是颜色/);
+    expect(await problems({ p: points({ frame: 'p', data: 't', x: 'x', y: 'y', fill: 'rebeccapurple', edge: '#abc', stroke: 'rgb(1, 2, 3)', marker: 'star' }) })).toBe('');
+  });
+});
+
+describe('final round: a bare 0 in a range', () => {
+  it("range: [0, '5 V'] is 0 V to 5 V", async () => {
+    const s = await build({ a: axes({ frame: 'q', x: { unit: 'ms', ticks: '1 ms' }, y: { unit: 'V', ticks: '1 V' } }) }, { frames: { q: frame({ box: [10, 10, 60, 40], x: { range: [0, '5 ms'] }, y: { range: [0, '5 V'] } }) } });
+    expect(s.errors).toEqual([]);
+  });
+});

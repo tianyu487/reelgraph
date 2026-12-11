@@ -13,8 +13,9 @@ import { checkPreset, PRESETS } from '../core/diagram/presets';
 import { run as runScan, scanRange } from '../core/diagram/scan';
 import type { DiagramAsset } from '../core/diagram/types';
 import { staticSubset } from './static-font';
-import { fromSI } from '../core/expr';
-import { colourAudit, iconAudit, imageAudit, seriesRelations, markersOf } from '../core/diagram/audit';
+import { fromSI, fromSIDelta } from '../core/expr';
+import { siText } from '../core/expr/format';
+import { colourAudit, offPage, iconAudit, imageAudit, seriesRelations, markersOf } from '../core/diagram/audit';
 
 /** Object id → type, for the colour audit. */
 export const kindsOf = (asset: DiagramAsset) => Object.fromEntries(Object.entries(asset.objects ?? {}).map(([k, o]) => [k, (o as { type: string }).type]));
@@ -143,7 +144,7 @@ export async function renderFigures(options: {
       svgText: scene ? sceneToSvg(scene, { ...meta, text: 'font', head: await fontFaceRules(scene), fontName: staticName }) : '',
       errors,
       warnings,
-      suggestions: scene ? [...(compiled.notes ?? []), ...(compiled.layout?.notes ?? []), ...imageAudit(scene), ...colourAudit(scene, kindsOf(compiled.asset), seriesRelations(compiled.asset), markersOf(compiled.asset)), ...iconNotes.filter((x) => !x.includes('相同方式共享'))] : [],
+      suggestions: scene ? [...(compiled.notes ?? []), ...(compiled.layout?.notes ?? []), ...offPage(scene), ...imageAudit(scene), ...colourAudit(scene, kindsOf(compiled.asset), seriesRelations(compiled.asset), markersOf(compiled.asset)), ...iconNotes.filter((x) => !x.includes('相同方式共享'))] : [],
       checks: scene?.checks ?? [],
     });
   }
@@ -171,11 +172,21 @@ export async function diagramValues(options: { project: VideoProject; patch?: Pa
   if (c.errors.length) throw new Error(c.errors.join('\n'));
   const t = options.at ?? (asset as DiagramAsset).at ?? 0;
   const values = c.model.evaluate(t);
-  const quantities: Record<string, { kind: string; si: number; value: number; unit: string; label?: string }> = {};
+  const quantities: Record<string, { kind: string; si: number; value: number; unit: string; uncertainty?: number; label?: string }> = {};
   for (const q of c.model.quantities.values()) {
     const si = values[q.name];
     if (typeof si !== 'number') continue;
-    quantities[q.name] = { kind: q.kind, si, value: Number(fromSI(si, q.show).toPrecision(15)), unit: q.show.text, ...(q.label ? { label: q.label } : {}) };
+    // the unit the number is in: the declared one, else the SI unit of its dimension ('' only for pure numbers)
+    const unit = q.show.text || siText(q.dims);
+    // a fitted parameter's standard uncertainty, in the same unit
+    let unc: number | undefined;
+    try {
+      const u = q.kind === 'fit' ? c.model.uncertainty(q.name, values) : undefined;
+      if (u !== undefined && Number.isFinite(u)) unc = Number(fromSIDelta(u, q.show).toPrecision(15));
+    } catch {
+      unc = undefined;
+    }
+    quantities[q.name] = { kind: q.kind, si, value: Number(fromSI(si, q.show).toPrecision(15)), unit, ...(unc !== undefined ? { uncertainty: unc } : {}), ...(q.label ? { label: q.label } : {}) };
   }
   return { diagram: options.id, t, quantities };
 }

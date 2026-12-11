@@ -592,6 +592,8 @@ export function compileModel(input: ModelInput): CompiledModel {
   const unknownName = (path: string, src: string, name: string, span: { start: number; end: number }) => {
     const near = suggest(name, known());
     const dotted = name.includes('.') ? '（对象锚点在图示里才能使用）' : '';
+    // declared but not computed (its own error is reported at its definition)
+    if (near === name) return void errors.push(withPlace(path, src, new ExprError(`${name} 没有算出来（它自己的错误见前面）`, span)));
     errors.push(withPlace(path, src, new ExprError(`没有 ${name} 这个量${dotted}${near ? `，是不是 ${near}？` : ''}`, span)));
   };
 
@@ -1206,7 +1208,7 @@ export function compileModel(input: ModelInput): CompiledModel {
         const q = quantities.get(n);
         if (q) return { kind: 'num', dims: q.dims };
         const near = suggest(n, [...Object.keys(locals), ...known()]);
-        errs.push(withPlace(path, src, new ExprError(`没有 ${n} 这个量${near ? `，是不是 ${near}？` : ''}`, span)));
+        errs.push(withPlace(path, src, new ExprError(near === n ? `${n} 没有算出来（它自己的错误见前面）` : `没有 ${n} 这个量${near ? `，是不是 ${near}？` : ''}`, span)));
         return undefined;
       }, { isName: (n) => n in locals || quantities.has(n) });
       result.errors.forEach((e) => errs.push(withPlace(path, src, e)));

@@ -4,6 +4,7 @@
  *
  * Without --url they start their own server for the project and shut it down afterwards.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { renderVideo } from './render-core.mjs';
 
@@ -40,6 +41,10 @@ export async function runStill({ projectDir, frames, out = 'stills', scale = 1, 
 }
 
 export async function runRender({ projectDir, out = 'out/video.mp4', scale = 1, crf = 18, url = '' }) {
+  // the output path is checked before the minutes of rendering, not after
+  const target = path.resolve(projectDir, out);
+  if (fs.existsSync(target) && fs.statSync(target).isDirectory()) throw new Error(`--out 要写文件名（如 ${path.join(out, 'video.mp4')}），${out} 是一个文件夹`);
+  if (path.extname(target).toLowerCase() !== '.mp4') throw new Error(`--out 的文件名要以 .mp4 结尾（导出的是 H.264 的 MP4），这里是 ${out}`);
   let server;
   if (!url) {
     const { createProjectServer } = await import('./vite-config.mjs');

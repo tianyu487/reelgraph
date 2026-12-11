@@ -110,12 +110,12 @@ export function DiagramView({
   }, [compiled]);
 
   if (ready && id && !compiled.errors.length && compiled === fresh) lastValid.set(id, compiled);
-  if (compiled.errors.length) return <div style={errorStyle}>{`图示有 ${compiled.errors.length} 处错误：\n${compiled.errors.slice(0, 6).join('\n')}`}</div>;
-  if (loadError) return <div style={errorStyle}>{loadError}</div>;
+  if (compiled.errors.length) return <div style={errorStyle} data-reel-error="">{`图示有 ${compiled.errors.length} 处错误：\n${compiled.errors.slice(0, 6).join('\n')}`}</div>;
+  if (loadError) return <div style={errorStyle} data-reel-error="">{loadError}</div>;
   if (!ready && !prepared.has(compiled) && !isPrepared(compiled)) return null;
 
   const driven = layer ? layerProblems(compiled, layer) : { errors: [], warnings: [] };
-  if (driven.errors.length) return <div style={errorStyle}>{`图示图层有 ${driven.errors.length} 处错误：\n${driven.errors.join('\n')}`}</div>;
+  if (driven.errors.length) return <div style={errorStyle} data-reel-error="">{`图示图层有 ${driven.errors.length} 处错误：\n${driven.errors.join('\n')}`}</div>;
   const t = timeAt(timingOf(asset, layer), frame, fps);
   const scene = buildScene(compiled, t, layer ? paramsAt(layer, frame) : {});
   return (
@@ -138,7 +138,7 @@ export function DiagramView({
         </text>
       )}
       {!stale && scene.errors.length > 0 && (
-        <text x={2} y={4} fontSize={3} fill="#d55e00">
+        <text x={2} y={4} fontSize={3} fill="#d55e00" data-reel-error="">
           {scene.errors[0]}
         </text>
       )}

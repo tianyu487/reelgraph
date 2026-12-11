@@ -301,3 +301,15 @@ export function* scanText(
   }
   return null;
 }
+
+/**
+ * The first of `times` at which the figure cannot be drawn (an ODE asked beyond its interval, a value that
+ * leaves an axis, …): what a video frame would show as an error message. Null when every moment draws.
+ */
+export function firstDrawError(c: CompiledDiagram, options: { times: number[]; overridesAt?: (t: number) => Record<string, number> }): { t: number; message: string } | null {
+  for (const t of options.times) {
+    const scene = buildScene(c, t, options.overridesAt?.(t) ?? {});
+    if (scene.errors.length) return { t, message: scene.errors[0] };
+  }
+  return null;
+}

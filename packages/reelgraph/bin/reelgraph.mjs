@@ -81,7 +81,7 @@ function parse(argv) {
 
 async function main() {
   const argv = process.argv.slice(2);
-  if (argv.length === 0 || argv[0] === '-h' || argv[0] === '--help' || argv[0] === 'help') return console.log(HELP);
+  if (argv.length === 0 || argv.includes('-h') || argv.includes('--help') || argv[0] === 'help') return console.log(HELP);
   if (argv[0] === '-v' || argv[0] === '--version') {
     const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
     return console.log(pkg.version);

@@ -56,7 +56,9 @@ describe('layer time', () => {
     expect(bad.errors.join('\n')).toMatch(/time\.speed 必须是正数/);
     expect(bad.errors.join('\n')).toMatch(/omega 不是这个图示的参数/);
     expect(bad.errors.join('\n')).toMatch(/g 不是这个图示的参数/);
-    expect(bad.warnings).toEqual(['图层第 0 帧关键帧里 A = 5.0 cm，超出取值范围 0.0 cm – 4.0 cm']);
+    // outside the declared range is an error (the checks only vouch for the range)
+    expect(bad.errors.join('\n')).toMatch(/图层第 0 帧关键帧里 A = 5\.0 cm，超出取值范围 0\.0 cm – 4\.0 cm/);
+    expect(bad.warnings).toEqual([]);
     expect(layerProblems(c, layer({ keyframes: { 0: { params: { A: 0.01 } } } }))).toEqual({ errors: [], warnings: [] });
   });
 
@@ -140,5 +142,26 @@ describe('the project check (run after every AI edit) checks diagrams', () => {
     const wide = { ...oscillator, params: { ...oscillator.params, A: { ...oscillator.params!.A, max: 0.06 } } };
     const r = await checkProject(project(wide, { keyframes: { 0: { params: { A: 0 } }, 60: { params: { A: 0.06 }, ease: 'linear' } } }) as never);
     expect(r.errors.join('\n')).toMatch(/场景 s 的图层 fig：图示 osc 在 t = 1\.66\d s 起检查未通过（checks\[1\]）：最大压缩时弹簧不被压穿/);
+  });
+
+  it('final round: a moment that cannot be drawn, names that do not exist, and layers that hide each other', async () => {
+    const { checkProject } = await import('../src/server/check');
+    const { pendulum: damped } = await import('../../../examples/figures/pendulum');
+    // the layer's time runs past the end of the ODE's interval: the frame would show the error text
+    const past = await checkProject(project(damped, { time: { from: 0, speed: 2 } }) as never);
+    expect(past.errors.join('\n')).toMatch(/场景 s 的图层 fig：图示 osc 在 t = [\d.]+ s 画不出来（图层的时间从 0 s 走到 7\.933 s）：odes\.\w+：t = [\d.]+ s 不在求解区间/);
+    const names = await checkProject(project(oscillator, { enter: 'fadeIn', keyframes: { 0: { x: 0 }, 30: { x: 10, ease: 'easeOut' } } } as never) as never);
+    expect(names.errors.join('\n')).toMatch(/enter 写的是 "fadeIn"，可用的有：none、fade/);
+    expect(names.errors.join('\n')).toMatch(/第 30 帧关键帧的 ease 写的是 "easeOut"，可用的有：linear/);
+    const late = await checkProject(project(oscillator, { start: 400, keyframes: { 0: { x: 0 }, 600: { x: 10 } } }) as never);
+    expect(late.warnings.join('\n')).toMatch(/从第 400 帧开始，但场景只有 120 帧/);
+    const beyond = await checkProject(project(oscillator, { keyframes: { 0: { x: 0 }, 600: { x: 10 } } }) as never);
+    expect(beyond.warnings.join('\n')).toMatch(/关键帧在第 600 帧，但这个图层只显示 120 帧（0–119）/);
+    // two diagram layers on the same box: the upper one's page is opaque unless made transparent
+    const two = project(oscillator);
+    (two.doc.scenes.s.layers as Record<string, Layer>).top = layer({});
+    expect((await checkProject(two as never)).warnings.join('\n')).toMatch(/图示图层 top 盖在图层 fig 上面.*background: 'transparent'/);
+    (two.doc.scenes.s.layers as Record<string, Layer>).top = layer({ style: { background: 'transparent' } });
+    expect((await checkProject(two as never)).warnings.join('\n')).not.toMatch(/盖在/);
   });
 });

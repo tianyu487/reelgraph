@@ -288,6 +288,9 @@ function settleLayout(c: CompiledDiagram) {
 /** Whether a diagram can be drawn right away: its fonts (and the formula engine) are already loaded. */
 export function isPrepared(c: CompiledDiagram): boolean {
   if (c.errors.length || (c.hasMath && !mathReady()) || (c.layout && !c.layout.done)) return false;
+  // before the font files are known nothing looks missing: a first frame would be drawn without fonts and
+  // show "no such character" (the editor's thumbnails, frame 0 of an export)
+  ensureFaceSources();
   if (naturalEarthScales(c).some((sc) => !naturalEarthReady(sc))) return false;
   const { chars, italic, families } = needs(c);
   try {

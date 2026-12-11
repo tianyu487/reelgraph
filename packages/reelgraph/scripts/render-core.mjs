@@ -226,6 +226,15 @@ export async function openRenderPage(url, scale = 1) {
   }
 }
 
+/** Shows a frame; a diagram that cannot be drawn there stops the export (its message would be in the picture). */
+async function showFrame(page, frame, info) {
+  const problem = await page.evaluate(async (f) => {
+    await window.__reel.setFrame(f);
+    return document.querySelector('[data-reel-error]')?.textContent ?? null;
+  }, frame);
+  if (problem) throw new Error(`第 ${frame} 帧（${(frame / info.fps).toFixed(2)} s）有图示画不出来，没有导出：${problem.trim().split('\n')[0]}\n运行 reelgraph check 查看全部问题。`);
+}
+
 /**
  * Single frames as PNG files: `<outDir>/frame-<n>.png`. Frames past the end are
  * clamped to the last one. Returns the files written.
@@ -237,7 +246,7 @@ export async function renderStills({ url, frames, outDir, scale = 1 }) {
     const files = [];
     for (const requested of frames) {
       const frame = Math.max(0, Math.min(info.totalFrames - 1, Math.round(requested)));
-      await page.evaluate((f) => window.__reel.setFrame(f), frame);
+      await showFrame(page, frame, info);
       const file = path.join(outDir, `frame-${frame}.png`);
       fs.writeFileSync(file, await page.screenshot({ type: 'png' }));
       files.push(file);
@@ -292,7 +301,7 @@ export async function renderVideo({ url, out, scale = 1, crf = 18, onProgress })
 
     const frames = (async () => {
       for (let frame = 0; frame < info.totalFrames; frame++) {
-        await page.evaluate((f) => window.__reel.setFrame(f), frame);
+        await showFrame(page, frame, info);
         const shot = await page.screenshot({ type: 'png', optimizeForSpeed: true });
         if (!encoder.stdin.write(shot)) await once(encoder.stdin, 'drain');
         onProgress?.(frame + 1, info.totalFrames);

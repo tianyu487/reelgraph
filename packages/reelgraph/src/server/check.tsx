@@ -9,7 +9,7 @@ import { buildFigure, compileDiagram, markFaceSourcesSet, prepareDiagram, setFac
 import { colourAudit, seriesRelations, markersOf } from '../core/diagram/audit';
 import { fontsReady } from '../core/diagram/fonts-node';
 import { layerProblems, overridesAt, timingOf } from '../core/diagram/layer';
-import { run, scanRange, scanText, scanTime } from '../core/diagram/scan';
+import { firstDrawError, run, scanRange, scanText, scanTime } from '../core/diagram/scan';
 import type { DiagramAsset } from '../core/diagram/types';
 import { resolveDoc, type Patch } from '../core/patch';
 import { animatedParams } from '../core/pose';
@@ -88,12 +88,22 @@ async function checkDiagrams(doc: VideoDoc, errors: string[], warnings: string[]
         for (const f of time.failures) errors.push(`${where}：图示 ${id} 在 t = ${f.t.toFixed(3)} s 起检查未通过（${checkName(f.check.index)}）：${f.check.message}`);
         // text collisions at 60 moments over the time the layer shows
         const moments = Array.from({ length: 60 }, (_, k) => timing.from + ((to - timing.from) * k) / 59);
+        // every moment must draw: a frame that cannot would show its error message in the video
+        const broken = firstDrawError(c, { times: [...moments, to], overridesAt: keyed });
+        if (broken) {
+          errors.push(`${where}：图示 ${id} 在 t = ${broken.t.toFixed(3)} s 画不出来（图层的时间从 ${timing.from} s 走到 ${Number(to.toFixed(3))} s）：${broken.message}`);
+          continue;
+        }
         const text = run(scanText(c, { times: moments, overridesAt: keyed, animated, ranges: false }));
         if (text) errors.push(`${where}：图示 ${id} 在 t = ${text.t.toFixed(3)} s 检查未通过（${checkName(text.index)}）：${text.message}`);
       }
     }
   }
 }
+
+const ANIM_PRESETS: unknown[] = ['none', 'fade', 'fadeUp', 'fadeDown', 'scale', 'slideLeft', 'slideRight'];
+const EASE_NAMES: unknown[] = ['linear', 'inQuad', 'outQuad', 'inOutQuad', 'inCubic', 'outCubic', 'inOutCubic', 'outBack', 'hold'];
+const TRANSITIONS: unknown[] = ['fade', 'fadeBlack', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'wipe', 'zoom'];
 
 export async function checkProject(project: VideoProject | undefined, patch: Patch = {}): Promise<CheckResult> {
   const errors: string[] = [];
@@ -118,7 +128,50 @@ export async function checkProject(project: VideoProject | undefined, patch: Pat
     }
     for (const [layerId, layer] of Object.entries(scene?.layers ?? {})) {
       if (!assets[layer.asset]) errors.push(`场景 ${sceneId} 的图层 ${layerId} 引用了不存在的素材 ${layer.asset}。`);
+      const where = `场景 ${sceneId} 的图层 ${layerId}`;
+      // names that are not in the list would be ignored silently (no animation, linear easing)
+      for (const key of ['enter', 'exit'] as const) {
+        const v = layer[key];
+        if (v !== undefined && !ANIM_PRESETS.includes(v)) errors.push(`${where}的 ${key} 写的是 ${JSON.stringify(v)}，可用的有：${ANIM_PRESETS.join('、')}。`);
+      }
+      const dur = Number.isInteger(scene?.duration) ? scene.duration : 0;
+      if (dur > 0 && typeof layer.start === 'number' && layer.start >= dur) warnings.push(`${where}从第 ${layer.start} 帧开始，但场景只有 ${dur} 帧：它不会按预期出现。`);
+      const life = dur > 0 ? dur - Math.max(0, Math.round(layer.start ?? 0)) : 0;
+      const shown = Math.min(life, Math.round(layer.duration ?? life));
+      for (const [k, kf] of Object.entries(layer.keyframes ?? {})) {
+        if (kf?.ease !== undefined && !EASE_NAMES.includes(kf.ease)) errors.push(`${where}第 ${k} 帧关键帧的 ease 写的是 ${JSON.stringify(kf.ease)}，可用的有：${EASE_NAMES.join('、')}。`);
+        if (!/^\d+$/.test(k)) errors.push(`${where}的关键帧 ${JSON.stringify(k)} 不是帧号（从图层出现时数起的非负整数）。`);
+        else if (shown > 0 && Number(k) > shown - 1) warnings.push(`${where}的关键帧在第 ${k} 帧，但这个图层只显示 ${shown} 帧（0–${shown - 1}）：动画到不了这个关键帧的值。`);
+      }
     }
+    // a diagram layer paints its page (white unless style.background says otherwise): one laid over another hides it
+    {
+      const diagrams = Object.entries(scene?.layers ?? {}).filter(([, l]) => (assets[l.asset] as { type?: string } | undefined)?.type === 'diagram');
+      const span = (l: (typeof diagrams)[number][1]) => {
+        const a = Math.max(0, Math.round(l.start ?? 0));
+        return [a, a + Math.round(l.duration ?? scene.duration - a)] as const;
+      };
+      diagrams.forEach(([upId, up], k) => {
+        const bg = up.style?.background;
+        if (bg === 'transparent' || bg === 'none') return;
+        for (const [loId, lo] of diagrams.slice(0, k)) {
+          const [a0, a1] = span(up);
+          const [b0, b1] = span(lo);
+          if (Math.min(a1, b1) <= Math.max(a0, b0)) continue;
+          const num = (v: unknown, d: number) => (typeof v === 'number' ? v : d);
+          const [ux, uy, uw, uh] = [num(up.x, 0), num(up.y, 0), num(up.w, doc.width), num(up.h, doc.height)];
+          const [lx, ly, lw, lh] = [num(lo.x, 0), num(lo.y, 0), num(lo.w, doc.width), num(lo.h, doc.height)];
+          const ox = Math.max(0, Math.min(ux + uw, lx + lw) - Math.max(ux, lx));
+          const oy = Math.max(0, Math.min(uy + uh, ly + lh) - Math.max(uy, ly));
+          if (ox * oy >= 0.5 * lw * lh) {
+            warnings.push(`场景 ${sceneId}：图示图层 ${upId} 盖在图层 ${loId} 上面，图示图层的底是不透明的，会把下面的图挡住。要叠放，给上面的图层写 style: { background: 'transparent' }。`);
+            break; // once per covering layer
+          }
+        }
+      });
+    }
+    const tr = scene?.transition;
+    if (tr !== undefined && !TRANSITIONS.includes(tr?.type)) errors.push(`场景 ${sceneId} 的转场 type 写的是 ${JSON.stringify(tr?.type)}，可用的有：${TRANSITIONS.join('、')}。`);
   }
   for (const id of doc.sequence ?? []) {
     if (!scenes[id]) errors.push(`sequence 里的场景 ${id} 不存在。`);

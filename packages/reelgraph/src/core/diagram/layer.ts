@@ -58,7 +58,8 @@ export function layerProblems(
       const tiny = 1e-9 * Math.max(1, Math.abs(v));
       if ((view.min !== undefined && v < view.min - tiny) || (view.max !== undefined && v > view.max + tiny)) {
         const range = `${view.min === undefined ? '−∞' : describeValue(view, view.min)} – ${view.max === undefined ? '∞' : describeValue(view, view.max)}`;
-        warnings.push(`${where}第 ${key} 帧关键帧里 ${name} = ${describeValue(view, v)}，超出取值范围 ${range}`);
+        // outside the range nothing guarantees the figure (the checks are scanned over the range only)
+        out.push(`${where}第 ${key} 帧关键帧里 ${name} = ${describeValue(view, v)}，超出取值范围 ${range}：改关键帧的值，或放宽 param 的 min / max`);
       }
     }
   }

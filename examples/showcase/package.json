@@ -1,0 +1,17 @@
+{
+  "name": "reelgraph-showcase",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "description": "A worked example: one dose–response experiment as a journal figure and as an explainer video.",
+  "scripts": {
+    "dev": "reelgraph dev",
+    "check": "reelgraph check",
+    "figures": "reelgraph figure --format svg,pdf,png --strict",
+    "render": "reelgraph render",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "reelgraph": "^0.7.0"
+  }
+}

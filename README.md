@@ -317,7 +317,7 @@ tracks: {
 ## 参数化图示（论文插图）
 
 `reelgraph/diagram` 用数据描述科研示意图：物理量带单位，几何关系由表达式算出，同一份描述既能导出投稿用的
-SVG / PDF / PNG，也能作为素材放进视频、随时间 `t` 动起来。完整示例见 `examples/figures`（弹簧振子、阻尼振动曲线 + CSV 数据点、斜面受力、斜轨与光电门、大角度单摆（微分方程）、阻尼振动拟合，以及数据图：伯德图、直方图、衰减与置信带、电偶极子电势的热图和等势线，以及四面板组图）。
+SVG / PDF / PNG，也能作为素材放进视频、随时间 `t` 动起来。从数据到论文插图再到讲解视频的完整流程见 `examples/showcase`（剂量-反应实验，含演示步骤）。完整示例见 `examples/figures`（弹簧振子、阻尼振动曲线 + CSV 数据点、斜面受力、斜轨与光电门、大角度单摆（微分方程）、阻尼振动拟合，以及数据图：伯德图、直方图、衰减与置信带、电偶极子电势的热图和等势线，以及四面板组图）。
 
 ```ts
 import { attached, diagram, frame, ground, param, rect, spring } from 'reelgraph/diagram';
@@ -725,6 +725,7 @@ packages/reelgraph/          编辑器和运行时，即 npm 包 reelgraph
   e2e/                         编辑器的浏览器测试（Playwright）
 packages/create-reelgraph/   npm create reelgraph 用的新建项目脚本和模板
 examples/demo/               示例视频，也是开发时打开的项目
+examples/showcase/           完整演示：一次剂量-反应实验 → 论文插图 + 讲解视频（步骤见其 README）
 ```
 
 ```bash

@@ -39,7 +39,7 @@ describe('reelgraph-figure skill', () => {
   });
 
   it('every project has CLAUDE.md pointing at its agent instructions', () => {
-    for (const [dir, target] of [['packages/create-reelgraph/template', 'AGENTS.md'], ['examples/demo', 'AGENTS.md'], ['examples/figures', '../demo/AGENTS.md']]) {
+    for (const [dir, target] of [['packages/create-reelgraph/template', 'AGENTS.md'], ['examples/demo', 'AGENTS.md'], ['examples/figures', '../demo/AGENTS.md'], ['examples/showcase', '../demo/AGENTS.md']]) {
       const line = fs.readFileSync(path.join(root, dir, 'CLAUDE.md'), 'utf8').trim();
       expect(line).toBe(`@${target}`);
       expect(fs.existsSync(path.join(root, dir, target))).toBe(true);

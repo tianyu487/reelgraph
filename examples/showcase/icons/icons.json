@@ -1,0 +1,44 @@
+{
+  "cancerous_cell_1": {
+    "title": "cancerous-cell-1",
+    "license": "CC BY 3.0",
+    "author": "Servier",
+    "authorUrl": "https://smart.servier.com/",
+    "source": "https://raw.githubusercontent.com/duerrsimon/bioicons/main/static/icons/cc-by-3.0/Oncology/Servier/cancerous-cell-1.svg",
+    "crop": [
+      3.7507,
+      0.7032,
+      139.3803,
+      155.111
+    ],
+    "sha256": "497c4c5bf179fbe5bc968eea4464eb6a09b5ebee6bdb46f2947eee16f48dad97"
+  },
+  "icon_96_well_plate_cells": {
+    "title": "96_well_plate_cells",
+    "license": "CC0",
+    "author": "Marcel Tisch",
+    "authorUrl": "https://twitter.com/MarcelTisch",
+    "source": "https://raw.githubusercontent.com/duerrsimon/bioicons/main/static/icons/cc-0/Cell_culture/Marcel_Tisch/96_well_plate_cells.svg",
+    "crop": [
+      0,
+      0,
+      240.14,
+      128.79
+    ],
+    "sha256": "46fb7cfab8628622913b532171a2a0f11256614e0bb5e6e8bf0d3f503edfe2ff"
+  },
+  "tecan_plate_reader": {
+    "title": "tecan-plate-reader",
+    "license": "CC0",
+    "author": "KeHan",
+    "authorUrl": "https://github.com/kehantan",
+    "source": "https://raw.githubusercontent.com/duerrsimon/bioicons/main/static/icons/cc-0/Lab_apparatus/kehan/tecan-plate-reader.svg",
+    "crop": [
+      20.493,
+      98.4555,
+      179.982,
+      105.5835
+    ],
+    "sha256": "449d30cbc82e89f5b0fc006962ed79df9f6c8c65c45795607a2c33af26b93dfe"
+  }
+}

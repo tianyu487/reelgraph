@@ -14,7 +14,7 @@ import { iconAudit, textCollisions } from '../src/core/diagram/audit';
 import { nodeFaceSources } from '../src/core/diagram/fonts-node';
 import { creditLine, ICON_ID, sanitizeIcon } from '../src/core/diagram/icons';
 // @ts-expect-error plain JS module
-import { runIcons, searchIndex } from '../scripts/icons.mjs';
+import { iconPaths, runIcons, searchIndex } from '../scripts/icons.mjs';
 
 beforeAll(() => {
   setFaceSources(nodeFaceSources(import.meta.url));
@@ -219,7 +219,7 @@ describe('reelgraph icons', () => {
 
   it('searches names, categories and authors, leaving share-alike out unless asked', async () => {
     const idx = JSON.parse(read('icons.json'));
-    expect(searchIndex(idx, ['test_shapes']).length).toBe(5);
+    expect(searchIndex(idx, ['test_shapes']).length).toBe(7);
     const out = await run(['search', 'ring']);
     expect(out).toMatch(/没有找到 ring（有 1 个相同方式共享许可的/);
     expect(await run(['search', 'ring'], { all: true })).toMatch(/ring .*CC BY-SA 4\.0/);
@@ -246,8 +246,24 @@ describe('reelgraph icons', () => {
       expect(out).toContain("license: 'CC BY 4.0', author: 'Me'");
       await run(['add', 'dot'], { author: 'Other', as: 'greenDot' }, dir);
       expect(fs.existsSync(path.join(dir, 'icons/greenDot.svg'))).toBe(true);
+      // the index names the author as the site shows it; the folder writes it otherwise
+      await run(['add', 'plate'], {}, dir);
+      const plate = JSON.parse(fs.readFileSync(path.join(dir, 'icons/icons.json'), 'utf8')).plate;
+      expect(plate.author).toBe('Ann Lee');
+      expect(plate.source).toBe('https://raw.githubusercontent.com/duerrsimon/bioicons/main/static/icons/cc-0/Test_shapes/ann_lee/plate.svg');
+      await expect(run(['add', 'gone'], {}, dir)).rejects.toThrow(/索引里有 gone，但仓库里找不到它的文件/);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Bioicons folder spellings', () => {
+  it("tries the author as listed, with '_' or '-' for spaces, in lower case, and in both Unicode forms", () => {
+    const p = iconPaths({ name: 'cpu', category: 'Computer_hardware', license: 'cc-0', author: 'Simon Dürr' });
+    expect(p[0]).toBe('cc-0/Computer_hardware/Simon Dürr/cpu.svg'.normalize('NFC'));
+    expect(p).toContain('cc-0/Computer_hardware/Simon_Dürr/cpu.svg'.normalize('NFD'));
+    expect(p).toContain('cc-0/Computer_hardware/simon-dürr/cpu.svg'.normalize('NFC'));
+    expect(iconPaths({ name: 'tecan-plate-reader', category: 'Lab_apparatus', license: 'cc-0', author: 'KeHan' })).toContain('cc-0/Lab_apparatus/kehan/tecan-plate-reader.svg');
   });
 });

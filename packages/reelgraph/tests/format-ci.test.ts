@@ -141,6 +141,12 @@ describe('final round: declared units and bare numbers', () => {
     const withUnit = formatTemplate('{b0 in mm/s:u}', m, v);
     expect(withUnit.endsWith(' mm/s')).toBe(true);
     expect(formatTemplate('{b0 in mm/s:#u}', m, v)).toBe(withUnit.slice(0, -' mm/s'.length));
-    expect(formatTemplate('{b0 in mm/s:#ci}', m, v)).toBe(formatTemplate('{b0 in mm/s:ci}', m, v).split(' mm/s').join(''));
+    // the interval forms put a narrow no-break space before the unit: the bare forms must have no unit at all
+    const ci = formatTemplate('{b0 in mm/s:ci}', m, v);
+    expect(ci).toContain('\u202fmm/s');
+    for (const f of ['#ci', '#ci95r', '#ci95b', '#ci99']) expect(formatTemplate(`{b0 in mm/s:${f}}`, m, v)).not.toMatch(/mm\/s/);
+    expect(formatTemplate('{b0 in mm/s:#ci}', m, v)).toBe(ci.split('\u202fmm/s').join(''));
+    expect(formatTemplate('{b0 in mm/s:#ci95r}', m, v)).toBe(formatTemplate('{b0 in mm/s:ci95r}', m, v).replace('\u202fmm/s', ''));
+    expect(formatTemplate('{b0 in mm/s:#ci95r}', m, v)).toMatch(/^[\d.]+ to [\d.]+$/);
   });
 });

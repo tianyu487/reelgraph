@@ -37,6 +37,33 @@ async function read(rel, as = 'text') {
   return { text: fs.readFileSync(file, 'utf8'), source: file };
 }
 
+/**
+ * Bioicons' index names an author as shown on the site ('Marcel Tisch', 'KeHan', 'Simon Dürr'); the folder may write the
+ * space as '_' or '-', be in lower case, or use the other Unicode form of an accented letter. The spellings are tried in
+ * that order, and the one found is the icon's source.
+ */
+export function iconPaths(e) {
+  const authors = [e.author, e.author.replace(/ /g, '_'), e.author.replace(/ /g, '-')];
+  const all = [...authors, ...authors.map((a) => a.toLowerCase())].flatMap((a) =>
+    ['NFC', 'NFD'].map((form) => `${e.license}/${e.category}/${a}/${e.name}.svg`.normalize(form)),
+  );
+  return [...new Set(all)];
+}
+
+async function readIcon(e) {
+  const tried = [];
+  for (const rel of iconPaths(e)) {
+    try {
+      return { ...(await read(rel)), rel };
+    } catch (err) {
+      // only a missing file moves on to the next spelling; a network failure is said as it is
+      if (!/返回 404|没有文件/.test(String(err?.message))) throw err;
+      tried.push(rel);
+    }
+  }
+  throw new Error(`Bioicons 的索引里有 ${e.name}，但仓库里找不到它的文件（试过 ${tried.length} 种写法，如 ${tried[0]}）：换一个图标`);
+}
+
 async function index() {
   const { text } = await read('icons.json');
   return JSON.parse(text);
@@ -142,7 +169,7 @@ export async function runIcons({ projectDir, args, opts, log = console.log }) {
     const e = hits[0];
     if (shareAlike(e.license) && !opts['share-alike'])
       throw new Error(`${name} 是 ${LICENCE[e.license]}（相同方式共享）：用了它的图也必须以同样的许可发布。确实要用，加 --share-alike`);
-    const { text: svg, source } = await read(`${e.license}/${e.category}/${e.author}/${e.name}.svg`);
+    const { text: svg, source, rel } = await readIcon(e);
     let authorUrl;
     try {
       authorUrl = JSON.parse((await read('authors.json')).text)[e.author];
@@ -171,7 +198,7 @@ export async function runIcons({ projectDir, args, opts, log = console.log }) {
       author,
       ...(authorUrl ? { authorUrl } : {}),
       // where Bioicons publishes it (also when read from a local copy); sha256 pins the exact file
-      source: isUrl(source) ? source : `${BIOICONS}/${[e.license, e.category, e.author, `${e.name}.svg`].map(encodeURIComponent).join('/')}`,
+      source: isUrl(source) ? source : `${BIOICONS}/${rel.split('/').map(encodeURIComponent).join('/')}`,
       ...(crop ? { crop } : {}),
       sha256: crypto.createHash('sha256').update(svg).digest('hex'),
     };

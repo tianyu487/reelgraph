@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [
+	<!ENTITY ns_ai "http://ns.adobe.com/AdobeIllustrator/10.0/">
+]>
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:i="&ns_ai;" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 80">
+<style type="text/css">
+	.st0{fill:url(#grad);}
+	.st1{fill:#E69F00;stroke:#000000;stroke-width:2;}
+	.st2{clip-path:url(#clip);}
+</style>
+<switch transform="translate(5 0)">
+	<foreignObject requiredExtensions="&ns_ai;" x="0" y="0" width="1" height="1"></foreignObject>
+	<g i:extraneous="self">
+		<defs>
+			<linearGradient id="grad" x1="0" y1="0" x2="1" y2="0">
+				<stop offset="0" style="stop-color:#0072B2"/>
+				<stop offset="1" style="stop-color:#56B4E9"/>
+			</linearGradient>
+			<clipPath id="clip"><rect x="10" y="10" width="40" height="60"/></clipPath>
+		</defs>
+		<circle class="st0" cx="30" cy="40" r="25"/>
+		<g class="st2"><rect class="st1" x="30" y="20" width="50" height="40"/></g>
+	</g>
+</switch>
+</svg>

@@ -307,7 +307,8 @@ export function formatTemplate(template: string, model: CompiledModel, values: R
     try {
       const strip = (text: string) => {
         if (!bare || !unit || unit === '1') return text;
-        return unit === 'deg' || unit === '°' ? text.split('°').join('') : text.split(` ${pretty(unit)}`).join('');
+        // the unit follows the number after a space or a narrow no-break space (the interval forms use the latter)
+        return unit === 'deg' || unit === '°' ? text.split('°').join('') : text.split(` ${pretty(unit)}`).join('').split(`\u202f${pretty(unit)}`).join('');
       };
       if (format === 'u') {
         const unc = model.uncertainty(name, values);

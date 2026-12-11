@@ -1,0 +1,24 @@
+{
+  "editor": {
+    "start": 0,
+    "flow": 0,
+    "stage": 5.75,
+    "undo": 10.72,
+    "keys": 12.25,
+    "lang": 24.52,
+    "end": 30.56,
+    "b_start": 30.56,
+    "b_diagram": 31.56,
+    "b_drag": 36.17,
+    "b_end": 46.03
+  },
+  "ai": {
+    "start": 0,
+    "ask": 1.79,
+    "caught": 7.96,
+    "passed": 11.53,
+    "detail": 14.66,
+    "result": 18.67,
+    "end": 23.11
+  }
+}

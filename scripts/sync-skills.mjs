@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PROJECTS = ['packages/create-reelgraph/template', 'examples/demo', 'examples/figures', 'examples/showcase'];
+const PROJECTS = ['packages/create-reelgraph/template', 'examples/demo', 'examples/figures', 'examples/showcase', 'examples/tour'];
 const AGENT_DIRS = ['.claude/skills', '.agents/skills'];
 const SKIP = new Set(['evals']);
 

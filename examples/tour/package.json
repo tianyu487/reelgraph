@@ -1,0 +1,16 @@
+{
+  "name": "reelgraph-tour",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "description": "A tour of ReelGraph, made with ReelGraph: every figure and animation in it is drawn by ReelGraph.",
+  "scripts": {
+    "dev": "reelgraph dev",
+    "check": "reelgraph check",
+    "render": "reelgraph render",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "reelgraph": "^0.7.0"
+  }
+}

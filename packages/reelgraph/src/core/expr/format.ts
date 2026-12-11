@@ -92,6 +92,12 @@ function digitsFor(x: number, spec: { kind: 'f' | 'g'; n: number }): string {
 }
 
 const SUPER: Record<string, string> = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+/** The SI unit of a dimension as a unit string the parser reads: 'm^2 kg s^-2'. */
+const siText = (dims: readonly number[]) =>
+  ['m', 'kg', 's', 'A', 'K', 'mol', 'cd']
+    .flatMap((b, i) => (dims[i] ? [dims[i] === 1 ? b : `${b}^${dims[i]}`] : []))
+    .join(' ');
+
 const pretty = (unit: string) =>
   unit
     .replace(/\bdegC\b|℃/g, '°C')
@@ -269,7 +275,11 @@ export function formatTemplate(template: string, model: CompiledModel, values: R
     // the unit may hold spaces, as journals write them ({J in mA cm^-2:.2f}): everything up to the format's ':'
     const m = /^\s*([\p{L}_][\p{L}\p{N}_]*)\s*(?:in\s+([^:]*?))?\s*(?::\s*(\S+))?\s*$/u.exec(inner ?? '');
     if (!m) throw new FormatError(`占位符 {${inner}} 写法不对，例如 {T in s:.2f}`);
-    const [, name, unit, format] = m;
+    const [, name, unitWritten, formatWritten] = m;
+    // '#': the number alone (a table column whose header names the unit), with any format after it: #.2f, #u, #ci
+    const bare = formatWritten?.startsWith('#') ?? false;
+    const format = bare ? formatWritten!.slice(1) || undefined : formatWritten;
+    let unit = unitWritten;
     const fit = model.fits.get(name);
     if (fit && (format === 'method' || format === 'method_en') && unit === undefined) {
       return FIT_METHOD_TEXT[format][fit.absoluteSigma ? 'absolute' : 'scaled'];
@@ -278,8 +288,11 @@ export function formatTemplate(template: string, model: CompiledModel, values: R
     if (!q) throw new FormatError(`占位符 {${inner}} 里的 ${name} 不存在`);
     if (unit === undefined) {
       if (!dimsEqual(q.dims, [0, 0, 0, 0, 0, 0, 0])) {
-        throw new FormatError(`占位符 {${inner}}：${name} 是 ${describeDims(q.dims)}，要写明显示单位，例如 {${name} in ${q.show.text || 'SI 单位'}${format ? `:${format}` : ''}}`);
+        throw new FormatError(`占位符 {${inner}}：${name} 是 ${describeDims(q.dims)}，要写明显示单位，例如 {${name} in ${q.show.text || siText(q.dims)}${format ? `:${format}` : ''}}`);
       }
+      // a dimensionless quantity declared in deg, % and the like is shown in that unit, never silently in
+      // radians or as a fraction
+      if (q.show.text && q.show.text !== '1') unit = q.show.text;
     } else {
       let u;
       try {
@@ -292,10 +305,14 @@ export function formatTemplate(template: string, model: CompiledModel, values: R
       }
     }
     try {
+      const strip = (text: string) => {
+        if (!bare || !unit || unit === '1') return text;
+        return unit === 'deg' || unit === '°' ? text.split('°').join('') : text.split(` ${pretty(unit)}`).join('');
+      };
       if (format === 'u') {
         const unc = model.uncertainty(name, values);
         if (unc === undefined) throw new FormatError(`${name} 不是拟合参数，没有不确定度`);
-        return formatWithUncertainty(values[name], unc, unit ?? '');
+        return strip(formatWithUncertainty(values[name], unc, unit ?? ''));
       }
       const ci = parseCiFormat(format);
       if (ci) {
@@ -303,12 +320,11 @@ export function formatTemplate(template: string, model: CompiledModel, values: R
         if (!owner || q.kind !== 'fit') throw new FormatError(`${name} 不是拟合参数，没有置信区间`);
         const r = owner.result(values);
         const se = r.stderr[owner.params.indexOf(name)];
-        return formatConfidenceInterval(values[name], se, unit ?? '', { ...ci, dof: r.absoluteSigma ? null : r.dof });
+        return strip(formatConfidenceInterval(values[name], se, unit ?? '', { ...ci, dof: r.absoluteSigma ? null : r.dof }));
       }
-      // '#': the number alone, in the unit given (a table column whose header names the unit)
-      if (format?.startsWith('#')) {
-        if (unit === undefined) return formatValue(values[name], '', format.slice(1) || undefined);
-        return formatValue(fromSI(values[name], parseUnit(unit, { affine: true })), '', format.slice(1) || undefined);
+      if (bare) {
+        if (unit === undefined) return formatValue(values[name], '', format);
+        return formatValue(fromSI(values[name], parseUnit(unit, { affine: true })), '', format);
       }
       return formatValue(values[name], unit ?? '', format);
     } catch (err) {

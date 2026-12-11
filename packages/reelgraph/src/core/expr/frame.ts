@@ -315,11 +315,20 @@ function makeBoxFrame(spec: BoxFrameSpec): Frame {
       ay.kept.forEach(([yp, yq], j) => {
         const x0 = bx + ax.starts[i];
         const yb = by + bh - ay.starts[j];
+        // a broken axis: this piece's own linear scale (also beyond its ends, so a segment crossing the gap
+        // can be cut at the edge); the other axis, if unbroken, as the frame maps it (it may be logarithmic)
+        const xBroken = ax.breaks.length > 0;
+        const yBroken = ay.breaks.length > 0;
         pieces!.push({
-          box: { x0, y0: yb - (yq - yp) * ay.k, x1: x0 + (xq - xp) * ax.k, y1: yb },
+          box: {
+            x0: xBroken ? x0 : bx,
+            y0: yBroken ? yb - (yq - yp) * ay.k : by,
+            x1: xBroken ? x0 + (xq - xp) * ax.k : bx + bw,
+            y1: yBroken ? yb : by + bh,
+          },
           xRange: [xp, xq],
           yRange: [yp, yq],
-          toPage: ([px, py]) => [x0 + (px - xp) * ax.k, yb - (py - yp) * ay.k],
+          toPage: ([px, py]) => [xBroken ? x0 + (px - xp) * ax.k : bx + offset(ax, px), yBroken ? yb - (py - yp) * ay.k : pageY(offset(ay, py))],
         });
       }),
     );

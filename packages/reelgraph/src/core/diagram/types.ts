@@ -651,7 +651,7 @@ export interface DataTable {
   columns: Record<string, { unit: string; values: number[]; text?: string[] }>;
   /** Where it came from, e.g. the file name. */
   source?: string;
-  /** A selection of another table's rows (`where`, `by`): their 1-based numbers there, for messages. */
+  /** Each row's line in the CSV file (header = line 1, comments counted), kept through `where` and `by`: for messages. */
   rows?: number[];
 }
 

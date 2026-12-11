@@ -79,7 +79,7 @@ describe('where', () => {
   it('a row outside the axis is named by its line in the file, not in the selection', async () => {
     const raw = 'week,pct,g\n-12,1,a\n-8,1,b\n-4,30,a';
     const c = compileDiagram(diagram({ label: 't', size: { width: 100, height: 70, unit: 'mm' }, data: { t: csv(raw, { columns: { week: 'week', pct: '', g: 'text' }, source: 'test' }) }, frames: P, objects: { a: points({ frame: 'p', data: 't', x: 'week', y: 'pct', where: { g: 'a' } }) } }));
-    expect(c.errors.join()).toMatch(/第 3 行（week = -4，pct = 30） 在坐标范围外/);
+    expect(c.errors.join()).toMatch(/第 4 行（week = -4，pct = 30） 在坐标范围外/);
   });
 });
 

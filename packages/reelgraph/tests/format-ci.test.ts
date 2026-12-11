@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { compileModel, formatTemplate, param } from '../src/core/expr';
 import { ciFactor, formatConfidenceInterval, parseCiFormat, pdgPlace, FormatError } from '../src/core/expr/format';
 import { formatUncertain } from '../src/core/numeric/fit';
+import { fit } from '../src/core/diagram';
 
 // number and unit are separated by a narrow no-break space (U+202F), as in formatValue
 describe('formatConfidenceInterval', () => {
@@ -122,5 +123,24 @@ describe('units with spaces in placeholders', () => {
     expect(formatTemplate('{J in mA cm^-2:#.3f}', m, v)).toBe('0.720');
     expect(formatTemplate('{J in  mA cm^-2 }', m, v)).toBe(formatTemplate('{J in mA cm^-2}', m, v));
     expect(() => formatTemplate('{J in mA cm^-3}', m, v)).toThrow(/不能用/);
+  });
+});
+
+describe('final round: declared units and bare numbers', () => {
+  it('a dimensionless quantity declared in deg or % is shown in that unit, with or without a format', () => {
+    const m = compileModel({ params: { theta: param(25, 'deg'), eff: param(12.5, '%'), n: param(3, '') } });
+    const v = m.evaluate(0);
+    expect(formatTemplate('{theta:.3f} | {theta} | {eff:.1f} | {n:.1f} | {theta in rad:.4f} | {theta:#.1f}', m, v).replace(/\s/gu, ' ')).toBe('25.000° | 25.0° | 12.5 % | 3.0 | 0.4363 rad | 25.0');
+  });
+  it('#u and #ci: value with uncertainty or interval, without the unit (a table column whose header has it)', () => {
+    const m = compileModel({
+      data: { t: { type: 'table', columns: { x: { unit: 's', values: [0, 1, 2, 3, 4] }, y: { unit: 'mm', values: [0.1, 1.9, 4.2, 5.8, 8.1] } } } },
+      fits: { f: fit({ data: 't', x: 'x', y: 'y', model: 'a0 + b0 * x', params: { a0: '0 m', b0: '1 mm/s' } }) },
+    } as never);
+    const v = m.evaluate(0);
+    const withUnit = formatTemplate('{b0 in mm/s:u}', m, v);
+    expect(withUnit.endsWith(' mm/s')).toBe(true);
+    expect(formatTemplate('{b0 in mm/s:#u}', m, v)).toBe(withUnit.slice(0, -' mm/s'.length));
+    expect(formatTemplate('{b0 in mm/s:#ci}', m, v)).toBe(formatTemplate('{b0 in mm/s:ci}', m, v).split(' mm/s').join(''));
   });
 });

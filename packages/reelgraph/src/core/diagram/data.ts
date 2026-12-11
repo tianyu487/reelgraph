@@ -100,5 +100,6 @@ export function csv(
     });
     columns[name] = { unit, values };
   }
-  return { type: 'table', columns, ...(options.source ? { source: options.source } : {}) };
+  // each row's line in the file (comment and blank lines counted), for messages
+  return { type: 'table', columns, ...(options.source ? { source: options.source } : {}), rows: rows.slice(1).map((r) => r.line) };
 }

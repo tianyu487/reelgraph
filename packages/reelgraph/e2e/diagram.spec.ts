@@ -369,6 +369,46 @@ test('data plots: log axes, legend, heat map and contours draw and pass their ch
   await expect(page.locator('.note-error')).toHaveCount(0);
 });
 
+const facetSource = `import { axes, diagram, label, plot } from 'reelgraph/diagram';
+export const oscillator = diagram({
+  label: '弹簧振子',
+  size: { width: 120, height: 60, unit: 'mm' },
+  layout: { cols: [1, 1], rows: [1], gap: [8, 0], cells: { l: [0, 0], r: [0, 1] } },
+  facets: {
+    pan: {
+      groups: ['L', 'R'],
+      cells: ['l', 'r'],
+      frame: { x: { range: [0, 4] }, y: { range: [0, 4] } },
+      vars: { k: { L: 1, R: 2 } },
+      objects: {
+        curve: plot({ fn: 'x / [[k]]', range: [0, 4] }),
+        note: label({ at: [1, 3], text: 'group [[group]]', anchor: 'start' }),
+        ax: axes({ x: { ticks: 1 }, y: { ticks: 1 } }),
+      },
+    },
+  },
+  objects: {},
+});
+`;
+
+test('a facet panel: editing one group\'s object writes that group\'s patch; the other group keeps the facet\'s value', async ({ page }) => {
+  await openDiagrams(page, facetSource);
+  for (const id of ['note·L', 'note·R', 'curve·L', 'curve·R']) await expect(group(page, id)).toBeVisible();
+  const before = await group(page, 'note·L').boundingBox();
+  const beforeR = await group(page, 'note·R').boundingBox();
+  await page.mouse.click(beforeR!.x + beforeR!.width / 2, beforeR!.y + beforeR!.height / 2);
+  const close = page.locator('.diagram-chooser button').first();
+  if (await close.isVisible().catch(() => false)) await close.click();
+  const at = page.locator('input[aria-label^="note·R.at"]').nth(1); // at y
+  await expect(at).toHaveValue('3');
+  await at.fill('1');
+  await expect(page.locator('.diagram-error')).toBeHidden();
+  await expect.poll(async () => (await group(page, 'note·R').boundingBox())!.y).toBeGreaterThan(beforeR!.y + 5);
+  expect((await group(page, 'note·L').boundingBox())!.y).toBeCloseTo(before!.y, 0);
+  await expect.poll(() => canvasJson().assets?.oscillator?.facets?.pan?.over?.objects?.note?.R?.at).toEqual([1, 1]);
+  expect(canvasJson().assets.oscillator.facets.pan.over.objects.note.L).toBeUndefined();
+});
+
 test('a map: Natural Earth loads in the browser; graticule labels, scale bar and projection caption draw and pass', async ({ page }) => {
   await openDiagrams(page, pristine, '欧洲地图（等积圆锥投影）');
   for (const id of ['countries', 'grid', 'capitals', 'bar', 'caption']) await expect(group(page, id)).toBeVisible();

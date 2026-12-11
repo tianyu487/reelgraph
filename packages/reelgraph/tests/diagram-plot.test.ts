@@ -224,7 +224,7 @@ describe('log axes', () => {
       ),
     );
     expect(e).toMatch(/objects\.pts/);
-    expect(e).toMatch(/第 2 行/);
+    expect(e).toMatch(/第 3 行/);
     expect(e).toMatch(/对数轴/);
   });
 
@@ -236,7 +236,7 @@ describe('log axes', () => {
       ),
     );
     expect(e).toMatch(/objects\.pts/);
-    expect(e).toMatch(/第 3 行.*坐标范围外/);
+    expect(e).toMatch(/第 4 行.*坐标范围外/);
   });
 
   it('refuses tick steps on a log axis', () => {
@@ -318,7 +318,7 @@ describe('histograms and bars', () => {
     );
     expect(e).toMatch(/objects\.h/);
     expect(e).toMatch(/2 个值落在分箱范围外/);
-    expect(e).toMatch(/第 2、3 行/);
+    expect(e).toMatch(/第 3、4 行/);
   });
 
   it('requires a whole number of bins and a count axis without units', async () => {
@@ -536,8 +536,8 @@ describe('bands and legends', () => {
           { data: { d: csv('t,lo,hi\n' + rows, { columns: { t: 's', lo: 'm', hi: 'm' } }) }, frames: { p: plotFrame({ range: ['0 s', '2 s'] }, { range: ['0 m', '5 m'] }) } },
         ),
       );
-    expect(mk('0,1,2\n1,2,6\n')).toMatch(/第 2 行在坐标范围外/);
-    expect(mk('0,3,2\n')).toMatch(/第 1 行：下边界大于上边界/);
+    expect(mk('0,1,2\n1,2,6\n')).toMatch(/第 3 行在坐标范围外/);
+    expect(mk('0,3,2\n')).toMatch(/第 2 行：下边界大于上边界/);
   });
 
   it('a function band is cut to the box', async () => {
@@ -800,7 +800,7 @@ describe('broken axes', () => {
     const e = compileErrors(
       fig({ pts: points({ frame: 'p', data: 'd', x: 'x', y: 'y' }) }, { data: { d: csv('x,y\n1,5\n2,50\n', { columns: { x: '1', y: '1' } }) }, frames: { p: broken() } }),
     );
-    expect(e).toMatch(/第 2 行.*断口/);
+    expect(e).toMatch(/第 3 行.*断口/);
     const s = await scene(fig({ ax: axes({ frame: 'p', y: { ticks: 20 }, box: false }) }, { frames: { p: broken() } }));
     const marks = pieces(s.items.filter((i) => i.id === 'ax' && i.d && !i.transform).map((i) => i.d).join(''));
     const tickYs = marks.filter((p) => p.length === 2 && Math.abs(p[0][1] - p[1][1]) < 1e-9).map((p) => p[0][1]);
@@ -982,7 +982,7 @@ describe('box plots', () => {
           { data: { d: csv(rows, { columns: { g: 'text', v: 'mm' } }) }, frames: { p: plotFrame({ range: [0.5, 1.5] }, { range: ['0 mm', '20 mm'] }) } },
         ),
       ),
-    ).toMatch(/第 6 行.*坐标范围外/);
+    ).toMatch(/第 7 行.*坐标范围外/);
     expect(compileErrors(fig({ pts: points({ frame: 'p', data: 'd', x: 'g', y: 'v' }) }, { data: { d: csv(rows, { columns: { g: 'text', v: 'mm' } }) }, frames: { p: plotFrame({ range: [0, 1] }, { range: ['0 mm', '40 mm'] }) } }))).toMatch(/文字列/);
   });
 });

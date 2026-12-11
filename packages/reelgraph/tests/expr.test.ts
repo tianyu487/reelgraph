@@ -366,7 +366,7 @@ describe('formatting', () => {
     const model = compileModel({ params: { m: param(0.5, 'kg'), k: param(20, 'N/m'), n: param(3) }, derived: { T: '2 * pi * sqrt(m / k)' } });
     const v = model.evaluate(0);
     expect(formatTemplate('T = {T in s:.2f}（{T in ms:.0f}）, n = {n}, {{literal}}', model, v)).toBe('T = 0.99 s（993 ms）, n = 3.00, {literal}');
-    expect(() => formatTemplate('T = {T:.2f} s', model, v)).toThrow('要写明显示单位，例如 {T in SI 单位:.2f}');
+    expect(() => formatTemplate('T = {T:.2f} s', model, v)).toThrow('要写明显示单位，例如 {T in s:.2f}');
     expect(() => formatTemplate('{T in cm}', model, v)).toThrow('T 是 时间（s），不能用 cm（长度（m））显示');
     expect(() => formatTemplate('{Q}', model, v)).toThrow('Q 不存在');
     expect(() => formatTemplate('{T in s:x}', model, v)).toThrow('格式 "x" 无法识别');

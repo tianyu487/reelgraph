@@ -617,7 +617,10 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       deps.push(m[1]);
       return (_v, a) => {
         const q = a[p];
-        if (!q) throw new Error(`${path}：${m[1]} 没有锚点 ${m[2]}`);
+        if (!q) {
+          const have = Object.keys(a).filter((k) => k.startsWith(`${m[1]}.`)).map((k) => k.slice(m[1].length + 1));
+          throw new Error(`${path}：${m[1]} 没有锚点 ${m[2]}${have.length ? `（它的锚点：${have.slice(0, 16).join('、')}${have.length > 16 ? ' …' : ''}）` : ''}`);
+        }
         return q;
       };
     }
@@ -626,6 +629,17 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       return null;
     }
     const hint = f === frames.get('page') ? 'mm' : 'cm';
+    // on a map a bare number would be read as radians: longitude and latitude are written with their unit
+    if (f.map) {
+      let bad = false;
+      p.forEach((c, i) => {
+        if (typeof c === 'number' && c !== 0) {
+          err(`${path}[${i}]`, `${c} 缺少单位：地图上的${i === 0 ? '经度' : '纬度'}要写成 '${c} deg'`);
+          bad = true;
+        }
+      });
+      if (bad) return null;
+    }
     const x = scalar(`${path}[0]`, p[0], f.x.dims, undefined, hint);
     const y = scalar(`${path}[1]`, p[1], f.y.dims, undefined, hint);
     return x && y ? (v) => f.toPage([x(v), y(v)]) : null;
@@ -1100,7 +1114,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const lo = Math.max(a, P.xRange[0]);
         const hi = Math.min(b, P.xRange[1]);
         if (!(hi > lo)) return [];
-        const sub = { ...f, pieces: undefined, box: P.box, toPage: P.toPage, xLog: false, yLog: false } as Frame;
+        // the unbroken axis keeps its (possibly logarithmic) scale
+        const sub = { ...f, pieces: undefined, box: P.box, toPage: P.toPage, xLog: f.xBreaks ? false : f.xLog, yLog: f.yBreaks ? false : f.yLog } as Frame;
         return curveOnFrame(sub, path, yAt, lo, hi);
       });
     }
@@ -1389,9 +1404,15 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   }
 
   /** A column in SI. `delta`: its values are differences (error bars), so an absolute unit such as °C is refused. */
+  /** Whether the object being compiled is drawn on a map frame (its coordinate columns must say deg or rad). */
+  let onMap = false;
   const column = (path: string, table: DataTable | undefined, col: string, dims: Dims, delta = false): number[] | null => {
     if (!table) return null;
     const c = table.columns[col];
+    if (c && onMap && /\.[xy]$/.test(path) && c.unit.trim() === '' && dimsEqual(dims, NONE)) {
+      err(path, `"${col}" 列没有单位：地图上的经纬度列要写 'deg'（否则会被当成弧度），如 columns: { ${col}: 'deg' }`);
+      return null;
+    }
     if (!c) {
       err(path, `数据里没有 "${col}" 列（有：${Object.keys(table.columns).join('、')}）`);
       return null;
@@ -2518,9 +2539,11 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                 // a value on an edge belongs to the bin it starts, also when the edges are decimal
                 // fractions that binary floating point cannot hold exactly (0.3 with bins of 0.1)
                 const q = (x - a) / h;
-                let k = Math.abs(q - Math.round(q)) <= 1e-9 * Math.max(1, Math.abs(q)) ? Math.round(q) : Math.floor(q);
-                if (k === n) k = n - 1;
-                if (k < 0 || k >= n || !Number.isFinite(x)) outside.push(i + 1);
+                const onEdge = Math.abs(q - Math.round(q)) <= 1e-9 * Math.max(1, Math.abs(q));
+                let k = onEdge ? Math.round(q) : Math.floor(q);
+                // only a value on the last edge itself joins the last bin; anything above it is outside
+                if (k === n && onEdge) k = n - 1;
+                if (k < 0 || k >= n || !Number.isFinite(x)) outside.push(rowNumber(table, i));
                 else counts[k]++;
               });
               if (outside.length) {
@@ -4370,6 +4393,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     }
     const o = obj as DiagramObject;
     const f = frameOf(path, o.frame);
+    onMap = !!f?.map;
     if (!f) continue;
     const deps: string[] = [];
     const before = errors.length;

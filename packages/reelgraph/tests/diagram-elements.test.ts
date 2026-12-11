@@ -4,7 +4,7 @@
  * Page positions are worked out here from the frame (box [10, 10, 60, 40] mm, x 0…5, y 0…6).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { axes, band, bars, boxplot, brace, buildFigure, geo, graticule, mapScale, label, param, plot, heatmap, panelLabels, rect, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
+import { axes, band, bars, boxplot, brace, histogram, buildFigure, geo, graticule, mapScale, label, param, plot, heatmap, panelLabels, rect, events, intervals, compileDiagram, csv, dataLine, diagram, directLabels, frame, legend, line, markFaceSourcesSet, points, prepareDiagram, setFaceSources, span, summary, type DiagramAsset } from '../src/core/diagram';
 import { nodeFaceSources } from '../src/core/diagram/fonts-node';
 import { run, scanText } from '../src/core/diagram/scan';
 import { colourAudit, markersOf } from '../src/core/diagram/audit';
@@ -50,7 +50,7 @@ describe('horizontal error bars', () => {
     const R = (3 * 25.4) / 72 / 2;
     const want = [[1, 2, 0.5], [2, 3, 0.25], [3, 4, 0.5], [4, 5, 1]].flatMap(([x, y, e]) => [X(x - e), Y(y), X(x + e), Y(y), X(x - e), Y(y) - R, Y(y) + R, X(x + e), Y(y) - R, Y(y) + R]);
     close(nums(bars.d!), want);
-    expect(await problems({ p1: points({ frame: 'p', data: 't', x: 'x', y: 'y', xerr: 'ex' }) }, { frames: { p: frame({ box: [10, 10, 60, 40], x: { range: [0.6, 5] }, y: { range: [0, 6] } }) } })).toMatch(/第 1 行（x = 1，y = 2）：水平误差棒超出了坐标范围/);
+    expect(await problems({ p1: points({ frame: 'p', data: 't', x: 'x', y: 'y', xerr: 'ex' }) }, { frames: { p: frame({ box: [10, 10, 60, 40], x: { range: [0.6, 5] }, y: { range: [0, 6] } }) } })).toMatch(/第 2 行（x = 1，y = 2）：水平误差棒超出了坐标范围/);
   });
 });
 
@@ -534,5 +534,46 @@ describe('final round: edges found by simulated use', () => {
     expect(await problems({ l: label({ at: ['10 mm', '10 mm'], text: 'set {a, b}' }) })).toMatch(/写成 \{\{ 和 \}\}/);
     const s = await build({ l: label({ at: ['10 mm', '10 mm'], text: 'set {{a, b}}' }) });
     expect(s.items.find((i) => i.id === 'l' && i.text)!.text!.content).toBe('set {a, b}');
+  });
+});
+
+describe('final round: found by the blind tests', () => {
+  it('a broken x axis with a log y axis: curves and data lines at the log height, like points', async () => {
+    const fr = { p: frame({ box: [10, 10, 60, 40], x: { range: [0, 100], breaks: [[12, 88]] }, y: { range: [0.1, 1000], log: true } }) };
+    const d2 = { t: csv('x,y\n2,100\n10,10\n90,1\n', { columns: { x: '', y: '' }, source: 's' }) };
+    const s = await build({ l: dataLine({ frame: 'p', data: 't', x: 'x', y: 'y' }), c: plot({ frame: 'p', fn: '100', range: [0, 100] }), q: points({ frame: 'p', data: 't', x: 'x', y: 'y' }) }, { frames: fr, data: d2 });
+    // y = 100 is three of four decades up: 50 − 40 × 3/4 = 20 mm
+    const line = nums(s.items.find((i) => i.id === 'l')!.d!);
+    near(line[1], 20);
+    near(line[3], 30); // y = 10: two decades
+    for (const piece of s.items.find((i) => i.id === 'c')!.d!.split('M').filter(Boolean)) for (const y of nums(piece).filter((_, i) => i % 2 === 1)) near(y, 20);
+    // and a log x with a broken y
+    const fr2 = { p: frame({ box: [10, 10, 60, 40], x: { range: [1, 1000], log: true }, y: { range: [0, 100], breaks: [[20, 80]] } }) };
+    const s2 = await build({ c: plot({ frame: 'p', fn: '10', range: [1, 1000] }) }, { frames: fr2 });
+    const xs = nums(s2.items.find((i) => i.id === 'c')!.d!).filter((_, i) => i % 2 === 0);
+    near(Math.min(...xs), 10);
+    near(Math.max(...xs), 70);
+  });
+  it('histogram: a value above bins.to is outside, only a value on the last edge joins the last bin', async () => {
+    const fr = { p: frame({ box: [10, 10, 60, 40], x: { range: [0, 10] }, y: { range: [0, 6] } }) };
+    const hist = (raw: string) => ({ frames: fr, data: { t: csv(raw, { columns: { d: '' }, source: 's' }) } });
+    expect(await problems({ h: histogram({ frame: 'p', data: 't', column: 'd', bins: { from: 0, to: 10, width: 2 } } as never) }, hist('d\n1\n9.5\n10\n10.9\n11.9\n'))).toMatch(/有 2 个值落在分箱范围外（第 5、6 行）/);
+    const s = await build({ h: histogram({ frame: 'p', data: 't', column: 'd', bins: { from: 0, to: 10, width: 2 } } as never) }, hist('d\n1\n9.5\n10\n'));
+    // last bin 8–10 holds 9.5 and 10: its top at y = 2
+    const ys = s.items.filter((i) => i.id === 'h').flatMap((i) => nums(i.d!).filter((_, k) => k % 2 === 1));
+    near(Math.min(...ys), 50 - (40 * 2) / 6);
+  });
+});
+
+describe('final round: maps and anchors', () => {
+  const mf = { m: frame({ projection: { name: 'laea', lon0: 38, lat0: 0 }, lon: [28, 48], lat: [-12, 12], box: [10, 5, 60] } as never) };
+  it('a bare number on a map is refused (it would be radians): points and data columns', async () => {
+    expect(await problems({ t: label({ frame: 'm', at: [36.8, -1.3], text: 'A' }) }, { frames: mf })).toMatch(/36\.8 缺少单位：地图上的经度要写成 '36\.8 deg'/);
+    const d = { c: csv('lon,lat\n36.8,-1.3\n', { columns: { lon: '', lat: 'deg' }, source: 's' }) };
+    expect(await problems({ p: points({ frame: 'm', data: 'c', x: 'lon', y: 'lat' }) }, { frames: mf, data: d })).toMatch(/"lon" 列没有单位：地图上的经纬度列要写 'deg'/);
+    expect(await problems({ t: label({ frame: 'm', at: ['36.8 deg', '-1.3 deg'], text: 'A' }) }, { frames: mf })).toBe('');
+  });
+  it('an unknown anchor lists the anchors the object has', async () => {
+    expect(await problems({ r: rect({ frame: 'p', center: [2, 3], size: [1, 1] }), t: label({ at: 'r.middle', text: 'x' }) })).toMatch(/r 没有锚点 middle（它的锚点：.*center.*left/);
   });
 });

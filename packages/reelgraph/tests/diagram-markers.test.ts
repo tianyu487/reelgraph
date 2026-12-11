@@ -69,7 +69,7 @@ describe('points', () => {
     expect(fills).toEqual([0, 128, 192, 255].map((k) => COLORMAPS.magma[k]));
     const bad = compileDiagram(diagram({ label: 't', size: { width: 100, height: 60, unit: 'mm' }, data, frames, objects: { c: points({ frame: 'p', data: 't', x: 'x', y: 'y', colorBy: { column: 'z', range: ['0 K', '8 K'] } }) } }));
     await prepareDiagram(bad);
-    expect(buildFigure(bad).errors.join()).toMatch(/第 3 行（z = 10）在 colorBy 的范围外/);
+    expect(buildFigure(bad).errors.join()).toMatch(/第 4 行（z = 10）在 colorBy 的范围外/);
   });
 
   it('a colour bar can show the scale of points coloured by value', () => {

@@ -709,12 +709,44 @@ export function compileModel(input: ModelInput): CompiledModel {
       continue;
     }
     const rd = reads.get(name)!;
+    // An angle made from angles by sums and scaling (theta / 2) is shown in their unit, as theta itself is;
+    // anything else (sin(theta), a ratio of two angles, angles in different units) stays a plain number.
+    const ANGLE = new Set(['deg', '°', 'rad', 'mrad']);
+    const angleOf = (n: Node): (UnitDef & { text: string }) | null => {
+      if (n.k === 'name') {
+        const q = quantities.get(n.name);
+        return q && dimsEqual(q.dims, DIMENSIONLESS) && ANGLE.has(q.show.text) ? q.show : null;
+      }
+      if (n.k === 'num') {
+        if (!n.unit || !ANGLE.has(n.unit)) return null;
+        try {
+          return unitOf(path, n.unit);
+        } catch {
+          return null;
+        }
+      }
+      if (n.k === 'unary') return n.op === 'not' ? null : angleOf(n.arg);
+      if (n.k === 'call') {
+        if (!['abs', 'min', 'max'].includes(n.fn)) return null;
+        const us = n.args.map(angleOf);
+        return us[0] && us.every((u) => u?.text === us[0]!.text) ? us[0] : null;
+      }
+      const a = angleOf(n.left);
+      const b = angleOf(n.right);
+      if (n.op === '+' || n.op === '-') return a && b ? (a.text === b.text ? a : null) : null;
+      if (n.op === '*') return a && b ? null : (a ?? b);
+      if (n.op === '/') return b ? null : a;
+      return null;
+    };
+    // theta * 180 / pi is a conversion written by hand: its number is already in degrees
+    const byHand = rd.includes('pi') || namesIn(tree).some((x) => x.name === 'pi') || /\b(180|360|57\.29)/.test(src);
+    const asAngle = !declared && !byHand && dimsEqual(r.type.dims, DIMENSIONLESS) ? angleOf(tree) : null;
     quantities.set(name, {
       name,
       kind: 'derived',
       dims: r.type.dims,
       unit: declared ?? SI_UNIT(r.type.dims),
-      show: declared ?? SI_UNIT(r.type.dims),
+      show: declared ?? asAngle ?? SI_UNIT(r.type.dims),
       label,
       reads: rd,
       usesTime: rd.some((x) => quantities.get(x)?.usesTime),

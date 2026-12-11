@@ -48,7 +48,7 @@ import { layoutSansMath, sansMath, type SansRun } from './sansmath';
 import { expandFacets } from './facet';
 import { applyLayout, guessMargins, resolveInsets, withTitles, type Margins, type TitleOffsets } from './layout';
 import { decodeImage, fullScale, pngDataUri, renderWindow, type ChannelPlan, type DecodedImage } from './raster';
-import { insetCoverMessage, insetCovers, segmentHitsBox, segmentsCross, segmentsOf, textCollisions, type TextRecord } from './audit';
+import { insetCoverMessage, insetCovers, shapeCovers, segmentHitsBox, segmentsCross, segmentsOf, textCollisions, type TextRecord } from './audit';
 import { normalQuantile, studentQuantile } from '../numeric/stats';
 import type { FitResult } from '../numeric/fit';
 import { n, polyline } from './svgpath';
@@ -4660,11 +4660,14 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           : '文字没有被线条穿过、互不重叠、都在画幅内',
       };
     });
-    // insets drawn over the data of the plot area they sit in (an inset has no background)
-    if (Object.values(input.frames ?? {}).some((fr) => fr && 'inset' in fr))
+    // insets drawn over the data of the plot area they sit in (an inset has no background),
+    // and opaque shapes drawn after data marks, over them
+    const hasInsets = Object.values(input.frames ?? {}).some((fr) => fr && 'inset' in fr);
+    const hasShapes = Object.values(input.objects ?? {}).some((o) => o && ['rect', 'polyline', 'node', 'span', 'circle'].includes((o as { type?: string }).type ?? ''));
+    if (hasInsets || hasShapes)
       checks.push((_v, scene) => {
         if (scene.partial) return { index: -3, kind: 'insetCover', ok: true, message: '（只画了部分对象，未检查）' };
-        return { index: -3, kind: 'insetCover', ...insetCoverMessage(insetCovers(scene, input, asset, exempt)) };
+        return { index: -3, kind: 'insetCover', ...insetCoverMessage([...(hasInsets ? insetCovers(scene, input, asset, exempt) : []), ...shapeCovers(scene, input, exempt)]) };
       });
   }
 

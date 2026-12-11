@@ -441,3 +441,5 @@ npx reelgraph figure --strict   # if the project has diagrams: exports them, fai
 ```
 
 The editor (`npm run dev`) reloads by itself when you save `video.tsx`.
+
+An opaque shape (`rect` and the like with a `fill`) drawn after data and over its points, curves or bars fails the check: write it before the data, or add `overlap: true` when it is meant. A derived angle made from angles by sums and scaling (`theta / 2`) is shown in their unit (12.50°); `sin(theta)` and ratios stay plain numbers.

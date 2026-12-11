@@ -353,13 +353,78 @@ export function insetCovers(scene: Scene, written: DiagramAsset, placed: Diagram
   return found;
 }
 
+const COVERING = new Set(['rect', 'polyline', 'node', 'span', 'circle']);
+
+/**
+ * Data marks hidden by an opaque shape drawn after them (a white rectangle over some points). A mark is
+ * hidden when a point of its outline lies more than 0.05 mm inside the shape, or, for a filled mark, when
+ * the shape's centre lies inside the mark. Outlines are sampled every 0.25 mm; arcs are taken as chords.
+ * `exempt` and `overlap: true` (on either side) allow it. Returns one finding per covering object.
+ */
+export function shapeCovers(scene: Scene, written: DiagramAsset, exempt: Set<string> = new Set()): string[] {
+  const objects = (written.objects ?? {}) as Record<string, { type?: string; aux?: boolean; overlap?: boolean }>;
+  const objectOf = (id: string) => objects[id] ?? objects[baseOf(id)];
+  const skip = (id: string) => exempt.has(id) || exempt.has(baseOf(id)) || objectOf(id)?.overlap === true || objectOf(id)?.aux === true;
+  const placed = (i: Item): Seg[][] | null => {
+    if (!i.d || i.text || i.aux) return null;
+    const m = i.transform ? /^translate\((-?[\d.]+) (-?[\d.]+)\)$/.exec(i.transform) : null;
+    if (i.transform && !m) return null;
+    const [tx, ty] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
+    return outlineOf(i.d).map((sp) => sp.map(([a, b, c, d]) => [a + tx, b + ty, c + tx, d + ty] as Seg));
+  };
+  const inside = (x: number, y: number, sps: Seg[][]) => {
+    let odd = false;
+    for (const sp of sps) for (const [x0, y0, x1, y1] of sp) if (y0 > y !== y1 > y && x < x0 + ((y - y0) * (x1 - x0)) / (y1 - y0)) odd = !odd;
+    return odd;
+  };
+  const deep = (x: number, y: number, sps: Seg[][]) =>
+    [[0, 0], [0.05, 0], [-0.05, 0], [0, 0.05], [0, -0.05]].every(([dx, dy]) => inside(x + dx, y + dy, sps));
+  const covers = scene.items
+    .map((i: Item, order) => ({ i, order }))
+    .filter(({ i }) => COVERING.has(objectOf(i.id)?.type ?? '') && !skip(i.id) && isOpaque(i.fill) && (i.opacity ?? 1) >= 1)
+    .map(({ i, order }) => {
+      const sps = placed(i) ?? [];
+      const pts = sps.flat().flatMap((g) => [[g[0], g[1]], [g[2], g[3]]]);
+      const xs = pts.map((q) => q[0]);
+      const ys = pts.map((q) => q[1]);
+      return { id: i.id, order, sps, box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } };
+    })
+    .filter((c) => c.sps.flat().length >= 3);
+  if (!covers.length) return [];
+  const hidden = new Map<string, Set<string>>();
+  scene.items.forEach((i: Item, order) => {
+    if (!COVERABLE.has(objectOf(i.id)?.type ?? '') || skip(i.id)) return;
+    const stroked = !!i.stroke && i.stroke !== 'none' && (i.width ?? 0) > 0;
+    const filled = !!i.fill && i.fill !== 'none' && i.fill !== 'transparent';
+    if (!stroked && !filled) return;
+    const sps = placed(i);
+    if (!sps) return;
+    for (const c of covers) {
+      if (c.order <= order || baseOf(c.id) === baseOf(i.id) || hidden.get(c.id)?.has(baseOf(i.id))) continue;
+      let hit = false;
+      for (const sp of sps) {
+        for (const [x0, y0, x1, y1] of sp) {
+          if (Math.max(x0, x1) < c.box.x0 || Math.min(x0, x1) > c.box.x1 || Math.max(y0, y1) < c.box.y0 || Math.min(y0, y1) > c.box.y1) continue;
+          const n = Math.min(400, Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.25)));
+          for (let k = 0; k <= n && !hit; k++) hit = deep(x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n, c.sps);
+          if (hit) break;
+        }
+        if (hit) break;
+      }
+      if (!hit && filled) hit = inside((c.box.x0 + c.box.x1) / 2, (c.box.y0 + c.box.y1) / 2, sps);
+      if (hit) hidden.set(c.id, (hidden.get(c.id) ?? new Set()).add(baseOf(i.id)));
+    }
+  });
+  return [...hidden].map(([c, ids]) => `后画的 ${c} 是不透明的，盖住了 ${[...ids].join('、')} 的数据（把它写在数据前面、给它透明的 fill，或移开）`);
+}
+
 /** The check result for `insetCovers`, worded like the text-collision check. */
 export function insetCoverMessage(found: string[]): { ok: boolean; message: string } {
   return {
     ok: !found.length,
     message: found.length
-      ? `插图遮挡数据：${found.slice(0, 4).join('；')}${found.length > 4 ? `；另有 ${found.length - 4} 处` : ''}。把插图（inset 的 box）移到没有数据的地方，或扩大父坐标系的范围腾出空白；有意重叠的对象写 overlap: true`
-      : '插图没有盖住所在坐标系的数据',
+      ? `数据被遮挡：${found.slice(0, 4).join('；')}${found.length > 4 ? `；另有 ${found.length - 4} 处` : ''}。把插图（inset 的 box）或图形移到没有数据的地方，或扩大坐标系的范围腾出空白；有意重叠的对象写 overlap: true`
+      : '插图和不透明图形没有盖住数据',
   };
 }
 

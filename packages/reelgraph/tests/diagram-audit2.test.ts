@@ -122,7 +122,7 @@ describe('insets over data', () => {
     expect(found).toEqual([expect.stringMatching(/^插图 q（.*inAx.*）盖住了 p 中 pts 的数据$/)]);
     const r = insetCoverMessage(found);
     expect(r.ok).toBe(false);
-    expect(r.message).toMatch(/^插图遮挡数据：插图 q.*盖住了 p 中 pts 的数据。把插图（inset 的 box）移到没有数据的地方/);
+    expect(r.message).toMatch(/^数据被遮挡：插图 q.*盖住了 p 中 pts 的数据。把插图（inset 的 box）或图形移到没有数据的地方/);
     // upper left, x 0.5–3.5 and y 6.5–9.5 (tick labels and titles reach further left and down, not to a point)
     const clear = await build(objects(), { frames: insetAt([0.25, 0.05, 0.3, 0.3]), data });
     expect(covers(clear)).toEqual([]);

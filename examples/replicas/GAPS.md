@@ -270,3 +270,7 @@ What they found wrong is fixed in 0.7.0 (CHANGELOG.md). Left open, by design or 
 - `{R in ohm}` prints "ohm" (write Ω), `uF` prints "uF" (write µF).
 - Unknown option names (`markr`) are only caught by the type check, not by `check`.
 - Messages, `--help` and the editor are in Chinese only.
+- `values` does not list `summary` statistics or `significance` P values; fitted quantities are given in SI units only.
+- A map frame placed by `cell` gets the "all columns are images" layout hint; a `circle` on a map frame reports a
+  unit mismatch before the useful line (use `points`); a malformed CSV prints a stack trace before its message.
+- The example in AGENTS.md has a y range from 0: error bars of data near zero then leave the range (the message says so).

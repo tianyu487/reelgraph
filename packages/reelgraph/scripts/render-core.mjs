@@ -232,7 +232,7 @@ async function showFrame(page, frame, info) {
     await window.__reel.setFrame(f);
     return document.querySelector('[data-reel-error]')?.textContent ?? null;
   }, frame);
-  if (problem) throw new Error(`第 ${frame} 帧（${(frame / info.fps).toFixed(2)} s）有图示画不出来，没有导出：${problem.trim().split('\n')[0]}\n运行 reelgraph check 查看全部问题。`);
+  if (problem) throw new Error(`第 ${frame} 帧（${(frame / info.fps).toFixed(2)} s）有图示画不出来，没有导出：${problem.trim().split('\n').slice(0, 3).join(' ')}\n运行 reelgraph check 查看全部问题。`);
 }
 
 /**
@@ -244,6 +244,7 @@ export async function renderStills({ url, frames, outDir, scale = 1 }) {
   try {
     fs.mkdirSync(outDir, { recursive: true });
     const files = [];
+    const clamped = frames.filter((f) => Math.round(f) < 0 || Math.round(f) > info.totalFrames - 1);
     for (const requested of frames) {
       const frame = Math.max(0, Math.min(info.totalFrames - 1, Math.round(requested)));
       await showFrame(page, frame, info);
@@ -251,7 +252,9 @@ export async function renderStills({ url, frames, outDir, scale = 1 }) {
       fs.writeFileSync(file, await page.screenshot({ type: 'png' }));
       files.push(file);
     }
-    return { ...info, files, warnings: await page.evaluate(() => window.__reel.warnings) };
+    const warnings = await page.evaluate(() => window.__reel.warnings);
+    if (clamped.length) warnings.push(`视频只有第 0–${info.totalFrames - 1} 帧：${clamped.join('、')} 超出范围，导出的是最近的一帧`);
+    return { ...info, files, warnings };
   } finally {
     await browser.close();
   }

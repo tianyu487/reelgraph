@@ -15,6 +15,7 @@ async function withServer(projectDir, url, fn) {
   const server = await createProjectServer(projectDir, { port: 0, host: '127.0.0.1' });
   await server.listen();
   try {
+    await loadable(server, projectDir);
     return await fn(`http://127.0.0.1:${server.httpServer.address().port}`);
   } finally {
     await server.close();
@@ -40,6 +41,16 @@ export async function runStill({ projectDir, frames, out = 'stills', scale = 1, 
   return result;
 }
 
+/** A video.tsx that does not load is said at once, not after the page has waited a minute for it. */
+async function loadable(server, projectDir) {
+  try {
+    await server.ssrLoadModule(path.join(projectDir, 'video.tsx'));
+  } catch (err) {
+    // eslint-disable-next-line no-control-regex
+    throw new Error(`video.tsx 加载失败：${String(err?.message ?? err).replace(/\u001b\[[0-9;]*m/g, '')}\n运行 reelgraph check 查看。`);
+  }
+}
+
 export async function runRender({ projectDir, out = 'out/video.mp4', scale = 1, crf = 18, url = '' }) {
   // the output path is checked before the minutes of rendering, not after
   const target = path.resolve(projectDir, out);
@@ -55,6 +66,7 @@ export async function runRender({ projectDir, out = 'out/video.mp4', scale = 1, 
 
   const started = Date.now();
   try {
+    if (server) await loadable(server, projectDir);
     const result = await renderVideo({
       url,
       out: path.resolve(projectDir, out),

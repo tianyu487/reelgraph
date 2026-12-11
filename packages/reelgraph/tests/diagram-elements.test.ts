@@ -626,3 +626,40 @@ describe('final round: a bare 0 in a range', () => {
     expect(s.errors).toEqual([]);
   });
 });
+
+describe('retest round: data under an opaque shape, and angles made from angles', () => {
+  const fig = (objects: DiagramAsset['objects']) => compileDiagram(diagram({ label: 't', size: { width: 100, height: 60, unit: 'mm' }, data, frames, objects }));
+  const cover = async (objects: DiagramAsset['objects']) => {
+    const c = fig(objects);
+    expect(c.errors).toEqual([]);
+    await prepareDiagram(c);
+    return buildFigure(c).checks.find((r) => r.index === -3);
+  };
+  // data t has the points (1,2) (2,3) (3,4) (4,5) in frame p
+  const pts = points({ frame: 'p', data: 't', x: 'x', y: 'y' });
+  it('a white rectangle drawn after the points, over two of them, fails the check', async () => {
+    const r = await cover({ pts, c: rect({ frame: 'p', center: [1.5, 2.5], size: [1.6, 1.6], fill: 'white' }) });
+    expect(r!.ok).toBe(false);
+    expect(r!.message).toMatch(/后画的 c 是不透明的，盖住了 pts 的数据/);
+  });
+  it('the same rectangle drawn before the points, without a fill, away from them, or with overlap: true is fine', async () => {
+    const at = { frame: 'p', center: [1.5, 2.5], size: [1.6, 1.6] } as const;
+    expect((await cover({ c: rect({ ...at, fill: 'white' }), pts }))?.ok ?? true).toBe(true);
+    expect((await cover({ pts, c: rect({ ...at }) }))?.ok ?? true).toBe(true);
+    expect((await cover({ pts, c: rect({ frame: 'p', center: [3.5, 1.5], size: [0.6, 0.6], fill: 'white' }) }))?.ok ?? true).toBe(true);
+    expect((await cover({ pts, c: rect({ ...at, fill: 'white', overlap: true } as never) }))?.ok ?? true).toBe(true);
+  });
+  it('theta / 2 of an angle in degrees is shown in degrees; sin(theta), a ratio and a hand conversion stay numbers', async () => {
+    const c = compileDiagram(diagram({
+      label: 't', size: { width: 100, height: 60, unit: 'mm' },
+      params: { theta: param(25, 'deg', { min: 0, max: 90 }), phi: param(0.5, 'rad', { min: 0, max: 2 }) },
+      derived: { half: 'theta / 2', s: 'sin(theta)', ratio: 'theta / phi', hand: 'theta * 180 / pi', sum: 'phi + phi / 4' },
+      objects: { l: label({ at: ['5 mm', '12 mm'], text: '{half:.2f}|{s:.4f}|{ratio:.4f}|{hand:.1f}|{sum:.3f}', anchor: 'start' }) },
+    }));
+    expect(c.errors).toEqual([]);
+    await prepareDiagram(c);
+    const text = buildFigure(c).items.filter((i) => i.text).map((i) => i.text!.content).join('').replace(/\s/gu, ' ');
+    // 25/2 = 12.5; sin 25° = 0.42262; (25π/180)/0.5 = 0.87266; 25.0; 0.5 + 0.125 = 0.625
+    expect(text).toBe('12.50°|0.4226|0.8727|25.0|0.625 rad');
+  });
+});

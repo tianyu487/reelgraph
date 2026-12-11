@@ -22,6 +22,7 @@ import {
   useEditor,
   type Selection,
 } from './store';
+import { tr } from './i18n';
 
 function LockIcon({ open }: { open: boolean }) {
   return (
@@ -248,7 +249,7 @@ export function Timeline() {
           key={cue.key}
           className={cx('tl-cue', !editable && 'is-locked')}
           style={{ left: pct(barStart + a), width: pct(b - a) }}
-          title={`${cue.start.toFixed(2)}s – ${cue.end.toFixed(2)}s\n${cue.text}\n拖动移动 · 拖两端改时间 · 点击定位`}
+          title={tr("{0}s – {1}s\n{2}\n拖动移动 · 拖两端改时间 · 点击定位", cue.start.toFixed(2), cue.end.toFixed(2), cue.text)}
           onPointerDown={drag('move')}
         >
           {rawA >= 0 && <span className="tl-cue-grip tl-cue-grip-start" onPointerDown={drag('start')} />}
@@ -277,7 +278,7 @@ export function Timeline() {
   return (
     <div className="timeline">
       <div className="tl-row tl-ruler-row">
-        <div className="tl-label tl-label-head">图层与声音（上方在前）</div>
+        <div className="tl-label tl-label-head">{tr("图层与声音（上方在前）")}</div>
         <div className="tl-track tl-ruler" ref={trackRef} onPointerDown={scrub}>
           {ticks.map((t) => (
             <span key={t} className="tl-tick" style={{ left: pct(t * doc.fps) }}>
@@ -285,20 +286,20 @@ export function Timeline() {
             </span>
           ))}
           {entry && entry.overlap > 0 && (
-            <div className="tl-transition" style={{ left: 0, width: pct(entry.overlap) }} title="转场：与上一个场景重叠播放" />
+            <div className="tl-transition" style={{ left: 0, width: pct(entry.overlap) }} title={tr("转场：与上一个场景重叠播放")} />
           )}
           {overlapOut > 0 && (
             <div
               className="tl-transition"
               style={{ left: pct(total - overlapOut), width: pct(overlapOut) }}
-              title="转场：与下一个场景重叠播放"
+              title={tr("转场：与下一个场景重叠播放")}
             />
           )}
           <div className="tl-playhead-head" style={{ left: pct(frame) }} />
         </div>
       </div>
       <div className="tl-rows">
-        {rows.length === 0 && <div className="tl-empty">这个场景还没有图层。在「流程」画布把素材连到场景上。</div>}
+        {rows.length === 0 && <div className="tl-empty">{tr("这个场景还没有图层。在「流程」画布把素材连到场景上。")}</div>}
         {rows.map(([id, layer]) => {
           const { start, duration } = layerRange(scene, layer);
           const asset = doc.assets[layer.asset];
@@ -314,15 +315,15 @@ export function Timeline() {
                 <span className={`tl-dot tl-dot-${asset?.type}`} />
                 <span className="tl-name">{id}</span>
                 {layer.group && (
-                  <span className="tl-group" title={`编组 ${layer.group}：在舞台上点其中一个就选中整组`}>
+                  <span className="tl-group" title={tr("编组 {0}：在舞台上点其中一个就选中整组", layer.group)}>
                     {layer.group}
                   </span>
                 )}
                 {asset?.type !== 'audio' && (
                   <button
                     className={cx('tl-lock', layer.locked && 'is-on')}
-                    title={layer.locked ? '已锁定：舞台上不能选中、移动或删除。点击解锁' : '锁定'}
-                    aria-label={layer.locked ? '解锁' : '锁定'}
+                    title={layer.locked ? tr("已锁定：舞台上不能选中、移动或删除。点击解锁") : tr("锁定")}
+                    aria-label={layer.locked ? tr("解锁") : tr("锁定")}
                     aria-pressed={!!layer.locked}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => setLocked(sceneId, [id], !layer.locked)}
@@ -349,7 +350,7 @@ export function Timeline() {
                       key={k.key}
                       className={cx('tl-key', frame - start === k.frame && id === selectedId && 'is-current')}
                       style={{ left: pct(start + k.frame) }}
-                      title={`关键帧 ${(k.frame / doc.fps).toFixed(2)}s · 点击定位，拖动改变时间`}
+                      title={tr("关键帧 {0}s · 点击定位，拖动改变时间", (k.frame / doc.fps).toFixed(2))}
                       onPointerDown={(e) => dragKeyframe(e, id, k.key)}
                     />
                   ))}
@@ -362,11 +363,11 @@ export function Timeline() {
             key={`track:${id}`}
             className={cx('tl-row', selection?.kind === 'track' && selection.id === id && 'is-selected')}
             onPointerDown={() => select({ kind: 'track', id })}
-            title="贯穿整片，不属于这个场景。在右侧面板调整"
+            title={tr("贯穿整片，不属于这个场景。在右侧面板调整")}
           >
             <div className="tl-label">
               <span className={`tl-dot tl-dot-${doc.assets[track.asset]?.type}`} />
-              {doc.assets[track.asset]?.type === 'captions' ? '字幕' : '♪'} {id}
+              {doc.assets[track.asset]?.type === 'captions' ? tr("字幕") : '♪'} {id}
             </div>
             <div className="tl-track">
               {cueBlocks(
@@ -379,7 +380,7 @@ export function Timeline() {
               )}
               <div className="tl-bar tl-bar-track" style={{ left: pct(start), width: pct(duration) }}>
                 <span className="tl-bar-label">
-                  {doc.assets[track.asset]?.type === 'captions' ? '整片字幕' : '整片配乐'} · {doc.assets[track.asset]?.label ?? track.asset}
+                  {doc.assets[track.asset]?.type === 'captions' ? tr("整片字幕") : tr("整片配乐")} · {doc.assets[track.asset]?.label ?? track.asset}
                 </span>
               </div>
             </div>

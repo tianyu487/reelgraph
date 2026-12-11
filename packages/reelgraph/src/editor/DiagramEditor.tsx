@@ -37,25 +37,26 @@ import { layerRange } from '../core/timeline';
 import type { Layer } from '../core/types';
 import { cx } from './fields';
 import { checkpoint, edit, openDiagram, openScene, resetToCode, select, setView, useEditor } from './store';
+import { tr } from './i18n';
 
 const TYPE_LABEL: Record<string, string> = {
-  line: '线段',
-  polyline: '折线',
-  rect: '矩形',
-  circle: '圆',
-  arc: '圆弧',
-  spring: '弹簧',
-  ground: '地面',
-  guide: '参考线',
-  dimension: '尺寸标注',
-  vector: '矢量',
-  angle: '角度标注',
-  label: '文字',
-  axes: '坐标轴',
-  plot: '函数曲线',
-  points: '数据点',
-  dataLine: '数据折线',
-  repeat: '重复',
+  line: tr("线段"),
+  polyline: tr("折线"),
+  rect: tr("矩形"),
+  circle: tr("圆"),
+  arc: tr("圆弧"),
+  spring: tr("弹簧"),
+  ground: tr("地面"),
+  guide: tr("参考线"),
+  dimension: tr("尺寸标注"),
+  vector: tr("矢量"),
+  angle: tr("角度标注"),
+  label: tr("文字"),
+  axes: tr("坐标轴"),
+  plot: tr("函数曲线"),
+  points: tr("数据点"),
+  dataLine: tr("数据折线"),
+  repeat: tr("重复"),
 };
 
 /** Which parameter dragging an object changes, remembered until the page is reloaded. */
@@ -318,8 +319,8 @@ export function DiagramEditor() {
   if (!id || !asset) {
     return (
       <div className="diagram-empty">
-        <h2>这个项目还没有图示</h2>
-        <p>图示用 <code>reelgraph/diagram</code> 在 video.tsx 里描述，放进 assets 后就会出现在这里。</p>
+        <h2>{tr("这个项目还没有图示")}</h2>
+        <p>{tr("图示用")} <code>reelgraph/diagram</code> {tr("在 video.tsx 里描述，放进 assets 后就会出现在这里。")}</p>
       </div>
     );
   }
@@ -330,7 +331,7 @@ export function DiagramEditor() {
     animated.length > 0 ||
     (!!shown && [...shown.model.quantities.values()].some((q) => (q.kind === 'derived' || q.kind === 'state') && q.usesTime)) ||
     !!shown?.checkInfo.some((i) => i.usesTime);
-  const driven = shown && span.layer ? layerProblems(shown, span.layer, `图层 ${span.where?.layerId ?? ''} `) : { errors: [], warnings: [] };
+  const driven = shown && span.layer ? layerProblems(shown, span.layer, tr("图层 {0} ", span.where?.layerId ?? '')) : { errors: [], warnings: [] };
 
   const toPage = (e: { clientX: number; clientY: number }): [number, number] => {
     const svg = svgRef.current!;
@@ -362,7 +363,7 @@ export function DiagramEditor() {
     if (param && anchor) session = startDrag(shown, { object, anchor, param, t: tClamped, overrides: keyed });
     drag.current = { object, down: p, start: [start[0], start[1]], mode: param ? 'param' : 'literal', session, compiled: shown, changed: false };
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    if (session) setTip({ x: e.clientX, y: e.clientY, text: `拖动改变 ${session.param.label ?? ''} ${param} = ${describeValue(session.param)}`, kind: 'info' });
+    if (session) setTip({ x: e.clientX, y: e.clientY, text: tr("拖动改变 {0} {1} = {2}", session.param.label ?? '', param, describeValue(session.param)), kind: 'info' });
   };
 
   const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -376,7 +377,7 @@ export function DiagramEditor() {
     const all = dragCandidates(shown, object);
     const candidates = all.filter((p) => !animated.includes(p));
     if (all.length > 0 && candidates.length === 0) {
-      setTip({ x: e.clientX, y: e.clientY, text: `${object} 只取决于由图层关键帧控制的参数（${all.join('、')}），在关键帧里修改它们`, kind: 'info' });
+      setTip({ x: e.clientX, y: e.clientY, text: tr("{0} 只取决于由图层关键帧控制的参数（{1}），在关键帧里修改它们", object, all.join(tr("、"))), kind: 'info' });
       return;
     }
     if (candidates.length === 0) return beginDrag(e, object, null);
@@ -413,12 +414,12 @@ export function DiagramEditor() {
     }
     const moved = literalMove(d.compiled, d.object, delta);
     if ('error' in moved) {
-      setTip({ x: e.clientX, y: e.clientY, text: `不能拖动：${moved.error}`, kind: 'info' });
+      setTip({ x: e.clientX, y: e.clientY, text: tr("不能拖动：{0}", moved.error), kind: 'info' });
       return;
     }
     if (!d.changed) checkpoint();
     d.changed = true;
-    setTip({ x: e.clientX, y: e.clientY, text: Object.entries(moved.changes).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join('，'), kind: 'ok' });
+    setTip({ x: e.clientX, y: e.clientY, text: Object.entries(moved.changes).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(tr("，")), kind: 'ok' });
     // an object of the figure's own, or a facet's copy for one group (written into that group's `over`)
     edit((doc2) => {
       writeObjectFields(doc2.assets[id] as DiagramAsset, d.object, moved.changes);
@@ -445,7 +446,7 @@ export function DiagramEditor() {
       <div className="diagram-main">
         <div className="diagram-bar">
           {diagrams.length > 1 && (
-            <select value={id} onChange={(e) => openDiagram(e.target.value)} aria-label="图示">
+            <select value={id} onChange={(e) => openDiagram(e.target.value)} aria-label={tr("图示")}>
               {diagrams.map((d) => (
                 <option key={d} value={d}>
                   {(doc.assets[d] as DiagramAsset).label ?? d}
@@ -457,18 +458,18 @@ export function DiagramEditor() {
           {span.uses.length > 0 && (
             <select
               className="diagram-context"
-              aria-label="编辑的对象"
-              title="图示本身：静态图和它自己的参数值。视频图层：按这个图层的速度和关键帧显示。"
+              aria-label={tr("编辑的对象")}
+              title={tr("图示本身：静态图和它自己的参数值。视频图层：按这个图层的速度和关键帧显示。")}
               value={span.where ? `${span.where.sceneId}/${span.where.layerId}` : ''}
               onChange={(e) => {
                 const [sceneId, layerId] = e.target.value.split('/');
                 openDiagram(id, e.target.value ? { sceneId, layerId } : undefined);
               }}
             >
-              <option value="">图示本身</option>
+              <option value="">{tr("图示本身")}</option>
               {span.uses.map((u) => (
                 <option key={`${u.sceneId}/${u.layerId}`} value={`${u.sceneId}/${u.layerId}`}>
-                  视频图层：{u.label}
+                  {tr("视频图层：")}{u.label}
                 </option>
               ))}
             </select>
@@ -482,16 +483,16 @@ export function DiagramEditor() {
                 max={span.to}
                 step={1 / span.fps}
                 value={tClamped}
-                aria-label="时间"
+                aria-label={tr("时间")}
                 onChange={(e) => setT(Number(e.target.value))}
               />
               <output>{tClamped.toFixed(3)} s</output>
             </label>
           )}
           {shown?.snapshotTimes && (
-            <label className="diagram-toggle" title="导出时把这几个时刻叠在一张图里（频闪图）">
+            <label className="diagram-toggle" title={tr("导出时把这几个时刻叠在一张图里（频闪图）")}>
               <input type="checkbox" checked={strobe} onChange={(e) => setStrobe(e.target.checked)} />
-              频闪图（导出效果）
+              {tr("频闪图（导出效果）")}
             </label>
           )}
           {span.where && (
@@ -503,7 +504,7 @@ export function DiagramEditor() {
                 setView('stage');
               }}
             >
-              回到画面
+              {tr("回到画面")}
             </button>
           )}
           <FigureExport id={id} />
@@ -512,7 +513,7 @@ export function DiagramEditor() {
         {stale && problems.length > 0 && (
           <div className="diagram-error" role="alert">
             <strong>
-              {fresh?.errors.length ? `代码有 ${problems.length} 处错误` : '这一时刻画不出来'}，画面保持上一次有效的状态。
+              {fresh?.errors.length ? tr("代码有 {0} 处错误", problems.length) : tr("这一时刻画不出来")}{tr("，画面保持上一次有效的状态。")}
             </strong>
             <ul>
               {problems.slice(0, 6).map((m) => (
@@ -524,7 +525,7 @@ export function DiagramEditor() {
         {loadError && <div className="diagram-error">{loadError}</div>}
         {preview && (
           <div className="diagram-preview" role="status">
-            正在预览 {preview.where}（参数没有改动）
+            {tr("正在预览")} {preview.where}{tr("（参数没有改动）")}
             <button
               className="btn btn-small"
               onClick={() => {
@@ -533,10 +534,10 @@ export function DiagramEditor() {
                 setPreview(null);
               }}
             >
-              采用这组值
+              {tr("采用这组值")}
             </button>
             <button className="btn btn-small" onClick={() => setPreview(null)}>
-              退出预览
+              {tr("退出预览")}
             </button>
           </div>
         )}
@@ -590,11 +591,11 @@ export function DiagramEditor() {
               )}
             </svg>
           ) : (
-            <div className="diagram-empty">{fresh?.errors.length ? '图示有错误，还没有可以显示的画面。' : '正在准备字体和公式…'}</div>
+            <div className="diagram-empty">{fresh?.errors.length ? tr("图示有错误，还没有可以显示的画面。") : tr("正在准备字体和公式…")}</div>
           )}
           {chooser && (
-            <div className="diagram-chooser" style={{ left: chooser.x, top: chooser.y }} role="dialog" aria-label="拖动改变哪个参数">
-              <div className="diagram-chooser-title">拖动改变：</div>
+            <div className="diagram-chooser" style={{ left: chooser.x, top: chooser.y }} role="dialog" aria-label={tr("拖动改变哪个参数")}>
+              <div className="diagram-chooser-title">{tr("拖动改变：")}</div>
               {chooser.candidates.map((p) => {
                 const v = shown && paramView(shown, p);
                 return (
@@ -604,7 +605,7 @@ export function DiagramEditor() {
                   </button>
                 );
               })}
-              <p className="note">选择会记住；可以在右侧「对象」里更换。</p>
+              <p className="note">{tr("选择会记住；可以在右侧「对象」里更换。")}</p>
             </div>
           )}
           {tip && (
@@ -660,9 +661,9 @@ function ParamsPanel({
   const names = [...c.model.quantities.values()].filter((q) => q.kind === 'param').map((q) => q.name);
   if (!names.length) return null;
   return (
-    <section className="section" aria-label="参数">
+    <section className="section" aria-label={tr("参数")}>
       <div className="section-head">
-        <h3>参数</h3>
+        <h3>{tr("参数")}</h3>
       </div>
       {names.map((name) => (
         <ParamRow
@@ -670,7 +671,7 @@ function ParamsPanel({
           p={paramView(c, name, keyed)}
           id={id}
           code={base?.params?.[name]?.value}
-          animatedBy={name in keyed ? (layerId ?? '图层') : undefined}
+          animatedBy={name in keyed ? (layerId ?? tr("图层")) : undefined}
         />
       ))}
     </section>
@@ -689,11 +690,11 @@ function ParamRow({ p, id, code, animatedBy }: { p: ParamView; id: string; code:
   const locked = p.fixed || !!animatedBy;
   const apply = (raw: string, history = true) => {
     const v = Number(raw);
-    if (raw.trim() === '' || !Number.isFinite(v)) return setProblem('不是数字');
+    if (raw.trim() === '' || !Number.isFinite(v)) return setProblem(tr("不是数字"));
     const value = fromShow(p, v);
     const tiny = precisionOf(p) * 1e-6;
     if ((p.min !== undefined && value < p.min - tiny) || (p.max !== undefined && value > p.max + tiny)) {
-      return setProblem(`超出范围 ${p.min === undefined ? '' : describeValue(p, p.min)} – ${p.max === undefined ? '' : describeValue(p, p.max)}`);
+      return setProblem(tr("超出范围 {0} – {1}", p.min === undefined ? '' : describeValue(p, p.min), p.max === undefined ? '' : describeValue(p, p.max)));
     }
     setProblem('');
     edit(
@@ -709,21 +710,21 @@ function ParamRow({ p, id, code, animatedBy }: { p: ParamView; id: string; code:
   return (
     <div className="param-row" data-param={p.name}>
       <div className="param-head">
-        <span className="param-name" title={p.source ? `来源：${p.source}` : undefined}>
+        <span className="param-name" title={p.source ? tr("来源：{0}", p.source) : undefined}>
           {p.label ? `${p.label} ` : ''}
           <code>{p.name}</code>
         </span>
-        {p.fixed && <span className="badge badge-code" title="固定参数：不参与拖动，也不在取值范围内检查">固定</span>}
+        {p.fixed && <span className="badge badge-code" title={tr("固定参数：不参与拖动，也不在取值范围内检查")}>{tr("固定")}</span>}
         {animatedBy && (
-          <span className="badge badge-canvas" title={`由图层 ${animatedBy} 的关键帧控制：这里显示当前时刻的值。在关键帧里修改。`}>
-            关键帧
+          <span className="badge badge-canvas" title={tr("由图层 {0} 的关键帧控制：这里显示当前时刻的值。在关键帧里修改。", animatedBy)}>
+            {tr("关键帧")}
           </span>
         )}
         {overridden && (
           <button
             className="reset"
-            title={`已在画布上调整。代码里是 ${describeValue(p, code!)}，点击还原`}
-            aria-label={`还原 ${p.name}`}
+            title={tr("已在画布上调整。代码里是 {0}，点击还原", describeValue(p, code!))}
+            aria-label={tr("还原 {0}", p.name)}
             onClick={() => resetToCode(['assets', id, 'params', p.name, 'value'])}
           >
             ↺
@@ -736,7 +737,7 @@ function ParamRow({ p, id, code, animatedBy }: { p: ParamView; id: string; code:
             type="number"
             value={text}
             disabled={locked}
-            aria-label={`${p.name}（${p.show || '无单位'}）`}
+            aria-label={tr("{0}（{1}）", p.name, p.show || tr("无单位"))}
             step={showUnit(p, precisionOf(p))}
             onFocus={() => (focused.current = true)}
             onBlur={() => {
@@ -758,13 +759,13 @@ function ParamRow({ p, id, code, animatedBy }: { p: ParamView; id: string; code:
             max={hi}
             step={showUnit(p, precisionOf(p))}
             value={shownValue}
-            aria-label={`${p.name} 滑块`}
+            aria-label={tr("{0} 滑块", p.name)}
             onPointerDown={() => checkpoint()}
             onChange={(e) => apply(e.target.value, false)}
           />
         )}
       </div>
-      {overridden && <div className="param-code">代码里：{describeValue(p, code!)}</div>}
+      {overridden && <div className="param-code">{tr("代码里：")}{describeValue(p, code!)}</div>}
       {problem && <div className="note note-error">{problem}</div>}
     </div>
   );
@@ -806,31 +807,31 @@ function ObjectPanel({
   const hint = info?.drag;
   const [choice, setChoice] = useState(() => hint ?? choices.get(`${id}/${object}`) ?? (candidates.length === 1 ? candidates[0] : ''));
   if (!spec || !info) return null;
-  const errors = problems.filter((m) => m.startsWith(`objects.${object}.`) || m.startsWith(`objects.${object}：`));
+  const errors = problems.filter((m) => m.startsWith(`objects.${object}.`) || m.startsWith(tr("objects.{0}：", object)));
   return (
-    <section className="section" aria-label="对象">
+    <section className="section" aria-label={tr("对象")}>
       <div className="section-head">
         <h3>
-          对象 <code>{object}</code> · {TYPE_LABEL[spec.type] ?? spec.type}
+          {tr("对象")} <code>{object}</code> · {TYPE_LABEL[spec.type] ?? spec.type}
         </h3>
       </div>
       <p className="note">
-        {info.params.length ? `取决于：${info.params.join('、')}` : '不取决于任何参数：拖动时直接改它的坐标'}
-        {info.usesTime && '；随时间变化'}
+        {info.params.length ? tr("取决于：{0}", info.params.join(tr("、"))) : tr("不取决于任何参数：拖动时直接改它的坐标")}
+        {info.usesTime && tr("；随时间变化")}
       </p>
       {candidates.length > 1 && !hint && (
         <label className="row">
-          <span className="row-label">拖动改变</span>
+          <span className="row-label">{tr("拖动改变")}</span>
           <select
             value={choice}
-            aria-label="拖动改变"
+            aria-label={tr("拖动改变")}
             onChange={(e) => {
               setChoice(e.target.value);
               onChoose(e.target.value);
             }}
           >
             <option value="" disabled>
-              （第一次拖动时选择）
+              {tr("（第一次拖动时选择）")}
             </option>
             {candidates.map((p) => (
               <option key={p} value={p}>
@@ -841,7 +842,7 @@ function ObjectPanel({
           </select>
         </label>
       )}
-      {hint && <p className="note">拖动改变 {hint}（代码里的 drag 提示）</p>}
+      {hint && <p className="note">{tr("拖动改变")} {hint}{tr("（代码里的 drag 提示）")}</p>}
       {exprFields(spec).map(([label, path]) => (
         <ExprField key={label} id={id} object={object} label={label} path={path} />
       ))}
@@ -899,7 +900,7 @@ function ExprField({ id, object, label, path }: { id: string; object: string; la
         {overridden && (
           <button
             className="reset"
-            title={`代码里是 ${String(codeValue)}，点击还原`}
+            title={tr("代码里是 {0}，点击还原", String(codeValue))}
             onClick={() => {
               const where = docAsset && facetEditPath(docAsset, object);
               // a facet's object: drop the group's patch of this field (the facet's own value shows again)
@@ -961,18 +962,18 @@ function ChecksPanel({
   const count = scene.checks.length;
   const failed = scene.checks.filter((r) => !r.ok).length;
   return (
-    <section className="section" aria-label="检查">
+    <section className="section" aria-label={tr("检查")}>
       <div className="section-head">
-        <h3>检查</h3>
-        <span className={cx('check-sum', failed ? 'is-bad' : 'is-good')}>{count === 0 ? '没有检查' : failed ? `${failed} 项未通过` : '全部通过'}</span>
+        <h3>{tr("检查")}</h3>
+        <span className={cx('check-sum', failed ? 'is-bad' : 'is-good')}>{count === 0 ? tr("没有检查") : failed ? tr("{0} 项未通过", failed) : tr("全部通过")}</span>
       </div>
-      {count === 0 && <p className="note">用 holds、attached、inside、noOverlap 为这张图写检查（见 AGENTS.md）。</p>}
+      {count === 0 && <p className="note">{tr("用 holds、attached、inside、noOverlap 为这张图写检查（见 AGENTS.md）。")}</p>}
       {[...driven.errors, ...driven.warnings, ...scene.errors].map((m) => (
         <p key={m} className="note note-error">
           {m}
         </p>
       ))}
-      <ul className="check-list" aria-label="当前时刻的检查">
+      <ul className="check-list" aria-label={tr("当前时刻的检查")}>
         {scene.checks.map((r) => (
           <li key={r.index}>
             <button
@@ -989,19 +990,19 @@ function ChecksPanel({
 
       {usesTime && count > 0 && (
         <>
-          <h4 className="check-sub">整段时间</h4>
+          <h4 className="check-sub">{tr("整段时间")}</h4>
           {!time ? (
-            <p className="note">检查中…</p>
+            <p className="note">{tr("检查中…")}</p>
           ) : time.failures.length === 0 ? (
-            <p className="note check-good">整段时间内都通过（{time.samples} 个时刻，失败处精确到 1 ms）</p>
+            <p className="note check-good">{tr("整段时间内都通过（")}{time.samples} {tr("个时刻，失败处精确到 1 ms）")}</p>
           ) : (
-            <ul className="check-list" aria-label="随时间的检查">
+            <ul className="check-list" aria-label={tr("随时间的检查")}>
               {time.failures.map((f) => (
                 <li key={f.check.index}>
                   <button className={cx('check-item', 'is-bad', highlighted === f.check.index && 'is-active')} onClick={() => onShow(f.check.index, relevant(f.check), f.t)}>
                     <span className="check-mark">✗</span>
                     <span>
-                      t = {f.t.toFixed(3)} s 起：{f.check.message}
+                      t = {f.t.toFixed(3)} {tr("s 起：")}{f.check.message}
                     </span>
                   </button>
                 </li>
@@ -1013,22 +1014,22 @@ function ChecksPanel({
 
       {count > 0 && (
         <>
-          <h4 className="check-sub">参数取值范围</h4>
+          <h4 className="check-sub">{tr("参数取值范围")}</h4>
           {!range ? (
-            <div className="progress" aria-label="取值范围检查进度">
+            <div className="progress" aria-label={tr("取值范围检查进度")}>
               <div style={{ width: `${Math.round(progress * 100)}%` }} />
             </div>
           ) : (
             <>
               {range.unbounded.map((p) => (
                 <p key={p} className="note note-error">
-                  参数 {p} 出现在检查里，但没有写取值范围（min–max），无法检查。
+                  {tr("参数")} {p} {tr("出现在检查里，但没有写取值范围（min–max），无法检查。")}
                 </p>
               ))}
               {range.failures.length === 0 ? (
-                <p className="note check-good">在整个取值范围内都通过（{range.samples} 组参数）</p>
+                <p className="note check-good">{tr("在整个取值范围内都通过（")}{range.samples} {tr("组参数）")}</p>
               ) : (
-                <ul className="check-list" aria-label="取值范围内的检查">
+                <ul className="check-list" aria-label={tr("取值范围内的检查")}>
                   {range.failures.map((f) => (
                     <li key={f.check.index}>
                       <button
@@ -1037,14 +1038,14 @@ function ChecksPanel({
                       >
                         <span className="check-mark">✗</span>
                         <span>
-                          {f.where} 时{f.t !== undefined && usesTime ? `（t = ${f.t.toFixed(2)} s）` : ''}：{f.check.message}
+                          {f.where} {tr("时")}{f.t !== undefined && usesTime ? tr("（t = {0} s）", f.t.toFixed(2)) : ''}{tr("：")}{f.check.message}
                         </span>
                       </button>
                     </li>
                   ))}
                 </ul>
               )}
-              {range.failures.length > 0 && <p className="note">缩小参数的取值范围，或修改图。点一项可以预览那组值。</p>}
+              {range.failures.length > 0 && <p className="note">{tr("缩小参数的取值范围，或修改图。点一项可以预览那组值。")}</p>}
             </>
           )}
         </>
@@ -1067,13 +1068,13 @@ function FigureExport({ id }: { id: string }) {
       const body = await res.json();
       setState({ running: false, ...body });
     } catch {
-      setState({ running: false, error: '连接不到本地开发服务。请确认 npm run dev 仍在运行。' });
+      setState({ running: false, error: tr("连接不到本地开发服务。请确认 npm run dev 仍在运行。") });
     }
   };
   return (
     <div className="figure-export">
       <button className="btn btn-small btn-accent" onClick={run} disabled={state?.running || saveState === 'error'}>
-        {state?.running ? '导出中…' : '导出 SVG / PDF / PNG'}
+        {state?.running ? tr("导出中…") : tr("导出 SVG / PDF / PNG")}
       </button>
       {state && !state.running && (
         <div className="figure-export-result" role="status">
@@ -1085,7 +1086,7 @@ function FigureExport({ id }: { id: string }) {
           ))}
           {state.files && (
             <p className="note">
-              已导出到 figures/：
+              {tr("已导出到 figures/：")}
               {state.files.map((f) => (
                 <a key={f} href={`/api/figure/file?name=${encodeURIComponent(f)}`} download={f}>
                   {f}
@@ -1094,7 +1095,7 @@ function FigureExport({ id }: { id: string }) {
             </p>
           )}
           <button className="btn btn-tiny" onClick={() => setState(null)}>
-            关闭
+            {tr("关闭")}
           </button>
         </div>
       )}

@@ -5,6 +5,7 @@ import { MediaContext, VideoView } from '../core/view';
 import { cx } from './fields';
 import { openScene, useEditor } from './store';
 import { usePlayback } from './usePlayback';
+import { tr } from './i18n';
 
 export function Preview() {
   const doc = useEditor((s) => s.doc);
@@ -45,7 +46,7 @@ export function Preview() {
   }, []);
 
   if (total === 0) {
-    return <div className="empty">输出序列是空的。回到「流程」画布，把场景连到「输出」节点。</div>;
+    return <div className="empty">{tr("输出序列是空的。回到「流程」画布，把场景连到「输出」节点。")}</div>;
   }
 
   const current = Math.min(frame, total - 1);
@@ -82,7 +83,7 @@ export function Preview() {
         </div>
       </div>
       <div className="transport">
-        <button className="btn btn-icon" onClick={() => setPlaying(!playing)} title="播放 / 暂停（空格）">
+        <button className="btn btn-icon" onClick={() => setPlaying(!playing)} title={tr("播放 / 暂停（空格）")}>
           {playing ? '❚❚' : '▶'}
         </button>
         <span className="timecode">
@@ -91,7 +92,7 @@ export function Preview() {
         <span className="frame-count">
           {doc.width}×{doc.height} · {doc.fps} fps
         </span>
-        <span className="transport-hint">拖动下方色块定位 · 双击色块进入该场景的画面编辑</span>
+        <span className="transport-hint">{tr("拖动下方色块定位 · 双击色块进入该场景的画面编辑")}</span>
       </div>
       <div className="preview-bar" ref={barRef} onPointerDown={scrub}>
         {entries.map((entry, i) => (
@@ -100,7 +101,7 @@ export function Preview() {
             className={cx('preview-seg', at?.id === entry.id && 'is-active')}
             style={{ width: `${(((entries[i + 1]?.start ?? total) - entry.start) / total) * 100}%` }}
             onDoubleClick={() => openScene(entry.id)}
-            title="拖动定位 · 双击进入这个场景的画面编辑"
+            title={tr("拖动定位 · 双击进入这个场景的画面编辑")}
           >
             <span>
               {i + 1} {doc.scenes[entry.id].label ?? entry.id}
@@ -130,8 +131,8 @@ export function Preview() {
                   style={{ marginLeft: `${(range.start / total) * 100}%`, width: `${(range.duration / total) * 100}%` }}
                 >
                   {doc.assets[track.asset]?.type === 'captions'
-                    ? `字幕 · ${doc.assets[track.asset]?.label ?? track.asset}`
-                    : `♪ ${doc.assets[track.asset]?.label ?? track.asset} · 音量 ${Math.round((track.media?.volume ?? 1) * 100)}%`}
+                    ? tr("字幕 · {0}", doc.assets[track.asset]?.label ?? track.asset)
+                    : tr("♪ {0} · 音量 {1}%", doc.assets[track.asset]?.label ?? track.asset, Math.round((track.media?.volume ?? 1) * 100))}
                 </div>
               </div>
             );

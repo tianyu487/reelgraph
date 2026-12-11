@@ -50,6 +50,7 @@ import {
   updateAsset,
   useEditor,
 } from './store';
+import { tr } from './i18n';
 
 type FlowNode = Node<{ refId: string }>;
 type EdgeData =
@@ -61,14 +62,14 @@ const THUMB_WIDTH = 280;
 
 /** Two characters, so the label fits in the gap between two scene nodes. */
 const TRANSITION_LABEL: Record<TransitionType, string> = {
-  fade: '淡化',
-  fadeBlack: '闪黑',
-  slideLeft: '左推',
-  slideRight: '右推',
-  slideUp: '上推',
-  slideDown: '下推',
-  wipe: '擦除',
-  zoom: '缩放',
+  fade: tr("淡化"),
+  fadeBlack: tr("闪黑"),
+  slideLeft: tr("左推"),
+  slideRight: tr("右推"),
+  slideUp: tr("上推"),
+  slideDown: tr("下推"),
+  wipe: tr("擦除"),
+  zoom: tr("缩放@@transition"),
 };
 
 function buildNodes(doc: VideoDoc): FlowNode[] {
@@ -148,13 +149,13 @@ function buildEdges(doc: VideoDoc): Edge[] {
 // ------------------------------------------------------------------ nodes
 
 const KIND = {
-  text: ['T', '文本'],
-  image: ['▧', '图片'],
-  video: ['▷', '视频'],
-  audio: ['♪', '音频'],
-  captions: ['CC', '字幕'],
-  component: ['</>', '组件'],
-  diagram: ['∠', '图示'],
+  text: ['T', tr("文本")],
+  image: ['▧', tr("图片")],
+  video: ['▷', tr("视频")],
+  audio: ['♪', tr("音频")],
+  captions: ['CC', tr("字幕")],
+  component: ['</>', tr("组件")],
+  diagram: ['∠', tr("图示")],
 } as const;
 
 function AssetNode({ data, selected }: NodeProps<FlowNode>) {
@@ -179,7 +180,7 @@ function AssetNode({ data, selected }: NodeProps<FlowNode>) {
             className="nodrag nowheel asset-text"
             value={asset.text}
             rows={3}
-            placeholder="输入文字"
+            placeholder={tr("输入文字")}
             onChange={(e) => updateAsset(id, { text: e.target.value }, { coalesce: `text:${id}` })}
           />
         )}
@@ -187,25 +188,25 @@ function AssetNode({ data, selected }: NodeProps<FlowNode>) {
           (asset.src ? (
             <img className="asset-image" src={asset.src} alt="" draggable={false} />
           ) : (
-            <div className="node-empty">在右侧面板填写图片地址或上传</div>
+            <div className="node-empty">{tr("在右侧面板填写图片地址或上传")}</div>
           ))}
         {asset.type === 'video' &&
           (asset.src ? (
             <video className="nodrag asset-video" src={asset.src} controls muted playsInline preload="metadata" />
           ) : (
-            <div className="node-empty">在右侧面板填写视频地址或上传</div>
+            <div className="node-empty">{tr("在右侧面板填写视频地址或上传")}</div>
           ))}
         {asset.type === 'audio' &&
           (asset.src ? (
             <audio className="nodrag asset-audio" src={asset.src} controls preload="metadata" />
           ) : (
-            <div className="node-empty">在右侧面板填写音频地址或上传</div>
+            <div className="node-empty">{tr("在右侧面板填写音频地址或上传")}</div>
           ))}
         {asset.type === 'captions' && <CaptionsSummary asset={asset} />}
         {asset.type === 'component' && (
           <div className="asset-component">
             <code>&lt;{asset.component} /&gt;</code>
-            <span>{Object.keys(asset.props).join(' · ') || '无参数'}</span>
+            <span>{Object.keys(asset.props).join(' · ') || tr("无参数")}</span>
           </div>
         )}
       </div>
@@ -216,11 +217,11 @@ function AssetNode({ data, selected }: NodeProps<FlowNode>) {
 
 function CaptionsSummary({ asset }: { asset: CaptionsAsset }) {
   const cues = cueList(asset);
-  if (cues.length === 0) return <div className="node-empty">在右侧面板添加字幕或导入 SRT</div>;
+  if (cues.length === 0) return <div className="node-empty">{tr("在右侧面板添加字幕或导入 SRT")}</div>;
   return (
     <div className="asset-captions">
       <b>
-        {cues.length} 条 · 到 {cues[cues.length - 1].end.toFixed(1)}s
+        {cues.length} {tr("条 · 到")} {cues[cues.length - 1].end.toFixed(1)}s
       </b>
       {cues.slice(0, 2).map((cue) => (
         <span key={cue.key}>{cue.text.replace(/\n/g, ' ')}</span>
@@ -255,7 +256,7 @@ function SceneNode({ data, selected }: NodeProps<FlowNode>) {
         className="scene-thumb"
         style={{ width: THUMB_WIDTH, height: doc.height * scale }}
         onDoubleClick={() => openScene(id)}
-        title="双击进入画面编辑"
+        title={tr("双击进入画面编辑")}
       >
         <div style={{ transform: `scale(${scale})`, transformOrigin: '0 0', width: doc.width, height: doc.height }}>
           <SceneView doc={doc} sceneId={id} frame={frame} components={components} />
@@ -263,11 +264,11 @@ function SceneNode({ data, selected }: NodeProps<FlowNode>) {
       </div>
       <div className="node-foot">
         <span>
-          {Object.keys(scene.layers).length} 个图层{order < 0 && ' · 草稿（未接入输出）'}
-          {entry?.transition && ` · 转场 ${TRANSITION_LABEL[entry.transition]} ${formatTime(entry.overlap, doc.fps)}`}
+          {Object.keys(scene.layers).length} {tr("个图层")}{order < 0 && tr(" · 草稿（未接入输出）")}
+          {entry?.transition && tr(" · 转场 {0} {1}", TRANSITION_LABEL[entry.transition], formatTime(entry.overlap, doc.fps))}
         </span>
         <button className="nodrag btn btn-small" onClick={() => openScene(id)}>
-          编辑画面
+          {tr("编辑画面")}
         </button>
       </div>
       <Handle type="source" id="next" position={Position.Right} className="handle handle-seq" style={{ top: 19 }} />
@@ -285,22 +286,22 @@ function OutputNode({ selected }: NodeProps<FlowNode>) {
       <Handle type="target" id="tracks" position={Position.Left} className="handle handle-track" style={{ top: 94 }} />
       <div className="node-head">
         <span className="node-kind">▶</span>
-        <span className="node-title">输出</span>
+        <span className="node-title">{tr("输出")}</span>
       </div>
       <div className="node-body output-info">
         <div>
           {doc.width}×{doc.height} · {doc.fps} fps
         </div>
         <div>
-          {doc.sequence.length} 个场景 · {formatTime(total, doc.fps)}
+          {doc.sequence.length} {tr("个场景 ·")} {formatTime(total, doc.fps)}
         </div>
-        <div className="output-tracks" title="把音频节点连到这里，作为贯穿整片的配乐或旁白">
-          ♪ {tracks > 0 ? `${tracks} 条整片音轨/字幕` : '把音频或字幕连到这里'}
+        <div className="output-tracks" title={tr("把音频节点连到这里，作为贯穿整片的配乐或旁白")}>
+          ♪ {tracks > 0 ? tr("{0} 条整片音轨/字幕", tracks) : tr("把音频或字幕连到这里")}
         </div>
       </div>
       <div className="node-foot">
         <button className="nodrag btn btn-small btn-accent" onClick={() => setView('preview')}>
-          预览成片
+          {tr("预览成片")}
         </button>
       </div>
     </div>
@@ -339,24 +340,24 @@ function Toolbar() {
 
   return (
     <Panel position="top-left" className="flow-toolbar">
-      <button className="btn" onClick={() => addAsset({ type: 'text', text: '新文本' }, dropPoint())}>
-        ＋ 文本
+      <button className="btn" onClick={() => addAsset({ type: 'text', text: tr("新文本") }, dropPoint())}>
+        {tr("＋ 文本")}
       </button>
       <button className="btn" onClick={() => addAsset({ type: 'image', src: '' }, dropPoint())}>
-        ＋ 图片
+        {tr("＋ 图片")}
       </button>
       <button className="btn" onClick={() => addAsset({ type: 'video', src: '' }, dropPoint())}>
-        ＋ 视频
+        {tr("＋ 视频")}
       </button>
       <button className="btn" onClick={() => addAsset({ type: 'audio', src: '' }, dropPoint())}>
-        ＋ 音频
+        {tr("＋ 音频")}
       </button>
       <button className="btn" onClick={() => addAsset({ type: 'captions', cues: {} }, dropPoint())}>
-        ＋ 字幕
+        {tr("＋ 字幕")}
       </button>
       <div className="menu-anchor">
         <button className="btn" onClick={() => setMenu((v) => !v)} disabled={Object.keys(components).length === 0}>
-          ＋ 组件 ▾
+          {tr("＋ 组件 ▾")}
         </button>
         {menu && (
           <div className="menu" onMouseLeave={() => setMenu(false)}>
@@ -375,16 +376,16 @@ function Toolbar() {
         )}
       </div>
       <button className="btn" onClick={() => addScene(dropPoint('scene'))}>
-        ＋ 场景
+        {tr("＋ 场景")}
       </button>
       <span className="toolbar-sep" />
       <button
         className="btn"
         onClick={duplicate}
         disabled={selection?.kind !== 'asset' && selection?.kind !== 'scene'}
-        title="复制选中的节点（Ctrl/⌘ + D）"
+        title={tr("复制选中的节点（Ctrl/⌘ + D）")}
       >
-        复制节点
+        {tr("复制节点")}
       </button>
     </Panel>
   );
@@ -444,7 +445,7 @@ function Canvas() {
       if (target === 'output') addTrack(source);
       else addLayer(target, source);
     } else if (!connectSequence(source, target)) {
-      setHint('这两个场景都还没接入输出。先把其中一个连到「输出」节点。');
+      setHint(tr("这两个场景都还没接入输出。先把其中一个连到「输出」节点。"));
     }
   }, []);
 
@@ -501,15 +502,15 @@ function Canvas() {
       <Toolbar />
       <Panel position="bottom-center" className="flow-legend">
         <span>
-          <i className="legend-line legend-layer" /> 素材 → 场景：成为图层
+          <i className="legend-line legend-layer" /> {tr("素材 → 场景：成为图层")}
         </span>
         <span>
-          <i className="legend-line legend-seq" /> 场景 → 场景 → 输出：播放顺序
+          <i className="legend-line legend-seq" /> {tr("场景 → 场景 → 输出：播放顺序")}
         </span>
         <span>
-          <i className="legend-line legend-track" /> 音频/字幕 → 输出：贯穿整片
+          <i className="legend-line legend-track" /> {tr("音频/字幕 → 输出：贯穿整片")}
         </span>
-        <span>点场景之间的连线设置转场 · 双击场景进入画面编辑</span>
+        <span>{tr("点场景之间的连线设置转场 · 双击场景进入画面编辑")}</span>
       </Panel>
       {hint && (
         <Panel position="top-center" className="flow-hint">

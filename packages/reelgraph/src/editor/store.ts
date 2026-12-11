@@ -29,6 +29,7 @@ import type {
   Transition,
   VideoDoc,
 } from '../core/types';
+import { tr } from './i18n';
 
 export type View = 'flow' | 'stage' | 'preview' | 'layers' | 'diagram';
 
@@ -724,7 +725,7 @@ export function addScene(position?: { x: number; y: number }): string {
   let id = '';
   edit((doc) => {
     id = uid('scene', doc.scenes);
-    doc.scenes[id] = { label: '新场景', duration: doc.fps * 3, background: '#0e1116', layers: {} };
+    doc.scenes[id] = { label: tr("新场景"), duration: doc.fps * 3, background: '#0e1116', layers: {} };
     if (position) (doc.layout ??= {})[`scene:${id}`] = position;
   });
   set({ selection: { kind: 'scene', id } });
@@ -737,7 +738,7 @@ export function duplicateScene(id: string) {
     const scene = doc.scenes[id];
     if (!scene) return;
     created = uid(id, doc.scenes);
-    doc.scenes[created] = { ...structuredClone(scene), label: `${scene.label ?? id} 副本` };
+    doc.scenes[created] = { ...structuredClone(scene), label: tr("{0} 副本", scene.label ?? id) };
     const at = doc.layout?.[`scene:${id}`];
     if (at) (doc.layout ??= {})[`scene:${created}`] = { x: at.x + 40, y: at.y + 300 };
   });
@@ -818,7 +819,7 @@ export function addCue(assetId: string, start: number): string {
     const following = cueList(asset).find((c) => c.start > start + 0.05);
     key = cueKey(start);
     if (asset.cues[key]) return;
-    asset.cues[key] = { end: Math.round(Math.min(start + 2, following?.start ?? Infinity) * 1000) / 1000, text: '新字幕' };
+    asset.cues[key] = { end: Math.round(Math.min(start + 2, following?.start ?? Infinity) * 1000) / 1000, text: tr("新字幕") };
   });
   return key;
 }

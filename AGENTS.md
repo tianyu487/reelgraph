@@ -135,3 +135,12 @@ to the facet's `over` (`facetEditPath`, `writeObjectFields` in `facet.ts`).
 - `data.ts` `csv()` keeps `rows` as file line numbers (header is line 1); messages use `rowNumber`.
 - `format.ts` `siText(dims)`; dimensionless quantities print in their declared unit (deg, %).
 - `sample.ts` breaks a curve at a jump (`atAnEnd`); do not remove the `jump` test to "smooth" a plot.
+
+## Editor interface language
+
+- `src/editor/i18n.ts`: interface text is written in Chinese inside `tr('…')` (`tr('第 {0} 帧', n)`), and
+  `i18n-en.ts` maps each Chinese text to English. The EN / 中 button saves the choice in localStorage and reloads.
+- A word with two English meanings gets a context: `tr('缩放@@transition')` (shown as 缩放 in Chinese).
+- `tests/i18n.test.ts` fails on Chinese interface text outside `tr()`, a key without English, placeholders that differ,
+  or a stale English key. Text for the AI (not the person) goes between `i18n-ignore-start` and `i18n-ignore-end`.
+- `e2e/language.spec.ts` switches the language in the browser. Check results and engine messages are not translated.

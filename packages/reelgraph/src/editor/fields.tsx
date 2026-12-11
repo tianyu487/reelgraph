@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Origin } from './store';
+import { tr } from './i18n';
 
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ');
 
-const ORIGIN_LABEL: Record<Origin, string> = { code: '代码', edited: '代码 · 已调整', canvas: '画布新增' };
+const ORIGIN_LABEL: Record<Origin, string> = { code: tr("代码"), edited: tr("代码 · 已调整"), canvas: tr("画布新增") };
 const ORIGIN_TITLE: Record<Origin, string> = {
-  code: '来自 video.tsx，未被手动修改',
-  edited: '来自代码，部分字段已在画布上手动调整',
-  canvas: '在画布上手动添加，保存在 canvas.json',
+  code: tr("来自 video.tsx，未被手动修改"),
+  edited: tr("来自代码，部分字段已在画布上手动调整"),
+  canvas: tr("在画布上手动添加，保存在 canvas.json"),
 };
 
 export function OriginBadge({ origin }: { origin: Origin }) {
@@ -37,7 +38,7 @@ export function Row({
       <div className="row-label">
         <span>{label}</span>
         {overridden && (
-          <button className="reset" title="已手动调整。点击还原为代码中的值" onClick={onReset}>
+          <button className="reset" title={tr("已手动调整。点击还原为代码中的值")} onClick={onReset}>
             ↺
           </button>
         )}
@@ -113,11 +114,11 @@ export function ColorInput({
   const hex = /^#[0-9a-f]{6}$/i.test(value ?? '') ? value! : '#000000';
   return (
     <div className="color">
-      <input type="color" value={hex} onChange={(e) => onChange(e.target.value)} aria-label="选择颜色" />
+      <input type="color" value={hex} onChange={(e) => onChange(e.target.value)} aria-label={tr("选择颜色")} />
       <input
         type="text"
         value={value ?? ''}
-        placeholder={placeholder ?? '无'}
+        placeholder={placeholder ?? tr("无")}
         spellCheck={false}
         onChange={(e) => onChange(e.target.value.trim() || undefined)}
       />

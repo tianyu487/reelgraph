@@ -34,12 +34,13 @@ import {
 import { listChanges } from '../core/patch';
 import { poseAt } from '../core/pose';
 import { coversFrame } from './geometry';
+import { lang, setLang, tr } from './i18n';
 
 const TABS: [View, string, string][] = [
-  ['flow', '流程', '素材、场景和播放顺序的节点画布'],
-  ['stage', '画面', '所见即所得地调整一个场景'],
-  ['preview', '预览', '从头到尾播放成片'],
-  ['layers', '调整记录', '查看和还原所有手动调整'],
+  ['flow', tr("流程"), tr("素材、场景和播放顺序的节点画布")],
+  ['stage', tr("画面"), tr("所见即所得地调整一个场景")],
+  ['preview', tr("预览"), tr("从头到尾播放成片")],
+  ['layers', tr("调整记录"), tr("查看和还原所有手动调整")],
 ];
 
 const isTyping = (target: EventTarget | null) => {
@@ -150,11 +151,11 @@ function useShortcuts() {
 function SaveStatus() {
   const saveState = useEditor((s) => s.saveState);
   const storage = useEditor((s) => s.storage);
-  const where = storage === 'file' ? 'canvas.json' : '浏览器本地';
+  const where = storage === 'file' ? 'canvas.json' : tr("浏览器本地");
   const text =
-    saveState === 'saving' ? '保存中…' : saveState === 'error' ? '保存失败' : `已保存到 ${where}`;
+    saveState === 'saving' ? tr("保存中…") : saveState === 'error' ? tr("保存失败") : tr("已保存到 {0}", where);
   return (
-    <span className={cx('save-status', `save-${saveState}`)} title="手动调整会自动保存，不会写入代码文件">
+    <span className={cx('save-status', `save-${saveState}`)} title={tr("手动调整会自动保存，不会写入代码文件")}>
       <i />
       {text}
     </span>
@@ -193,7 +194,7 @@ export function App() {
   const baked = bakeNote && edits < bakeNote.before ? bakeNote : null;
   useShortcuts();
 
-  if (!ready) return <div className="boot">正在载入项目…</div>;
+  if (!ready) return <div className="boot">{tr("正在载入项目…")}</div>;
 
   const showInspector = view === 'flow' || view === 'stage';
 
@@ -203,10 +204,10 @@ export function App() {
         <div className="brand">
           <span className="brand-mark" aria-hidden />
           <strong>ReelGraph</strong>
-          <span className="brand-project">{name ?? '未命名视频'}</span>
+          <span className="brand-project">{name ?? tr("未命名视频")}</span>
         </div>
-        <nav className="tabs" aria-label="视图">
-          {[...TABS, ...(hasDiagrams ? ([['diagram', '图示', '拖动参数化图示、查看检查结果']] as [View, string, string][]) : [])].map(([id, label, title]) => (
+        <nav className="tabs" aria-label={tr("视图")}>
+          {[...TABS, ...(hasDiagrams ? ([['diagram', tr("图示"), tr("拖动参数化图示、查看检查结果")]] as [View, string, string][]) : [])].map(([id, label, title]) => (
             <button key={id} className={cx('tab', view === id && 'is-active')} title={title} onClick={() => setView(id)}>
               {label}
               {id === 'layers' && edits > 0 && <span className="tab-count">{edits}</span>}
@@ -215,10 +216,21 @@ export function App() {
         </nav>
         <div className="topbar-right">
           <SaveStatus />
-          <button className="btn btn-icon" onClick={undo} disabled={!canUndo} title="撤销（Ctrl/⌘ + Z）" aria-label="撤销">
+          <button
+            className="btn btn-lang"
+            onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
+            title={lang === 'zh' ? tr("切换到英文界面") : tr("切换到中文界面")}
+            aria-label={tr("界面语言")}
+            data-lang={lang}
+          >
+            {/* i18n-ignore-start: each language is named in itself */}
+            {lang === 'zh' ? 'EN' : '中'}
+            {/* i18n-ignore-end */}
+          </button>
+          <button className="btn btn-icon" onClick={undo} disabled={!canUndo} title={tr("撤销（Ctrl/⌘ + Z）")} aria-label={tr("撤销")}>
             ↶
           </button>
-          <button className="btn btn-icon" onClick={redo} disabled={!canRedo} title="重做（Ctrl/⌘ + Shift + Z）" aria-label="重做">
+          <button className="btn btn-icon" onClick={redo} disabled={!canRedo} title={tr("重做（Ctrl/⌘ + Shift + Z）")} aria-label={tr("重做")}>
             ↷
           </button>
           {__HAS_API__ && (
@@ -226,13 +238,13 @@ export function App() {
               className={cx('btn', aiOpen && 'is-on')}
               onClick={() => setAiOpen(!aiOpen)}
               aria-pressed={aiOpen}
-              title="让 AI 修改 video.tsx 和组件"
+              title={tr("让 AI 修改 video.tsx 和组件")}
             >
-              AI 助手
+              {tr("AI 助手")}
             </button>
           )}
           <button className="btn btn-accent" onClick={() => setExporting(true)}>
-            导出 MP4
+            {tr("导出 MP4")}
           </button>
         </div>
       </header>
@@ -241,19 +253,19 @@ export function App() {
 
       {orphanCount > 0 && view !== 'layers' && (
         <div className="banner">
-          有 {orphanCount} 处手动调整指向的元素在代码里已经不存在，已被搁置，不影响成片。
+          {tr("有")} {orphanCount} {tr("处手动调整指向的元素在代码里已经不存在，已被搁置，不影响成片。")}
           <button className="btn btn-small" onClick={() => setView('layers')}>
-            查看
+            {tr("查看")}
           </button>
         </div>
       )}
 
       {baked && (
         <div className="banner banner-ok">
-          已把 {baked.baked} 处手动调整写进 video.tsx，成片没有变化。
-          {baked.kept > 0 && `${baked.kept} 处写不进源码，仍留在画布层。`}
+          {tr("已把")} {baked.baked} {tr("处手动调整写进 video.tsx，成片没有变化。")}
+          {baked.kept > 0 && tr("{0} 处写不进源码，仍留在画布层。", baked.kept)}
           <button className="btn btn-small" onClick={() => setBakeNote(null)}>
-            知道了
+            {tr("知道了")}
           </button>
         </div>
       )}

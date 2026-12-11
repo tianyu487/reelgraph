@@ -42,6 +42,7 @@ import {
 } from './store';
 import { Timeline } from './Timeline';
 import { usePlayback } from './usePlayback';
+import { tr } from './i18n';
 
 interface Guide {
   axis: 'x' | 'y';
@@ -126,7 +127,7 @@ function SceneTabs() {
         const order = doc.sequence.indexOf(id);
         return (
           <button key={id} className={cx('scene-tab', id === sceneId && 'is-active')} onClick={() => openScene(id)}>
-            <span className="scene-tab-index">{order >= 0 ? order + 1 : '草稿'}</span>
+            <span className="scene-tab-index">{order >= 0 ? order + 1 : tr("草稿")}</span>
             {doc.scenes[id].label ?? id}
           </button>
         );
@@ -172,7 +173,7 @@ export function StageEditor() {
   });
 
   if (!scene) {
-    return <div className="empty">还没有场景。回到「流程」画布添加一个场景。</div>;
+    return <div className="empty">{tr("还没有场景。回到「流程」画布添加一个场景。")}</div>;
   }
 
   const selectedIds = selectedLayerIds(selection, sceneId);
@@ -522,15 +523,15 @@ export function StageEditor() {
                 }
                 onDoubleClick={() => focusText(id)}
               >
-                {id === single && locked && <div className="hit-label">{id} · 已锁定</div>}
+                {id === single && locked && <div className="hit-label">{id} {tr("· 已锁定")}</div>}
                 {id === single && !locked && (
                   <>
                     <div className="hit-label">
                       {id}
-                      {!visible && ' · 当前帧不可见'}
+                      {!visible && tr(" · 当前帧不可见")}
                     </div>
                     <div className="rotate-stem" />
-                    <div className="rotate-handle" title="旋转（按住 Shift 以 15° 吸附）" onPointerDown={(e) => startLayerDrag(e, id, 'rotate')} />
+                    <div className="rotate-handle" title={tr("旋转（按住 Shift 以 15° 吸附）")} onPointerDown={(e) => startLayerDrag(e, id, 'rotate')} />
                     <ResizeHandles rotation={box.rotation} onStart={(e, handle) => startLayerDrag(e, id, handle)} />
                   </>
                 )}
@@ -544,11 +545,11 @@ export function StageEditor() {
               className={cx('hit hit-track', id === selectedTrack && 'is-selected')}
               style={{ left: box.x * scale, top: box.y * scale, width: box.w * scale, height: box.h * scale }}
               onPointerDown={(e) => startTrackDrag(e, id, 'move')}
-              title="整片字幕的显示区域：在所有场景里位置相同"
+              title={tr("整片字幕的显示区域：在所有场景里位置相同")}
             >
               {id === selectedTrack && (
                 <>
-                  <div className="hit-label">字幕 · {id}</div>
+                  <div className="hit-label">{tr("字幕 ·")} {id}</div>
                   <ResizeHandles rotation={0} onStart={(e, handle) => startTrackDrag(e, id, handle)} />
                 </>
               )}
@@ -560,13 +561,13 @@ export function StageEditor() {
               className="group-box"
               style={{ left: group.x * scale, top: group.y * scale, width: group.w * scale, height: group.h * scale }}
             >
-              <div className="hit-label">{selectedIds.length} 个图层</div>
+              <div className="hit-label">{selectedIds.length} {tr("个图层")}</div>
               {unlocked(scene, selectedIds).length > 0 && (
                 <>
                   <div className="rotate-stem" />
                   <div
                     className="rotate-handle group-handle"
-                    title="整体旋转（按住 Shift 以 15° 吸附）"
+                    title={tr("整体旋转（按住 Shift 以 15° 吸附）")}
                     onPointerDown={(e) => startGroupTransform(e, 'rotate')}
                   />
                   {(
@@ -580,7 +581,7 @@ export function StageEditor() {
                     <div
                       key={`${sx}${sy}`}
                       className="handle-resize group-handle"
-                      title="等比缩放整组"
+                      title={tr("等比缩放整组")}
                       style={{ left: `${(sx + 1) * 50}%`, top: `${(sy + 1) * 50}%`, cursor: sx === sy ? 'nwse-resize' : 'nesw-resize' }}
                       onPointerDown={(e) => startGroupTransform(e, [sx, sy])}
                     />
@@ -629,16 +630,16 @@ export function StageEditor() {
       </div>
 
       <div className="transport">
-        <button className="btn btn-icon" onClick={() => setPlaying(!playing)} title="播放 / 暂停（空格）">
+        <button className="btn btn-icon" onClick={() => setPlaying(!playing)} title={tr("播放 / 暂停（空格）")}>
           {playing ? '❚❚' : '▶'}
         </button>
         <span className="timecode">
           {formatTime(frame, doc.fps)} <em>/ {formatTime(scene.duration, doc.fps)}</em>
         </span>
         <span className="frame-count">
-          第 {frame + 1} / {scene.duration} 帧
+          {tr("第")} {frame + 1} / {scene.duration} {tr("帧")}
         </span>
-        <span className="transport-hint">点编组里的图层选中整组，Alt 点选单个 · Shift 点选或拖框多选 · Alt 关闭吸附 · 方向键微调 · 有关键帧的图层：拖动即在当前帧打点</span>
+        <span className="transport-hint">{tr("点编组里的图层选中整组，Alt 点选单个 · Shift 点选或拖框多选 · Alt 关闭吸附 · 方向键微调 · 有关键帧的图层：拖动即在当前帧打点")}</span>
       </div>
       <Timeline />
     </div>

@@ -2353,3 +2353,11 @@ input[type='checkbox'] {
 .banner-conflict .note {
   margin: 0;
 }
+
+/* the interface language switch in the top bar: shows the language it switches to */
+.btn-lang {
+  min-width: 36px;
+  justify-content: center;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}

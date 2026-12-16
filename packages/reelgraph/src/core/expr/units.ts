@@ -171,6 +171,11 @@ export const UNITS: Readonly<Record<string, UnitDef>> = {
   '%': { mul: 1, div: 100, dims: DIMENSIONLESS },
   '‰': { mul: 1, div: 1000, dims: DIMENSIONLESS },
   ppm: { mul: 1, div: 1e6, dims: DIMENSIONLESS },
+  // levels on a logarithmic scale (decibels): numbers as written, factor 1. They are not converted to or from
+  // ratios (3 dB is not 2): use 10^(x/10) yourself. dBm (relative to 1 mW) and dBc (to the carrier) likewise.
+  dB: { mul: 1, div: 1, dims: DIMENSIONLESS },
+  dBm: { mul: 1, div: 1, dims: DIMENSIONLESS },
+  dBc: { mul: 1, div: 1, dims: DIMENSIONLESS },
   counts: { mul: 1, div: 1, dims: DIMENSIONLESS },
   cts: { mul: 1, div: 1, dims: DIMENSIONLESS },
   kcts: { mul: 1e3, div: 1, dims: DIMENSIONLESS },

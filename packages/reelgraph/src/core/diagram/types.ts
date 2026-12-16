@@ -10,7 +10,15 @@
  *   earlier: 'block.left'.
  */
 import type { WhereSpec } from './where';
-import type { DerivedSpec, FitSpec, FrameSpec, IntegralSpec, MapFrameSpec, OdeSpec, ParamSpec } from '../expr';
+
+/**
+ * A colour map: a name (viridis, cividis, magma, plasma, inferno, coolwarm, gray, turbo, jet, hot; ColorBrewer
+ * Greens, Blues, Reds, Oranges, Purples, Greys, YlOrRd, YlGnBu, BrBG, RdBu, PiYG, PuOr, PRGn, RdYlBu), the
+ * same with '_r' (reversed), or { colors: [...] }: linear between the colours, evenly spaced (matplotlib's
+ * LinearSegmentedColormap.from_list).
+ */
+export type ColormapSpec = string | { colors: readonly string[] };
+import type { DerivedSpec, FitSpec, FrameSpec, IntegralSpec, MapFrameSpec, OdeSpec, ParamSpec, StatSpec } from '../expr';
 import type { FacetSpec } from './facet';
 import type { TableSpec } from './table';
 import type { GradientFill } from './gradient';
@@ -72,6 +80,8 @@ interface ByGroup {
   by?: string;
   groups?: string[];
   colors?: Record<string, string>;
+  /** Points with `by`: each group's marker ({ ctrl: 'circle', drug: 'triangle' }; every group). */
+  markers?: Record<string, string>;
 }
 
 export interface TextStyle {
@@ -162,7 +172,11 @@ export type Shape =
       key?: string;
       value?: string;
       range?: readonly [Expr, Expr];
-      colormap?: 'viridis' | 'cividis' | 'magma' | 'coolwarm' | 'gray' | 'turbo' | 'jet';
+      colormap?: ColormapSpec;
+      /** Discrete colours: the range in this many equal bins (2–64), each the colour of its middle value. */
+      steps?: number;
+      /** Values below ('min') / above ('max') / beyond either end ('both') the range are allowed and take the end colour; the colour bar shows a triangle there. */
+      extend?: 'min' | 'max' | 'both';
       acknowledge?: 'rainbow';
     })
   /** Meridians and parallels on a map frame every `step` degrees (or [lon, lat] steps). */
@@ -205,18 +219,29 @@ export type Shape =
         y: string;
         width: Expr;
         base?: Expr;
-        yerr?: string;
+        /** Error bar: one column (± that much), or [down, up] (two columns of lengths, for asymmetric errors). */
+        yerr?: string | readonly [string, string];
         offset?: Expr;
         dodge?: boolean;
+        /** Bars of objects with the same name pile up, in the order written: positive values upwards, negative ones downwards, each from 0. */
         stack?: string;
         /** Bars along x: `x` is then the position column and `y` the length (the frame's axes swapped for drawing). */
         horizontal?: boolean;
+        /**
+         * Each bar's value written beyond its end ('outside', default) or inside it near the end ('inside'; black or
+         * white by contrast, an error if it does not fit), in `unit` (default the column's) with `format`.
+         */
+        labels?: { format?: string; unit?: string; size?: number; position?: 'outside' | 'inside' };
+        /** Hatching over the fill: '/', '\\', '|', '-', 'x' (both diagonals) or '+'; lines `hatchSpacing` mm apart (default 1.2) in `hatchColor`. */
+        hatch?: '/' | '\\' | '|' | '-' | 'x' | '+';
+        hatchColor?: string;
+        hatchSpacing?: number;
       })
   /**
    * A histogram of one column. The bins are given, never guessed: { from, to, width } in the column's
    * unit. Counts on y (or, with density, counts / (n · width)). Values outside the bins are an error.
    */
-  | (Base & { type: 'histogram'; data: string; column: string; bins: { from: Expr; to: Expr; width: Expr }; density?: boolean })
+  | (Base & { type: 'histogram'; data: string; column: string; bins: { from: Expr; to: Expr; width: Expr }; density?: boolean; /** Bins along y, counts along x (the frame's axes swapped). */ horizontal?: boolean; hatch?: '/' | '\\' | '|' | '-' | 'x' | '+'; hatchColor?: string; hatchSpacing?: number })
   /**
    * A heat map: the colour of each cell is the value at its centre, from an expression of the two
    * variables (`fn`, `vars`, default ['x', 'y']) on `cells` [nx, ny], or from a regular grid in data
@@ -232,9 +257,118 @@ export type Shape =
       y?: string;
       z?: string;
       range: readonly [Expr, Expr];
-      colormap?: 'viridis' | 'cividis' | 'magma' | 'coolwarm' | 'gray' | 'turbo' | 'jet';
+      colormap?: ColormapSpec;
+      /** Discrete colours: the range in this many equal bins (2–64), each the colour of its middle value. */
+      steps?: number;
+      /** Values below ('min') / above ('max') / beyond either end ('both') the range are allowed and take the end colour; the colour bar shows a triangle there. */
+      extend?: 'min' | 'max' | 'both';
       /** 'rainbow': jet is used knowingly (it is not perceptually uniform). */
       acknowledge?: 'rainbow';
+      /**
+       * Each cell's value written in it, centred: in `unit` (default the range's unit) with `format`
+       * (default as many decimals as the range needs, at most 2), `size` pt; black or white, whichever
+       * reads better on the cell. A number wider or taller than its cell is an error.
+       */
+      labels?: { format?: string; unit?: string; size?: number };
+      /**
+       * Cells with no value: from data, an (x, y) of the grid with no row; from `fn`, a value that is not a
+       * finite number. Without `missing` such a cell is an error; with it, the cell is painted this colour
+       * ('none' leaves it empty). The grid of a data heat map with missing cells needs `step` [dx, dy].
+       */
+      missing?: string;
+      /** Data heat maps: the spacing of the grid [dx, dy] (with units); every row must lie on it. */
+      step?: readonly [Expr, Expr];
+    })
+  /**
+   * A pie chart centred at `at`, radius `r` mm: one slice per row of `data`, its angle in proportion to
+   * `column` (no value below 0; their sum above 0), named by the text column `by` in the order of `groups`
+   * (one row each), filled by `fills` (every group). Slices start at `start` (default 90 deg: 12 o'clock) and
+   * run clockwise (or `direction: 'counterclockwise'`). `hole` (0–0.9 of r) makes a ring. `labels`
+   * ({ show: 'percent' | 'value', format, size }) writes each share in its slice, black or white by contrast;
+   * a label that does not fit in its slice is an error. Anchors: name.s1, s2… (the middle of each slice's arc).
+   */
+  | (Base & {
+      type: 'pie';
+      at: Point;
+      r: number;
+      data: string;
+      column: string;
+      by: string;
+      groups: string[];
+      fills: Record<string, string>;
+      start?: Expr;
+      direction?: 'clockwise' | 'counterclockwise';
+      hole?: number;
+      labels?: { show: 'percent' | 'value'; format?: string; size?: number };
+    })
+  /**
+   * A small pie at each row's (x, y) in a plot or map frame: slices in proportion to the columns named in
+   * `parts` (none below 0, row sum above 0), filled by `fills` (one per column). Radius `r` mm, or by area:
+   * `sizeBy: { column, value, r }` gives a row whose column equals `value` radius `r` mm, and the area of
+   * every pie in proportion to its column. `start` and `direction` as `pie`.
+   */
+  | (Base & {
+      type: 'pies';
+      data: string;
+      x: string;
+      y: string;
+      parts: string[];
+      fills: Record<string, string>;
+      r?: number;
+      sizeBy?: { column: string; value: Expr; r: number };
+      start?: Expr;
+      direction?: 'clockwise' | 'counterclockwise';
+    })
+  /**
+   * Compact letter display: every pair of groups (`by`, `groups`, at x = 1, 2, … or `at`) is tested (`test`,
+   * default 'welch'; 'student', 'mannwhitney'), P adjusted (`adjust`: required with 3 groups or more); groups
+   * that share a letter do not differ at `alpha` (default 0.05) — Piepho's insert-and-absorb algorithm. Each
+   * group's letters sit `gap` mm (default 1.5) above its highest value, or at `y`. `{name:method}` writes the test.
+   */
+  | (Base & {
+      type: 'letters';
+      data: string;
+      column: string;
+      by: string;
+      groups: string[];
+      at?: readonly Expr[];
+      test?: 'welch' | 'student' | 'mannwhitney';
+      adjust?: 'none' | 'bonferroni' | 'holm' | 'bh';
+      alpha?: number;
+      y?: Expr;
+      gap?: number;
+    } & TextStyle)
+  /**
+   * A line of text per group computed from its rows (`by`, `groups`, at x = 1, 2, … or `at`), at height `y`
+   * (frame y): `text` with {n}, {mean}, {median}, {sd}, {min}, {max} (in the column's unit; `{mean:.1f}`
+   * for a format), e.g. 'n = {n}'. Written centred on each group's position.
+   */
+  | (Base & {
+      type: 'groupText';
+      data: string;
+      column: string;
+      by: string;
+      groups: string[];
+      at?: readonly Expr[];
+      y: Expr;
+      text: string;
+    } & TextStyle)
+  /**
+   * Kaplan–Meier survival curves: per group (`by`, `groups`, `colors`; or one curve) the product-limit estimate
+   * from `time` and `event` (1 an event, 0 censored), a step line from S = 1 at t = 0 to the group's last time,
+   * with a short vertical tick at each censored time (`censorMarks: false` leaves them out). S is a fraction:
+   * a y axis in % shows it as percent. With two or more groups the log-rank test runs: `{name:p}`,
+   * `{name:chi2}`, `{name:df}`, `{name:method}` (`method_zh`) write it in any text.
+   */
+  | (Base & {
+      type: 'survival';
+      data: string;
+      time: string;
+      event: string;
+      by?: string;
+      groups?: string[];
+      colors?: Record<string, string>;
+      censorMarks?: boolean;
     })
   /**
    * The colour scale of a heat map, as a bar in `box` [left, top, width, height] (page mm) with an axis.
@@ -256,7 +390,21 @@ export type Shape =
       title?: string;
     } & TextStyle)
   /** Lines where an expression of two variables equals each of `levels` (with units), within 0.01 mm. */
-  | (Base & { type: 'contour'; fn: string; vars?: readonly [string, string]; levels: readonly Expr[]; grid?: readonly [number, number] })
+  /**
+   * Or from a regular grid in data (`data`, `x`, `y`, `z`, as a data heat map): the level lines of the grid's
+   * bilinear interpolation, within its cells' centres (a cell without a value leaves a gap).
+   */
+  | (Base & {
+      type: 'contour';
+      fn?: string;
+      vars?: readonly [string, string];
+      levels: readonly Expr[];
+      grid?: readonly [number, number];
+      data?: string;
+      x?: string;
+      y?: string;
+      z?: string;
+    })
   /** A key: one row per entry, the sample drawn in the style of the object it names. `at` is the top left. */
   | (Base & {
       type: 'legend';
@@ -272,6 +420,10 @@ export type Shape =
       order?: 'columns' | 'rows';
       /** mm between columns (default 3). */
       columnGap?: number;
+      /** A box behind the key in this colour ('white' hides grid lines under it), `padding` mm round it (default 1), outlined in `border`. */
+      background?: string;
+      padding?: number;
+      border?: string;
       /** Size (pt) of the point samples, when the data markers are too small to read in a key. */
       markerSize?: number;
     } & TextStyle)
@@ -294,6 +446,8 @@ export type Shape =
       at?: Expr | readonly Expr[];
       width: Expr;
       whisker?: number | 'range';
+      /** Dashes of the whisker lines (e.g. '2 1', mm), the box and median staying solid. */
+      whiskerDash?: string;
       size?: number;
       /**
        * Draw values beyond the whiskers as circles (default true). Write false when the same values are also
@@ -357,6 +511,8 @@ export type Shape =
       alternative?: 'two-sided' | 'less' | 'greater';
       adjust?: 'none' | 'bonferroni' | 'holm' | 'bh';
       show?: 'p' | 'stars';
+      /** 90: each label turned to read upwards above its bracket (long P values over narrow groups). */
+      rotate?: 90;
       paired?: string;
       above?: string[];
     } & TextStyle)
@@ -379,7 +535,9 @@ export type Shape =
       x: string;
       y: string;
       /** Filled shapes (circle, square, diamond, triangle, triangleDown, star: equal areas at one size) or lines (cross, plus). */
-      marker?: 'circle' | 'square' | 'diamond' | 'triangle' | 'triangleDown' | 'star' | 'cross' | 'plus';
+      marker?: 'circle' | 'square' | 'rect' | 'diamond' | 'triangle' | 'triangleDown' | 'star' | 'cross' | 'plus';
+      /** 'rect': width / height (default 2); its area is the square's at the same size. */
+      markerAspect?: number;
       /** Outline colour of filled markers; with `fill: 'none'` (or white) they are open. */
       edge?: string;
       /** Outline width in pt (default 0.5). */
@@ -388,13 +546,14 @@ export type Shape =
        * Fill each marker from a colour map by the value in `column` within `range` (with units); a value
        * outside the range is an error. `colorbar({ of })` draws its scale.
        */
-      colorBy?: { column: string; range: readonly [Expr, Expr]; colormap?: 'viridis' | 'cividis' | 'magma' | 'coolwarm' | 'gray' | 'turbo' | 'jet'; acknowledge?: 'rainbow' };
+      colorBy?: { column: string; range: readonly [Expr, Expr]; colormap?: ColormapSpec; acknowledge?: 'rainbow'; steps?: number; extend?: 'min' | 'max' | 'both' };
       /** Marker size in pt. */
       size?: number;
       /** Column of standard deviations of y: drawn as error bars (±1σ). */
-      yerr?: string;
+      /** One column (± that much), or [down, up]: two columns of lengths, for asymmetric errors. */
+      yerr?: string | readonly [string, string];
       /** Column of uncertainties of x (same unit as x, e.g. ±2σ of a dated age): horizontal error bars. */
-      xerr?: string;
+      xerr?: string | readonly [string, string];
       /** Name of a fit: plots y − fit instead of y (residuals). */
       residual?: string;
     })
@@ -609,8 +768,21 @@ export type DiagramObject =
 export interface AxisSpec {
   /** [from, to] in the frame's quantity, e.g. ['0 s', '2 s']. Not for plot frames (`box`): their range is the frame's. */
   range?: readonly [Expr, Expr];
-  /** Distance between ticks, e.g. '0.5 s'. Plot frames: optional (a 1–2–2.5–5 step by default; decades on log axes). */
-  ticks?: Expr;
+  /**
+   * Distance between ticks, e.g. '0.5 s'. Plot frames: optional (a 1–2–2.5–5 step by default; decades on log axes).
+   * Plot frames also take a list: tick positions (['0 s', '1.5 s', '4 s']), or positions with labels of their own
+   * ([{ at: 0, text: 'Γ' }, { at: 0.42, text: 'K' }]); log axes too.
+   */
+  ticks?: Expr | readonly (Expr | { at: Expr; text: string })[];
+  /** Plot frames, linear: ticks every `ticks` counted from this value (default 0): tickStart '1 s', ticks '2 s' → 1, 3, 5 s. */
+  tickStart?: Expr;
+  /**
+   * Plot frames: this axis is a second scale of the frame's coordinate (a top x axis in wavelength over a
+   * frequency axis): `fn` gives its value from the coordinate (`var`, default 'x' or 'y'), e.g. 'c / x'.
+   * Ticks are chosen in fn's quantity (`unit`, `ticks` as its step) and each is placed where fn equals it, found
+   * by root finding; fn must be finite and monotonic over the range. Put it on the other side (`side: 'top'`).
+   */
+  scale?: { fn: string; var?: string };
   /** Plot frames: minor ticks per step (linear; e.g. 5), or false to leave out the log axis' 2…9. */
   minor?: number | boolean;
   /** Plot frames: which edge of the box (x: bottom/top, y: left/right). A second y axis goes on the right. */
@@ -700,6 +872,8 @@ export interface DiagramAsset {
   fits?: Record<string, FitSpec>;
   /** Integrals of tabulated curves (exact for the straight lines through the rows), as quantities. See IntegralSpec. */
   integrals?: Record<string, IntegralSpec>;
+  /** Statistics of data columns as quantities (max, min, mean, median, sd, n, sum, argmax, argmin), for text and expressions. */
+  stats?: Record<string, StatSpec>;
   /** The same panel per group, written once: expanded (frames `facet·group`, objects `key·group`, fits `key_group`) before layout. See facet.ts. */
   facets?: Record<string, FacetSpec>;
   /** Coordinate frames; a map frame (`projection`, `lon`, `lat`) puts longitude/latitude through a projection (geo.ts). */

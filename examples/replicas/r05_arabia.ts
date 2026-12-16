@@ -47,7 +47,7 @@ export const arabia = diagram({
     ] }),
     stages: intervals({ frame: 't', y: 0.5, height: 3, size: 5, items: [
       { from: 0, to: 774, text: 'Chib.', fill: '#FFF2C7' },
-      { from: 774, to: 1800, text: 'Calabrian', fill: '#FFF2BA' },
+      { from: 774, to: 1800, text: 'Calab.', fill: '#FFF2BA' },
       { from: 1800, to: 2580, text: 'Gel.', fill: '#FFEDB3' },
       { from: 2580, to: 3600, text: 'Piac.', fill: '#FFFFBF' },
       { from: 3600, to: 5333, text: 'Zanclean', fill: '#FFFFB3' },

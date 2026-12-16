@@ -10,6 +10,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as fontkit from 'fontkit';
 import {
   ARIMO_SPACE,
+  ARIMO_X,
+  SANS_ACCENTS,
   SANS_MATH_CHARS,
   SANS_METRICS,
   SANS_SCRIPT_SPACE,
@@ -236,7 +238,7 @@ describe('scripts', () => {
 
 describe('fallbacks to MathJax', () => {
   it.each([
-    '\\sqrt[3]{x}', '\\dfrac{a}{b}', 'x^{a_{\\frac{1}{2}}}', '\\sum_i x_i', '\\int f', '\\left(x\\right)', '\\begin{pmatrix}a\\end{pmatrix}', '\\hat{x}', '\\vec v', '\\bar x',
+    '\\sqrt[3]{x}', '\\dfrac{a}{b}', 'x^{a_{\\frac{1}{2}}}', '\\sum_i x_i', '\\int f', '\\left(x\\right)', '\\begin{pmatrix}a\\end{pmatrix}', '\\vec v',
     'x^{a^{b^c}}', 'x^2^3', 'x_1_2', '\\mp', '\\sim', '\\simeq', '\\hbar', '\\circ', '\\langle x\\rangle', 'a*b', '{x', 'x}', 'x^', '50%', 'a&b',
     '\\mathcal{L}', '\\mathbb{R}', '\\boldsymbol{x}', '\\displaystyle x', '中', '\\text{a$b}', '\\\\',
   ])('%s', (t) => expect(sansMath(t)).toBeNull());
@@ -468,5 +470,63 @@ describe('fractions, radicals and scripts on tall nuclei', () => {
 
   it('fractions and radicals in figure labels: T = 2π√(m/k) needs no MathJax', () => {
     expect(sansMathNeeds(['$T = 2\\pi\\sqrt{m/k}$', '$\\frac{1}{2}mv^2$']).fallback).toBe(false);
+  });
+});
+
+describe('asterisk superscripts and accents in the text font', () => {
+  const size = 10;
+  const lay = async (t: string) => {
+    const m = must(t);
+    const runs = sansMathRuns(m);
+    await loadText('sans', runs.filter((r) => !r.italic).map((r) => r.text).join('') || 'x');
+    await loadText('sans', runs.filter((r) => r.italic).map((r) => r.text).join('') || 'x', true);
+    return layoutSansMath(m, (r) => {
+      const sh = shapeText(r.text, { family: 'sans', weight: r.bold ? 700 : 400, size: size * r.scale, italic: r.italic });
+      return { width: sh.width / size, top: -sh.inkTop / size, bottom: -sh.inkBottom / size };
+    });
+  };
+  it('the constants are the fonts’: x-height, and each accent’s ink middle', () => {
+    expect(ARIMO_X).toBeCloseTo(glyph(arimo, 'x', 400).y1, 4);
+    for (const { mark, centre, bottom } of Object.values(SANS_ACCENTS)) {
+      const g = glyph(arimo, mark, 400);
+      expect(centre, mark).toBeCloseTo((g.x0 + g.x1) / 2, 4);
+      expect(bottom, mark).toBeCloseTo(g.y0, 4);
+    }
+  });
+  it('k^*, k^{*}, k^\\ast: the text font’s raised asterisk at text size, upright, not a superscript', async () => {
+    for (const t of ['k^*', 'k^{*}', 'k^\\ast', 'k^{\\ast}']) {
+      const runs = sansMathRuns(must(t));
+      expect(runs.map((r) => [r.text, r.italic, r.scale, r.rise])).toEqual([['k', true, 1, 0], ['*', false, 1, 0]]);
+    }
+    // k^*/k_\mathrm{F}: the whole formula in the text font
+    expect(sansMath('k^*/k_\\mathrm{F}')).not.toBeNull();
+    // a* still falls back (a bare * is TeX's binary ∗, which no bundled font has)
+    expect(sansMath('a*b')).toBeNull();
+  });
+  it('\\tilde{R}: ˜ over R, raised by R’s height above x-height, centred on R leaning with the italic', async () => {
+    const L = await lay('\\tilde{R}');
+    const [r, t] = L.runs;
+    expect([r.text, t.text]).toEqual(['R', '˜']);
+    const R = glyph(arimoItalic, 'R', 400);
+    const T = glyph(arimo, '˜', 400);
+    // raised by cap height − x-height
+    expect(t.rise).toBeCloseTo(R.y1 - ARIMO_X, 3);
+    // its ink middle over R's advance middle, moved right by tan 12° × (the mark's bottom − half R's height)
+    const markBottom = t.rise + T.y0;
+    const want = R.adv / 2 + Math.tan((12 * Math.PI) / 180) * (markBottom - R.y1 / 2);
+    expect(t.x + (T.x0 + T.x1) / 2).toBeCloseTo(want, 3);
+    // the accent does not widen the formula
+    expect(L.width).toBeCloseTo(R.adv, 3);
+  });
+  it('\\hat{x} on an x-height letter is not raised; \\bar{\\mathrm{v}} upright is not skewed; scripts still work', async () => {
+    const H = await lay('\\hat{x}');
+    // x is x-height tall: no raise (to the 4 decimals of the x-height constant)
+    expect(H.runs[1].rise).toBeCloseTo(0, 4);
+    const B = await lay('\\bar{\\mathrm{v}}');
+    const v = glyph(arimo, 'v', 400);
+    const bar = glyph(arimo, '¯', 400);
+    expect(B.runs[1].x + (bar.x0 + bar.x1) / 2).toBeCloseTo(v.adv / 2, 3);
+    expect(sansMath('\\tilde{R}_{1/2}')).not.toBeNull();
+    expect(sansMath('r_\\mathrm{birth}/\\tilde{R}_{1/2}')).not.toBeNull();
   });
 });

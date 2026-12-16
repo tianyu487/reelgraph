@@ -36,6 +36,7 @@ export {
   type FitSpec,
   type FitInfo,
   type IntegralSpec,
+  type StatSpec,
 } from './model';
 export { formatValue, formatTemplate, formatWithUncertainty, FormatError, FIT_METHOD_TEXT } from './format';
 export { makeFrame, makeMapFrame, mapAspect, parseScale, constantQuantity, FrameError, type Frame, type FrameSpec, type MapFrameSpec, type BoxFrameSpec, type CellFrameSpec, type InsetFrameSpec, type ScaleFrameSpec, type AxisRange, type SameAxis, type FramePiece, type Scale, type PageUnit } from './frame';

@@ -81,8 +81,8 @@ export interface AxisRange {
   /** Page width of each break, mm. Default 2.5. */
   gap?: number;
   /**
-   * y only: the range runs downwards, `range[0]` at the top of the box (image rows, depth, pressure).
-   * Not with `log` or `breaks`.
+   * The range runs the other way: y downwards (`range[0]` at the top: image rows, depth, pressure), x
+   * leftwards (`range[0]` at the right: redshift, wavenumber, time before present). With `log` too; not with `breaks`.
    */
   reverse?: boolean;
 }
@@ -170,6 +170,8 @@ export interface Frame {
   yLog?: boolean;
   /** The y range runs downwards (`reverse`). */
   yReverse?: boolean;
+  /** The x range runs leftwards (`reverse`). */
+  xReverse?: boolean;
   /**
    * Map frames: the projection and its placement (diagram/geo.ts). `xRange`/`yRange` are then the
    * longitude and latitude range (SI: radians), not linear axes; x and y have no fixed length scale.
@@ -269,11 +271,13 @@ function makeBoxFrame(spec: BoxFrameSpec): Frame {
   if ('same' in spec.x || 'same' in spec.y) throw new FrameError('same 要先换成那个坐标系的轴（在图示里由 diagram 解析）');
   const ax = axis('x', spec.x as AxisRange, bw);
   const ay = axis('y', spec.y as AxisRange, bh);
-  if ((spec.x as AxisRange).reverse) throw new FrameError('reverse 只用于 y 轴（向下增大的轴，例如图像的行、深度）');
   const down = !!(spec.y as AxisRange).reverse;
-  if (down && (ay.log || ay.breaks.length)) throw new FrameError('y.reverse 不能和对数轴或断轴一起用');
-  // page y of an offset from the low end of the y range
+  const left = !!(spec.x as AxisRange).reverse;
+  if (down && ay.breaks.length) throw new FrameError('y.reverse 不能和断轴一起用');
+  if (left && ax.breaks.length) throw new FrameError('x.reverse 不能和断轴一起用');
+  // page y (x) of an offset from the low end of the y (x) range
   const pageY = (t: number) => (down ? by + t : by + bh - t);
+  const pageX = (t: number) => (left ? bx + bw - t : bx + t);
   type Ax = typeof ax;
   // offset in mm from the low end of the box; NaN outside a log axis's domain or inside a break.
   // Outside the range it continues the first or last interval linearly.
@@ -310,7 +314,7 @@ function makeBoxFrame(spec: BoxFrameSpec): Frame {
   };
   const x = scale(ax, 'x');
   const y = scale(ay, 'y');
-  const toPage = ([px, py]: readonly [number, number]): [number, number] => [bx + offset(ax, px), pageY(offset(ay, py))];
+  const toPage = ([px, py]: readonly [number, number]): [number, number] => [pageX(offset(ax, px)), pageY(offset(ay, py))];
   let pieces: FramePiece[] | undefined;
   if (ax.breaks.length || ay.breaks.length) {
     pieces = [];
@@ -331,7 +335,7 @@ function makeBoxFrame(spec: BoxFrameSpec): Frame {
           },
           xRange: [xp, xq],
           yRange: [yp, yq],
-          toPage: ([px, py]) => [xBroken ? x0 + (px - xp) * ax.k : bx + offset(ax, px), yBroken ? yb - (py - yp) * ay.k : pageY(offset(ay, py))],
+          toPage: ([px, py]) => [xBroken ? x0 + (px - xp) * ax.k : pageX(offset(ax, px)), yBroken ? yb - (py - yp) * ay.k : pageY(offset(ay, py))],
         });
       }),
     );
@@ -341,6 +345,7 @@ function makeBoxFrame(spec: BoxFrameSpec): Frame {
     y,
     yUp: !down,
     ...(down ? { yReverse: true } : {}),
+    ...(left ? { xReverse: true } : {}),
     box: { x0: bx, y0: by, x1: bx + bw, y1: by + bh },
     xRange: [ax.lo, ax.hi],
     yRange: [ay.lo, ay.hi],
@@ -350,7 +355,7 @@ function makeBoxFrame(spec: BoxFrameSpec): Frame {
     ...(ay.breaks.length ? { yBreaks: ay.breaks } : {}),
     ...(pieces ? { pieces } : {}),
     toPage,
-    fromPage: ([qx, qy]) => [unoffset(ax, qx - bx), unoffset(ay, down ? qy - by : by + bh - qy)],
+    fromPage: ([qx, qy]) => [unoffset(ax, left ? bx + bw - qx : qx - bx), unoffset(ay, down ? qy - by : by + bh - qy)],
     lengthX: (v) => v * x.factor,
     lengthY: (v) => v * y.factor,
     angleToPage: (theta) => {

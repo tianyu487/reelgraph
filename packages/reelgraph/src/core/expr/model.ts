@@ -146,11 +146,29 @@ export interface ModelInput {
   fits?: Record<string, FitSpec>;
   /** Integrals of tabulated data; each becomes a quantity. */
   integrals?: Record<string, IntegralSpec>;
+  /** Statistics of data columns (max, min, mean…); each becomes a quantity. */
+  stats?: Record<string, StatSpec>;
   /**
    * Data tables fits and integrals read: values as written, with each column's unit.
    * `rows`: for a selection of another table's rows, their 1-based numbers there (for messages).
    */
   data?: Record<string, { columns: Record<string, { unit: string; values: number[] }>; rows?: number[] }>;
+}
+
+/**
+ * A statistic of one data column, as a quantity: `max`, `min`, `mean`, `median` (numpy's default, the mean of
+ * the two middle values), `sd` (n − 1), `n` (rows), `sum`; or `argmax` / `argmin`: the value of column `at` on
+ * the row where `column` is largest / smallest (the first such row). Rows can be chosen with `where`
+ * (resolved by the diagram before the model). In the column's unit (`unit` to show another).
+ */
+export interface StatSpec {
+  data: string;
+  column: string;
+  stat: 'max' | 'min' | 'mean' | 'median' | 'sd' | 'n' | 'sum' | 'argmax' | 'argmin';
+  at?: string;
+  unit?: string;
+  label?: string;
+  where?: Record<string, unknown>;
 }
 
 /** A problem in the model, with where it is. */
@@ -171,7 +189,7 @@ export class ModelError extends Error {
 export interface Quantity {
   name: string;
   /** state: of an ODE (depends on t); event: a time an ODE found; fit: a fitted parameter or statistic; integral: of tabulated data. */
-  kind: 'param' | 'derived' | 'time' | 'state' | 'event' | 'fit' | 'integral';
+  kind: 'param' | 'derived' | 'time' | 'state' | 'event' | 'fit' | 'integral' | 'stat';
   dims: Dims;
   /** The unit it was written in (params) or declared with (derived); SI otherwise. */
   unit: UnitDef & { text: string };
@@ -588,6 +606,10 @@ export function compileModel(input: ModelInput): CompiledModel {
     });
   }
 
+  // ---- statistics of data columns: names claimed here, values computed before the other nodes
+  const statParsed: [string, StatSpec][] = [];
+  for (const [name, spec] of Object.entries(input.stats ?? {})) if (claim(`stats.${name}`, name, `stat:${name}`)) statParsed.push([name, spec]);
+
   const known = () => [...quantities.keys(), ...parsed.keys(), ...provider.keys()];
   const unknownName = (path: string, src: string, name: string, span: { start: number; end: number }) => {
     const near = suggest(name, known());
@@ -620,7 +642,7 @@ export function compileModel(input: ModelInput): CompiledModel {
   const state = new Map<string, 'visiting' | 'done'>();
   const broken = new Set<string>();
   const nodeLabel = (n: string) =>
-    n.startsWith('ode:') ? `odes.${n.slice(4)}` : n.startsWith('fit:') ? `fits.${n.slice(4)}` : n.startsWith('int:') ? `integrals.${n.slice(4)}` : `derived.${n}`;
+    n.startsWith('ode:') ? `odes.${n.slice(4)}` : n.startsWith('fit:') ? `fits.${n.slice(4)}` : n.startsWith('int:') ? `integrals.${n.slice(4)}` : n.startsWith('stat:') ? `stats.${n.slice(5)}` : `derived.${n}`;
   const visit = (node: string, stack: string[]) => {
     if (state.get(node) === 'done') return;
     if (state.get(node) === 'visiting') {
@@ -681,6 +703,83 @@ export function compileModel(input: ModelInput): CompiledModel {
   };
   const timeDependent = (names: string[]) => names.filter((n) => n !== 't' && quantities.get(n)?.usesTime);
 
+  // ---- statistics of data columns: constants, computed here ------------------------------
+  for (const [name, spec] of statParsed) {
+    const path = `stats.${name}`;
+    const STATS = ['max', 'min', 'mean', 'median', 'sd', 'n', 'sum', 'argmax', 'argmin'];
+    if (!spec || typeof spec !== 'object' || !STATS.includes(spec.stat)) {
+      errors.push(new ModelError(`${path}.stat`, `stat 写 ${STATS.join('、')} 之一`));
+      continue;
+    }
+    if (spec.where !== undefined) {
+      errors.push(new ModelError(`${path}.where`, 'where 要在编译模型之前由图示选出行（where.ts），这里没有被处理'));
+      continue;
+    }
+    if (!input.data?.[spec.data]) {
+      errors.push(new ModelError(`${path}.data`, `没有名为 ${spec.data} 的数据`));
+      continue;
+    }
+    const col = columnOf(`${path}.column`, spec.data, spec.column);
+    if (!col) continue;
+    const arg = spec.stat === 'argmax' || spec.stat === 'argmin';
+    if (arg !== (spec.at !== undefined)) {
+      errors.push(new ModelError(`${path}.at`, arg ? 'argmax / argmin 要写 at：取最大（最小）值那一行的哪一列' : 'at 只用于 argmax / argmin'));
+      continue;
+    }
+    const atCol = arg ? columnOf(`${path}.at`, spec.data, spec.at!) : null;
+    if (arg && !atCol) continue;
+    const xs = col.values;
+    const rows = input.data[spec.data].rows ?? xs.map((_, i) => i + 1);
+    if (!xs.length) {
+      errors.push(new ModelError(path, `数据 ${spec.data} 没有行`));
+      continue;
+    }
+    if (spec.stat === 'sd' && xs.length < 2) {
+      errors.push(new ModelError(path, '标准差至少要两行'));
+      continue;
+    }
+    const bad = xs.findIndex((x) => !Number.isFinite(x));
+    if (bad >= 0) {
+      errors.push(new ModelError(path, `第 ${rows[bad]} 行不是有限数`));
+      continue;
+    }
+    const sorted = [...xs].sort((a, b) => a - b);
+    const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+    let value: number;
+    let dims = col.dims;
+    switch (spec.stat) {
+      case 'max': value = sorted[sorted.length - 1]; break;
+      case 'min': value = sorted[0]; break;
+      case 'mean': value = mean; break;
+      case 'median': {
+        const m = sorted.length;
+        value = m % 2 ? sorted[(m - 1) / 2] : (sorted[m / 2 - 1] + sorted[m / 2]) / 2;
+        break;
+      }
+      case 'sd': value = Math.sqrt(xs.reduce((a, x) => a + (x - mean) ** 2, 0) / (xs.length - 1)); break;
+      case 'n': value = xs.length; dims = [0, 0, 0, 0, 0, 0, 0]; break;
+      case 'sum': value = xs.reduce((a, b) => a + b, 0); break;
+      default: {
+        const target = spec.stat === 'argmax' ? sorted[sorted.length - 1] : sorted[0];
+        const i = xs.indexOf(target);
+        value = atCol!.values[i];
+        dims = atCol!.dims;
+      }
+    }
+    const declared = spec.unit === undefined ? null : unitOf(`${path}.unit`, spec.unit);
+    if (declared && !dimsEqual(declared.dims, dims)) {
+      errors.push(new ModelError(`${path}.unit`, `声明的单位 ${declared.text} 是 ${describeDims(declared.dims)}，但这个统计量是 ${describeDims(dims)}`));
+      continue;
+    }
+    // shown in the column's own unit unless told otherwise
+    const ownUnit = spec.stat === 'n' ? null : unitOf(`${path}.column`, input.data[spec.data].columns[arg ? spec.at! : spec.column].unit);
+    const unit = declared ?? (ownUnit && dimsEqual(ownUnit.dims, dims) ? ownUnit : SI_UNIT(dims));
+    const v = value;
+    compiled.set(name, () => v);
+    quantities.set(name, { name, kind: 'stat', dims, unit, show: unit, label: spec.label, reads: [], usesTime: false, expr: `${spec.stat}(${spec.data}.${spec.column}${arg ? ` → ${spec.at}` : ''})` });
+    order.push(name);
+  }
+
   for (const node of nodeOrder) {
     if (broken.has(node)) continue;
     if (node.startsWith('ode:')) {
@@ -695,6 +794,8 @@ export function compileModel(input: ModelInput): CompiledModel {
       compileIntegral(integralParsed.get(node.slice(4))!);
       continue;
     }
+    // statistics are constants, compiled above
+    if (node.startsWith('stat:')) continue;
     const name = node;
     const { node: tree, src, declared, label } = parsed.get(name)!;
     const path = `derived.${name}`;

@@ -99,7 +99,16 @@ Plot elements added for the replicas (`xerr`, `summary`, `band` with `base`, `sp
 legend `with`, direct labels of data lines, `events` `side`, `intervals` rows and `textAt`) and °C axes are tested in
 `tests/diagram-elements.test.ts`. Fixes from the 26-figure replication benchmark (colour-bar format and default unit,
 `events` arrow/tick, several-line legend/colour-bar/event text, `repeat` steps in axis units, summary-bar legend samples,
-text across the edge of a filled rectangle, hidden axes without a box) are tested in `tests/diagram-bench-fixes.test.ts`. Units (%, ka, °C as an affine unit with `offset`: `parseUnit(u, { affine: true })`,
+text across the edge of a filled rectangle, hidden axes without a box) are tested in `tests/diagram-bench-fixes.test.ts`.
+The gaps that benchmark found are closed in `tests/diagram-gaps.test.ts`: heat-map labels and missing cells (`gridOf`,
+`heatLabels`), gridded contours (bilinear), `pie`/`pies`, colour scales (`colorscale.ts`: named, `_r`, custom as
+matplotlib's from_list, `steps`, `extend`), reversed x/log axes (`frame.ts`), tick lists, `tickStart`, function scales
+(root finding), `stats` quantities (`model.ts`), `survival` (Kaplan–Meier and log-rank in `src/core/numeric/survival.ts`,
+checked against scipy and mpmath by `tests/numeric-survival.test.ts`, references from `tests/numeric/survival.py`),
+compact letters (`cld.ts`, Piepho's algorithm), `groupText`, turned significance labels, asymmetric error bars, signed
+stacks, bar labels, hatching, horizontal histograms, dashed whiskers, per-group markers, `rect` markers and legend
+backgrounds. Text a drawing knows the background of carries it (`TextRecord.on`) for the colour audit. `$k^*$` and
+`\tilde`/`\hat`/`\bar` are set in Arimo by `sansmath.ts` (accents centred on their base with the italic's skew). Units (%, ka, °C as an affine unit with `offset`: `parseUnit(u, { affine: true })`,
 `toSIDelta` for differences), unit strings with spaces, `step`/`if`/`piecewise` and hyperbolic functions are in
 `src/core/expr`, tested in `tests/expr-units.test.ts`. Confidence-interval text (`{k:ci}`) is in `format.ts`
 (`tests/format-ci.test.ts`); adaptive Gauss–Kronrod and tabulated integrals are in `src/core/numeric/quad.ts`

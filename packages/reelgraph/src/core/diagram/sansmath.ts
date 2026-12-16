@@ -62,6 +62,8 @@ export type SansItem =
     }
   /** A group, fraction or radical carrying scripts (their nucleus, for Rule 18a). */
   | { kind: 'group'; items: SansItem[] }
+  /** An accent over its body: `mark` centred on the body (`centre`: the mark's ink middle, em), raised above x-height letters. */
+  | { kind: 'accent'; body: SansItem[]; mark: SansRun; centre: number; bottom: number; italic: boolean; xHeight: number; base: number }
   | {
       kind: 'frac';
       num: SansItem[];
@@ -120,6 +122,19 @@ export const SANS_SUB_DROP = 0.14;
 const RULE = 0.04;
 /** Arimo's cap height = digit height (OS/2 capHeight, '1'), em. */
 const ARIMO_CAP = 0.688;
+/** Arimo's x-height (OS/2 sxHeight), em: its accents are drawn for a letter this tall. */
+export const ARIMO_X = 0.5283;
+/**
+ * \tilde, \hat, \bar: Arimo's spacing accents ˜ ˆ ¯ (upright), with the middle of their ink (em from the glyph's
+ * origin). Italic letters lean (Arimo italic: 12°), so over one the accent moves right by tan 12° × the height
+ * of its ink above the letter's middle (TeX's skew).
+ */
+export const SANS_ACCENTS: Record<string, { mark: string; centre: number; bottom: number }> = {
+  tilde: { mark: '˜', centre: 0.16385, bottom: 0.5864 },
+  hat: { mark: 'ˆ', centre: 0.1621, bottom: 0.5864 },
+  bar: { mark: '¯', centre: 0.2761, bottom: 0.709 },
+};
+const ITALIC_SLANT = Math.tan((12 * Math.PI) / 180);
 /** Subscript drop when there is a superscript too: a cap-height subscript stays 4θ below the superscript. */
 export const SANS_SUBSUP_DROP = Math.max(SANS_SUB_DROP, SANS_SCRIPT_SCALE[1] * ARIMO_CAP + 4 * RULE - SANS_SUP_RISE);
 /** TeX's \scriptspace (0.5 pt at 10 pt), em of the formula's size. */
@@ -339,6 +354,7 @@ interface Atom {
     | { kind: 'op'; text: string }
     | { kind: 'frac'; num: Node[]; den: Node[] }
     | { kind: 'sqrt'; body: Node[] }
+    | { kind: 'accent'; base: Node[]; mark: string }
     | { kind: 'none' };
   sub?: Node[];
   sup?: Node[];
@@ -421,6 +437,11 @@ class Parser {
         if (atom.sup || atom.sub) unsupported(); // x^2' and x_i' : TeX errors or stacks; not in the subset
         this.i++;
         atom.marks = (atom.marks ?? '') + '′';
+      } else if (c === '^' && /^\^\s*(\*|\{\s*\*\s*\}|\\ast(?![A-Za-z])|\{\s*\\ast\s*\})/.test(this.s.slice(this.i))) {
+        // x^*, x^{*}, x^\ast: the text font's asterisk, which sits raised already (as Nature sets k*), at text size
+        if (atom.sup || atom.sub) unsupported();
+        this.i += /^\^\s*(\*|\{\s*\*\s*\}|\\ast(?![A-Za-z])|\{\s*\\ast\s*\})/.exec(this.s.slice(this.i))![0].length;
+        atom.marks = (atom.marks ?? '') + '*';
       } else if (c === '^' || c === '_') {
         this.i++;
         const key = c === '^' ? 'sup' : 'sub';
@@ -505,6 +526,7 @@ class Parser {
         const den = this.argument(level + 1, font);
         return { atom: { type: 'inner', nucleus: { kind: 'frac', num, den } } };
       }
+      if (name in SANS_ACCENTS) return { atom: { type: 'ord', nucleus: { kind: 'accent', base: this.argument(level, font), mark: name } } };
       if (name === 'sqrt') {
         this.skipSpaces();
         if (this.peek() === '[') unsupported(); // \sqrt[n]{…}: the index is not set here
@@ -685,11 +707,19 @@ function setAtom(a: Atom, ctx: Ctx, out: SansItem[], next: Atom | undefined) {
     case 'sqrt':
       out.push({ kind: 'sqrt', body: setList(n.body, { ...ctx, rise: 0 }), radical: ctx.m.radical, rise: ctx.rise, scale });
       break;
+    case 'accent': {
+      const acc = SANS_ACCENTS[n.mark];
+      const only = n.base.length === 1 && 'atom' in n.base[0] ? n.base[0].atom.nucleus : null;
+      const mark = run(acc.mark, false, false, ctx) as { kind: 'run' } & SansRun;
+      const { kind: _k, ...markRun } = mark;
+      out.push({ kind: 'accent', body: setList(n.base, ctx), mark: markRun, centre: acc.centre * scale, bottom: acc.bottom * scale, italic: !!(only && only.kind === 'char' && only.italic), xHeight: ARIMO_X * scale, base: ctx.rise });
+      break;
+    }
     case 'none':
       break;
   }
   // Rule 18a: scripts on a group, fraction or radical go by its ink, not by the fixed raise alone
-  const tall = (n.kind === 'list' || n.kind === 'frac' || n.kind === 'sqrt') && (a.sub || a.sup);
+  const tall = (n.kind === 'list' || n.kind === 'frac' || n.kind === 'sqrt' || n.kind === 'accent') && (a.sub || a.sup);
   if (tall) {
     let k = out.length;
     // the nucleus's items: everything this atom added
@@ -800,7 +830,10 @@ export function sansMathRuns(m: SansMath): SansRun[] {
         if (it.sub) walk(it.sub);
         if (it.sup) walk(it.sup);
       } else if (it.kind === 'group') walk(it.items);
-      else if (it.kind === 'frac') {
+      else if (it.kind === 'accent') {
+        walk(it.body);
+        out.push(it.mark);
+      } else if (it.kind === 'frac') {
         walk(it.num);
         walk(it.den);
       } else if (it.kind === 'sqrt') walk(it.body);
@@ -861,6 +894,23 @@ export function layoutSansMath(m: SansMath, measure: (run: SansRun) => number | 
         x = place(it.items, x, dy, g);
         merge2(sink, g);
         last = { top: g.top, bottom: g.bottom };
+      } else if (it.kind === 'accent') {
+        // the body; the mark centred over it, raised by what the body has above x-height (TeX Rule 12)
+        const g = empty();
+        const end = place(it.body, x, dy, g);
+        const base = it.base + dy;
+        const bodyTop = Number.isFinite(g.top) ? g.top - base : it.xHeight;
+        const raise = Math.max(0, bodyTop - it.xHeight);
+        const k = ink(it.mark);
+        // the mark's own ink bottom (the font's; a measured ink stops at the baseline)
+        const markBottom = raise + it.bottom;
+        const skew = it.italic ? ITALIC_SLANT * (markBottom - bodyTop / 2) : 0;
+        const mx = x + (end - x) / 2 + skew - it.centre;
+        g.runs.push({ ...it.mark, rise: it.mark.rise + raise + dy, x: mx });
+        g.top = Math.max(g.top, it.mark.rise + raise + dy + Math.max(k.top, it.bottom));
+        merge2(sink, g);
+        last = { top: g.top, bottom: g.bottom };
+        x = end;
       } else if (it.kind === 'scripts') {
         // Rule 18a: on a tall nucleus, the superscript at least its top less sup_drop, the subscript its bottom less sub_drop
         let up = 0;

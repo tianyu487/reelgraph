@@ -51,7 +51,7 @@ export interface SigContext {
   /** A position on x (the frame's x dimension). */
   xValue(path: string, e: Expr): ((v: Values) => number) | null;
   /** Draws one line of text; returns its box. */
-  drawText(text: string, v: Values, at: [number, number], ts: TextStyle, out: SigOut, defaults: { anchor?: TextStyle['anchor']; baseline?: TextStyle['baseline'] }): Box;
+  drawText(text: string, v: Values, at: [number, number], ts: TextStyle, out: SigOut, defaults: { anchor?: TextStyle['anchor']; baseline?: TextStyle['baseline']; rotate?: number }): Box;
   /** The box of a line of text drawn at [0, 0], centred, baseline 'bottom' (nothing drawn). */
   measureText(text: string, v: Values, ts: TextStyle): Box;
   /** Everything drawn so far in the scene being built (null outside a scene). */
@@ -279,6 +279,8 @@ export function compileSignificance(c: SigContext): ((v: Values, a: Record<strin
   const alternative = o.alternative ?? 'two-sided';
   if (!ALTS.includes(alternative)) fail(`${path}.alternative`, "alternative 写 'two-sided'（默认）、'less' 或 'greater'");
   const show = o.show ?? 'p';
+  if (o.rotate !== undefined && o.rotate !== 90) fail(`${path}.rotate`, 'rotate 只能写 90（文字竖排，从下往上读）');
+  const rotated = o.rotate === 90;
   if (show !== 'p' && show !== 'stars') fail(`${path}.show`, "show 写 'p'（默认，写出 P 值）或 'stars'（*、**、***、n.s.）");
   const table = c.tables[o.data];
   if (!table) fail(`${path}.data`, `没有名为 ${o.data} 的数据`);
@@ -510,7 +512,10 @@ export function compileSignificance(c: SigContext): ((v: Values, a: Record<strin
 
     const spans = pairs.map(([ia, ib], k) => {
       const box = c.measureText(labels[k], v, ts);
-      return { k, xa: pageX[ia], xb: pageX[ib], span: Math.abs(pageX[ib] - pageX[ia]), width: box.x1 - box.x0, height: -box.y0, below: box.y1 };
+      // turned to read upwards: as wide as a line is tall, as tall as the text is long
+      return rotated
+        ? { k, xa: pageX[ia], xb: pageX[ib], span: Math.abs(pageX[ib] - pageX[ia]), width: box.y1 - box.y0, height: box.x1 - box.x0, below: 0 }
+        : { k, xa: pageX[ia], xb: pageX[ib], span: Math.abs(pageX[ib] - pageX[ia]), width: box.x1 - box.x0, height: -box.y0, below: box.y1 };
     });
     const base = spans.map((s) => topIn(ink, Math.min(s.xa, s.xb) - half, Math.max(s.xa, s.xb) + half));
     // nothing under a bracket (no data there): it rests on the bottom of the box
@@ -572,7 +577,8 @@ export function compileSignificance(c: SigContext): ((v: Values, a: Record<strin
       lines.push(polyline(pts));
       out.extend(pts, (c.st.width ?? 0) / 2);
       const mid = (p.xa + p.xb) / 2;
-      c.drawText(labels[p.k], v, [mid, p.textAt], ts, out, { anchor: 'middle', baseline: 'bottom' });
+      if (rotated) c.drawText(labels[p.k], v, [mid, p.textAt], ts, out, { anchor: 'start', baseline: 'middle', rotate: -90 });
+      else c.drawText(labels[p.k], v, [mid, p.textAt], ts, out, { anchor: 'middle', baseline: 'bottom' });
       out.anchor(`p${p.k + 1}`, [mid, p.line]);
     }
     out.item({ ...c.st, d: lines.join(''), fill: 'none' });

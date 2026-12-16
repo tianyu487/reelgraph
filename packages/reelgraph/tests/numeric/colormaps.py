@@ -13,7 +13,11 @@ import json
 import matplotlib
 from matplotlib import colormaps
 
-NAMES = ['viridis', 'cividis', 'magma', 'coolwarm', 'gray', 'turbo', 'jet']
+NAMES = ['viridis', 'cividis', 'magma', 'coolwarm', 'gray', 'turbo', 'jet',
+         # added for the replication benchmark: more perceptually uniform maps, ColorBrewer sequential and
+         # diverging maps (LinearSegmentedColormaps sampled at k/255 by resampled(256)), and hot
+         'plasma', 'inferno', 'Greens', 'Blues', 'Reds', 'Oranges', 'Purples', 'Greys', 'YlOrRd', 'YlGnBu',
+         'BrBG', 'RdBu', 'PiYG', 'PuOr', 'PRGn', 'RdYlBu', 'hot']
 lines = [
     '/**',
     ' * Colour tables for heat maps, 256 entries each, generated from matplotlib',
@@ -54,6 +58,23 @@ export const COLORMAP_INFO: Record<ColormapName, { kind: 'sequential' | 'divergi
   gray: { kind: 'sequential', uniform: true },
   turbo: { kind: 'rainbow', uniform: false },
   jet: { kind: 'rainbow', uniform: false, acknowledge: 'rainbow' },
+  plasma: { kind: 'sequential', uniform: true },
+  inferno: { kind: 'sequential', uniform: true },
+  Greens: { kind: 'sequential', uniform: false },
+  Blues: { kind: 'sequential', uniform: false },
+  Reds: { kind: 'sequential', uniform: false },
+  Oranges: { kind: 'sequential', uniform: false },
+  Purples: { kind: 'sequential', uniform: false },
+  Greys: { kind: 'sequential', uniform: false },
+  YlOrRd: { kind: 'sequential', uniform: false },
+  YlGnBu: { kind: 'sequential', uniform: false },
+  BrBG: { kind: 'diverging', uniform: false },
+  RdBu: { kind: 'diverging', uniform: false },
+  PiYG: { kind: 'diverging', uniform: false },
+  PuOr: { kind: 'diverging', uniform: false },
+  PRGn: { kind: 'diverging', uniform: false },
+  RdYlBu: { kind: 'diverging', uniform: false },
+  hot: { kind: 'sequential', uniform: false },
 };
 
 const UNIFORM = 'viridis、cividis、magma';

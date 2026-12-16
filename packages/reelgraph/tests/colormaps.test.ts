@@ -115,7 +115,7 @@ describe('rainbow rules', () => {
     expect(colormapAllowed('turbo', 'rainbow')).toBe("acknowledge: 'rainbow' 只用于 jet；色表 turbo 不需要，请删去");
   });
   it('unknown names and inherited keys', () => {
-    expect(colormapAllowed('rainbow')).toBe('没有色表 rainbow（有：viridis、cividis、magma、coolwarm、gray、turbo、jet）');
+    expect(colormapAllowed('rainbow')).toBe('没有色表 rainbow（有：viridis、cividis、magma、coolwarm、gray、turbo、jet、plasma、inferno、Greens、Blues、Reds、Oranges、Purples、Greys、YlOrRd、YlGnBu、BrBG、RdBu、PiYG、PuOr、PRGn、RdYlBu、hot）');
     expect(colormapAllowed('toString')).toMatch(/^没有色表 toString/);
   });
   it('report notes', () => {

@@ -138,7 +138,8 @@ export function selectAndGroup(asset: DiagramAsset, err: (path: string, msg: str
   const anyObj = Object.values(asset.objects ?? {}).some(hasWhere);
   const anyFit = Object.values(asset.fits ?? {}).some((f) => !!f && typeof f === 'object' && 'where' in f);
   const anyIntegral = Object.values(asset.integrals ?? {}).some((f) => !!f && typeof f === 'object' && ('where' in f || (!!f.times && typeof f.times === 'object' && 'where' in f.times)));
-  if (!anyObj && !anyFit && !anyIntegral) return asset;
+  const anyStat = Object.values(asset.stats ?? {}).some((f) => !!f && typeof f === 'object' && 'where' in f);
+  if (!anyObj && !anyFit && !anyIntegral && !anyStat) return asset;
   const data: Record<string, TableView> = { ...(asset.data ?? {}) };
   const view = (path: string, name: unknown, where: unknown, id: string): string | null => {
     const table = typeof name === 'string' ? data[name] : undefined;
@@ -156,6 +157,15 @@ export function selectAndGroup(asset: DiagramAsset, err: (path: string, msg: str
     const { where, ...rest } = f as typeof f & { where: unknown };
     const key = view(`fits.${k}`, rest.data, where, `fit ${k}`);
     fits[k] = key ? { ...rest, data: key } : rest;
+  }
+
+  // statistics of a column: over the rows chosen
+  const stats = asset.stats ? { ...asset.stats } : undefined;
+  for (const [k, f] of Object.entries(stats ?? {})) {
+    if (!f || typeof f !== 'object' || !('where' in f)) continue;
+    const { where, ...rest } = f;
+    const key = view(`stats.${k}`, rest.data, where, `stat ${k}`);
+    stats![k] = key ? { ...rest, data: key } : rest;
   }
 
   // integrals of tabulated data: the curve's rows (and the second curve's, `times.where`) as views
@@ -189,9 +199,13 @@ export function selectAndGroup(asset: DiagramAsset, err: (path: string, msg: str
     const path = `objects.${id}`;
     const own = (o as { type: string }).type in GROUPABLE;
     const { where, ...afterWhere } = o as unknown as Record<string, unknown> & { type: string; data?: string };
-    const { by, groups, colors, ...rest } = own ? afterWhere : { ...afterWhere, by: undefined, groups: undefined, colors: undefined };
-    if (!own) Object.assign(rest, { by: afterWhere.by, groups: afterWhere.groups, colors: afterWhere.colors });
-    for (const k of ['by', 'groups', 'colors'] as const) if (rest[k] === undefined) delete rest[k];
+    const { by, groups, colors, markers, ...rest } = own ? afterWhere : { ...afterWhere, by: undefined, groups: undefined, colors: undefined, markers: undefined };
+    if (!own) Object.assign(rest, { by: afterWhere.by, groups: afterWhere.groups, colors: afterWhere.colors, markers: afterWhere.markers });
+    for (const k of ['by', 'groups', 'colors', 'markers'] as const) if (rest[k] === undefined) delete rest[k];
+    if (markers !== undefined && (by === undefined || rest.type !== 'points')) {
+      err(`${path}.markers`, 'markers 用于按 by 分组的散点（points）：每组一种标记');
+      continue;
+    }
     let base = rest as typeof rest;
     if (where !== undefined) {
       const key = view(path, rest.data, where, id);
@@ -243,6 +257,19 @@ export function selectAndGroup(asset: DiagramAsset, err: (path: string, msg: str
       err(`${path}.colors`, `有 ${order.length} 个组，默认颜色只有 ${GROUP_COLOURS.length} 种：写 colors`);
       continue;
     }
+    const shapes = markers as Record<string, string> | undefined;
+    if (shapes !== undefined) {
+      if (typeof shapes !== 'object' || Array.isArray(shapes)) {
+        err(`${path}.markers`, "写成 { 组名: 标记 }，例如 { ctrl: 'circle', drug: 'triangle' }");
+        continue;
+      }
+      const unknown = Object.keys(shapes).filter((g) => !order.includes(g));
+      const missing = order.filter((g) => !(g in shapes));
+      if (unknown.length || missing.length) {
+        err(`${path}.markers`, `${missing.length ? `没有给组 ${missing.join('、')} 标记` : ''}${missing.length && unknown.length ? '；' : ''}${unknown.length ? `没有组 ${unknown.join('、')}` : ''}`);
+        continue;
+      }
+    }
     groupsOf[id] = [];
     const rowsAll = [...Array(col.text!.length).keys()];
     order.forEach((g, k) => {
@@ -261,7 +288,7 @@ export function selectAndGroup(asset: DiagramAsset, err: (path: string, msg: str
             return { offset: o0 === undefined ? own : `(${typeof o0 === 'number' ? o0 : String(o0)}) + ${own}` };
           })()
         : {};
-      objects[child] = { ...base, data: key, [prop]: colour, ...shift } as DiagramAsset['objects'][string];
+      objects[child] = { ...base, data: key, [prop]: colour, ...shift, ...(shapes ? { marker: shapes[g] } : {}) } as DiagramAsset['objects'][string];
       groupsOf[id].push({ id: child, group: g });
     });
   }
@@ -305,5 +332,5 @@ export function selectAndGroup(asset: DiagramAsset, err: (path: string, msg: str
     });
     objects[id] = { ...dl, entries } as DiagramAsset['objects'][string];
   }
-  return { ...asset, data, fits, objects, ...(integrals ? { integrals } : {}) };
+  return { ...asset, data, fits, objects, ...(integrals ? { integrals } : {}), ...(stats ? { stats } : {}) };
 }

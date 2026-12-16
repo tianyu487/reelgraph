@@ -24,6 +24,8 @@ export interface TextRecord {
   content: string;
   /** How many items were drawn before this text (its place in the drawing order). */
   order?: number;
+  /** The colour the text is written on, when the drawing code knows it (a heat-map cell, a pie slice). */
+  on?: string;
 }
 
 type Seg = [number, number, number, number];
@@ -329,7 +331,7 @@ function outlineOf(d: string, arcs = false): Seg[][] {
 }
 
 /** Kinds of objects that show data, which an inset must not cover (pictures excluded: a magnified inset may sit on one). */
-const COVERABLE = new Set(['plot', 'points', 'dataLine', 'band', 'bars', 'histogram', 'boxplot', 'summary', 'heatmap', 'contour']);
+const COVERABLE = new Set(['plot', 'points', 'pies', 'survival', 'dataLine', 'band', 'bars', 'histogram', 'boxplot', 'summary', 'heatmap', 'contour']);
 
 /**
  * Insets drawn over the data of the plot area they sit in. An inset has no background, so its axes,
@@ -661,15 +663,15 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>, relatio
   const rects: { k: number; fill: string; x0: number; y0: number; x1: number; y1: number }[] = [];
   scene.items.forEach((i, k) => {
     if (i.text || i.body || i.image || i.transform || !i.d || !i.fill || !hex(i.fill) || (i.opacity ?? 1) < 1) return;
-    if (!/^[MLZ\d\s.,-]+$/i.test(i.d)) return;
-    const nums = (i.d.match(/-?\d*\.?\d+(?:e-?\d+)?/gi) ?? []).map(Number);
-    if (nums.length < 8 || nums.length > 10) return;
-    const xs = nums.filter((_, j) => j % 2 === 0).slice(0, 4);
-    const ys = nums.filter((_, j) => j % 2 === 1).slice(0, 4);
-    const ux = [...new Set(xs)];
-    const uy = [...new Set(ys)];
-    if (ux.length !== 2 || uy.length !== 2) return;
-    rects.push({ k, fill: i.fill.toLowerCase(), x0: Math.min(...ux), x1: Math.max(...ux), y0: Math.min(...uy), y1: Math.max(...uy) });
+    // one rectangle per subpath (heat-map cells of one colour share a path): M x y L… or M x yHxVyHxZ
+    for (const sub of i.d.split(/(?=M)/i)) {
+      const pts = segmentsOf(sub).flatMap(([a, b, c, d]) => [[a, b], [c, d]]);
+      if (pts.length < 6 || pts.length > 10) continue;
+      const ux = [...new Set(pts.map((p) => p[0]))];
+      const uy = [...new Set(pts.map((p) => p[1]))];
+      if (ux.length !== 2 || uy.length !== 2) continue;
+      rects.push({ k, fill: i.fill.toLowerCase(), x0: Math.min(...ux), x1: Math.max(...ux), y0: Math.min(...uy), y1: Math.max(...uy) });
+    }
   });
   // shapes filled with a gradient: text inside one is read against every colour of it (the worst one counts)
   const grads: { k: number; colours: string[]; x0: number; y0: number; x1: number; y1: number }[] = [];
@@ -704,13 +706,15 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>, relatio
     // the record this run belongs to: same object and text, and the run's origin inside its box
     const at = /translate\(([-\d.e]+)[ ,]+([-\d.e]+)\)/.exec(i.transform ?? '');
     const cands = records.filter((t) => t.id === i.id && (content === undefined || t.content.includes(content)));
-    const box = (at ? cands.find((t) => +at[1] >= t.box.x0 - 0.5 && +at[1] <= t.box.x1 + 0.5 && +at[2] >= t.box.y0 - 2 && +at[2] <= t.box.y1 + 2) : undefined)?.box ?? (cands.length === 1 ? cands[0].box : undefined);
+    const rec = (at ? cands.find((t) => +at[1] >= t.box.x0 - 0.5 && +at[1] <= t.box.x1 + 0.5 && +at[2] >= t.box.y0 - 2 && +at[2] <= t.box.y1 + 2) : undefined) ?? (cands.length === 1 ? cands[0] : undefined);
+    const box = rec?.box;
     const inside = (r: { k: number; x0: number; y0: number; x1: number; y1: number }) => !!box && r.k < k && box.x0 >= r.x0 && box.x1 <= r.x1 && box.y0 >= r.y0 && box.y1 <= r.y1;
     const under = box ? [...rects].reverse().find(inside) : undefined;
     const overGrad = box ? [...grads].reverse().find(inside) : undefined;
     // a gradient drawn after the plain rectangle is what lies under the text: its worst colour
-    const bg =
-      overGrad && (!under || overGrad.k > under.k)
+    const bg = rec?.on
+      ? rec.on.toLowerCase()
+      : overGrad && (!under || overGrad.k > under.k)
         ? overGrad.colours.reduce((worst, col) => (contrast(rgb, hex(col)!) < contrast(rgb, hex(worst)!) ? col : worst), overGrad.colours[0])
         : under
           ? under.fill

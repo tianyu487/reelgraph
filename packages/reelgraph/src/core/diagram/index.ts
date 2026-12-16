@@ -82,6 +82,11 @@ export const summary = make('summary');
 /** Brackets with P values (or stars) between groups, from tests run on the data. */
 export const significance = make('significance');
 export const heatmap = make('heatmap');
+export const pie = make('pie');
+export const pies = make('pies');
+export const survival = make('survival');
+export const letters = make('letters');
+export const groupText = make('groupText');
 export const colorbar = make('colorbar');
 export const contour = make('contour');
 export const plot = make('plot');

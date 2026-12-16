@@ -9,6 +9,19 @@
 - 两根轴都 `hidden: true` 时默认不再画四边框（要框写 `box: true`）。
 - 文字一半压在不透明色块（只有填充、没有描边的柱子、矩形）上、一半在外面，文字碰撞检查不通过；整段文字在色块里面或跨相邻色块（热图格子）不算。
 
+### 补齐复刻测评发现的功能缺口
+
+- 热图：`labels` 在每格写数值（黑/白字按对比度自动选，放不下报错）；`missing` 让没有数据的格子画成指定颜色或留空（数据热图配合 `step` 给出网格间距）。
+- 网格数据的等值线：`contour({ data, x, y, z, levels })`，按网格的双线性插值面画，误差 0.01 mm 以内。
+- 饼图 `pie`（可做环形图 `hole`，`labels` 写百分比或数值）和坐标点上的比例饼 `pies`（`sizeBy` 让面积正比于某一列）。
+- 色表：新增 plasma、inferno、hot 与 ColorBrewer 的 Greens、Blues、Reds、Oranges、Purples、Greys、YlOrRd、YlGnBu、BrBG、RdBu、PiYG、PuOr、PRGn、RdYlBu；名字加 `_r` 反向；`{ colors: [...] }` 自定义色表（与 matplotlib 的 `from_list` 逐项一致）；`steps` 离散色阶；`extend` 允许超出范围的值取端点颜色，色标画出三角。
+- 坐标轴：x 轴和对数轴都可以 `reverse`；`ticks` 可写位置列表或带文字的刻度（Γ、K、M）；`tickStart` 让等距刻度从指定值起；`scale: { fn }` 画按函数换算的第二坐标轴（刻度位置由求根确定）；新增 `dB`、`dBm`、`dBc` 单位（按写的数值使用，不换算成比值）。
+- 统计：`stats` 把一列数据的 max、min、mean、median、sd、n、sum、argmax、argmin 变成可在文字和表达式里用的量；`survival` 画 Kaplan–Meier 生存曲线并做 log-rank 检验（`{名字:p}`）；`letters` 字母分组标注（Piepho 算法）；`groupText` 按组写 n、均值等；`significance` 可 `rotate: 90`。
+- 柱状图与误差棒：`yerr` / `xerr` 可写 `[向下, 向上]` 两列（非对称误差）；堆叠柱的负值向下单独堆叠；`labels` 写柱子数值；`hatch` 阴影填充；直方图 `horizontal`；箱线图 `whiskerDash` 虚线须线。
+- 标记与图例：按组设置标记形状 `markers`；`marker: 'rect'` 矩形标记；图例 `background`、`border`。
+- `intervals` 区间太窄时文字会被下一个区间盖住且不报错：现在所有区间先画、文字后画，右侧放不下时移到上方，仍放不下就报错。
+- `$k^*$` 和 `\tilde`、`\hat`、`\bar` 现在用正文字体（Arimo）排版，不再回落到 TeX 衬线字体。
+
 ### 复刻 26 张 Nature / Science 插图发现的 bug
 
 - `colorbar` 写 `format` 后无法绘制（格式被拼成 `.f`）；现在 `format` 对竖、横两种色标都生效，写错的格式在编译时报错。

@@ -216,8 +216,13 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   (every value must fall in a bin; y is a count, or 1/x with `density`), `heatmap({ fn: 'f(x, y)', range,
   colormap })` or `heatmap({ data, x, y, z, range })` (a regular grid; values outside `range` are an error),
   `colorbar({ of: 'map', box, ticks, title, format: '.1f' })` (numbers in the range's unit unless `unit` is
-  given) and `contour({ fn, levels })`. Colour maps: `viridis`
-  (default), `cividis`, `magma`, `coolwarm` (diverging, for values around 0), `gray`.
+  given) and `contour({ fn, levels })` or `contour({ data, x, y, z, levels })` (a gridded table). Colour maps: `viridis`
+  (default), `cividis`, `magma`, `plasma`, `inferno`, `coolwarm` (diverging, for values around 0), `gray`, `hot`,
+  ColorBrewer `Greens`, `Blues`, `Reds`, `Oranges`, `Purples`, `Greys`, `YlOrRd`, `YlGnBu`, `BrBG`, `RdBu`, `PiYG`,
+  `PuOr`, `PRGn`, `RdYlBu`; any with `_r` reversed; or `colormap: { colors: ['white', '#00aa00'] }` of your own.
+  `steps: 8` makes discrete colours; `extend: 'max'` lets values beyond the range take the end colour (the colour bar
+  shows a triangle). Heat maps: `labels: { format: '.2f' }` writes each cell's value; `missing: '#dddddd'` (with
+  `step: [dx, dy]` for a data grid) paints cells that have no row instead of failing.
 - Selecting and grouping rows: keep one table per file and select rather than split files.
   `where: { group: 'ctrl' }` (a text column: a name or a list) or `where: { week: ['-104 week', '0 week'] }`
   (a numeric column: inclusive bounds with units, null for none) on any object that reads data, and on `fit`.
@@ -232,7 +237,20 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   open markers. Axis titles take '\n' for a second line. `x: { hidden: true }` draws nothing of an axis (still a
   panel for letters). `legend({ …, title })` puts a heading on the first row; `columns: 3` or `direction: 'row'`
   (one row; `anchor: 'middle'` centres it on `at`) lay out many entries, `markerSize` enlarges tiny point samples. For bars, box plots, nodes and
-  icons `width` is a size: their line width is `lineWidth`.
+  icons `width` is a size: their line width is `lineWidth`. `markers: { ctrl: 'circle', drug: 'triangle' }` with `by`
+  gives each group its marker; `marker: 'rect'` with `markerAspect`; `legend({ …, background: 'white', border })`.
+- More plot elements: `yerr: ['down', 'up']` (and `xerr`) for asymmetric error bars; stacked bars pile negative
+  values downwards; `bars({ …, labels: {} })` writes each value (`position: 'inside'`), `hatch: '/'`;
+  `histogram({ …, horizontal: true })`; `boxplot({ …, whiskerDash: '2 1' })`. Axes: `x: { reverse: true }` (log too);
+  `ticks: [0, 0.42, 1]` or `[{ at: 0, text: 'Γ' }, …]`; `tickStart` with a step; a second scale on the other side,
+  `axes({ frame, x: { side: 'top', scale: { fn: 'c / x' }, unit: 'nm' } })`; `dB`, `dBm`, `dBc` are numbers as
+  written (no conversion to ratios). `pie({ at, r, data, column, by, groups, fills, labels: { show: 'percent' } })`,
+  `pies({ frame, data, x, y, parts, fills, r | sizeBy })` for proportions at points. `survival({ frame, data, time,
+  event, by, groups, colors })` draws Kaplan–Meier curves and runs the log-rank test (`{km:p}` in text).
+  `letters({ …, adjust: 'holm' })` writes compact letters (groups sharing one do not differ); `groupText({ …, y,
+  text: 'n = {n}' })` writes counts or means per group; `significance({ …, rotate: 90 })` turns long P values.
+  `stats: { peak: { data, column, stat: 'max' } }` (also min, mean, median, sd, n, sum, argmax/argmin with `at`) makes
+  a quantity for text and expressions: never type a maximum or a count by hand.
 - Text, insets and letters: `<i>E. coli</i>` sets a run in italic (species and gene names; tags must pair).
   `label` and category names take '\n' for more lines; `label({ …, rotate: 90 })` turns text counter-clockwise.
   A label of several lines is centred on `at` vertically unless `baseline: 'top'` (first line's top at `at`) or

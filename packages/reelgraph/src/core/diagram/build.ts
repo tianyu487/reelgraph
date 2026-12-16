@@ -698,8 +698,19 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   };
 
   /** The sample of an object in a legend row (or a table swatch): `sw` mm wide, `half` mm above and below `cy`. */
-  function legendSample(t: DiagramObject, x: number, cy: number, sw: number, half: number, out: Out, markerSize?: number) {
+  function legendSample(t: DiagramObject, x: number, cy: number, sw: number, half: number, out: Out, markerSize?: number, group?: string) {
       const ts = strokeStyle(t as Style);
+      if ((t.type === 'summary' && t.bars) || t.type === 'boxplot') {
+        // a group's bar or box: a small box with that group's fill (and outline colour), as drawn
+        const r: [number, number][] = [[x, cy - half], [x + sw, cy - half], [x + sw, cy + half], [x, cy + half]];
+        const fillName = (group !== undefined ? t.fills?.[group] : undefined) ?? t.fill;
+        const strokeName = (group !== undefined && t.type === 'boxplot' ? t.colors?.[group] : undefined) ?? (t.type === 'boxplot' || t.stroke ? t.stroke ?? undefined : undefined);
+        const fill = colour(fillName) ?? (t.type === 'summary' ? '#BBBBBB' : 'none');
+        const stroke = t.type === 'boxplot' ? (colour(strokeName) ?? ts.stroke) : t.stroke ? ts.stroke : 'none';
+        out.item({ d: polyline(r, true), fill, stroke, width: ts.width });
+        out.extend(r, ts.width! / 2);
+        return;
+      }
       if (t.type === 'points') {
         // the same marker, at its size (or the legend's `markerSize`, for markers too small to read in a key)
         const R = ((markerSize ?? t.size ?? 3.4) * PT) / 2;
@@ -1230,7 +1241,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       return null;
     }
     const tickSize = o.size ?? (style.textSize ?? 9) - 1;
-    const withBox = o.box ?? sides.length === 2;
+    // the four-edge box by default only when both axes are drawn: a hidden axis draws nothing, its edge included
+    const withBox = o.box ?? (sides.length === 2 && sides.every((s) => s.spec.hidden !== true));
     return (v, _an, outer) => {
       // how far up and left everything drawn reaches (tick numbers, titles): for panel letters
       let reachX = B.x0;
@@ -3458,7 +3470,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                 } else if (marker === 'arrow') arrowHead(tip, [x, y0 + sgn * size * 2], (st.width ?? 0.5 * PT), out, fillC), out.item({ ...st, fill: 'none', d: polyline([[x, y0 + sgn * size * 2], [x, y0 + sgn * size * 0.8]]) });
                 else out.item({ ...st, fill: 'none', d: polyline([[x, y0], [x, y0 + sgn * size]]) });
                 out.anchor(`e${k + 1}`, tip);
-                const probe = drawText(texts[k]!, v, [x, 0], o, quiet, { anchor: 'middle', baseline: below ? 'top' : 'bottom' });
+                const probe = drawLines(texts[k]!, v, [x, 0], o, quiet, { anchor: 'middle', baseline: below ? 'top' : 'bottom' });
                 const h = probe.y1 - probe.y0;
                 let row = 0;
                 // the edge of row r nearest the marker
@@ -3467,8 +3479,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                 while ((rows[row] ?? []).some((b) => b.x0 < boxAt(row).x1 + 0.6 && boxAt(row).x0 < b.x1 + 0.6)) row++;
                 (rows[row] ??= []).push(boxAt(row));
                 if (row > 0) out.item({ ...st, fill: 'none', width: 0.35 * PT, stroke: PALETTE.gray, d: polyline([[x, y0 + sgn * (size + 0.3)], [x, near(row) - sgn * 0.2]]) });
-                if (below) drawText(texts[k]!, v, [x, near(row) - probe.y0], o, out, { anchor: 'middle', baseline: 'top' });
-                else drawText(texts[k]!, v, [x, near(row) - probe.y1], o, out, { anchor: 'middle', baseline: 'bottom' });
+                if (below) drawLines(texts[k]!, v, [x, near(row) - probe.y0], o, out, { anchor: 'middle', baseline: 'top' });
+                else drawLines(texts[k]!, v, [x, near(row) - probe.y1], o, out, { anchor: 'middle', baseline: 'bottom' });
               }
             };
         } else {
@@ -3807,6 +3819,13 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             err(`${path}.unit`, e instanceof Error ? e.message : String(e));
           }
         }
+        if (o.format !== undefined) {
+          try {
+            formatValue(1, '', o.format);
+          } catch (e) {
+            err(`${path}.format`, e instanceof Error ? e.message : String(e));
+          }
+        }
         if (typeof o.ticks === 'string' && /degC|°C|℃/.test(o.ticks)) err(`${path}.ticks`, `刻度间隔是温差，要写成 K（例如 '10 K'），不能写 ${o.ticks}`);
         const step = o.ticks !== undefined && zr ? scalar(`${path}.ticks`, o.ticks, zr.dims) : null;
         const title = textOf(`${path}.title`, o.title);
@@ -3829,7 +3848,14 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             const frameR: [number, number][] = [[bx, by], [bx + bw, by], [bx + bw, by + bh], [bx, by + bh]];
             out.item({ ...st, d: polyline(frameR, true) });
             out.extend(frameR, st.width! / 2);
-            const u = o.unit ? parseUnit(o.unit, { affine: true }) : { mul: 1, div: 1 };
+            // shown in the unit written (default: the unit of the range, e.g. cm^2, never bare SI numbers)
+            const shown = o.unit ?? zr.unit;
+            let u: { mul: number; div: number } = { mul: 1, div: 1 };
+            try {
+              if (shown) u = parseUnit(shown, { affine: true });
+            } catch {
+              // a bad unit is reported above
+            }
             const toDisp = (si: number) => fromSI(si, u);
             const stepDisp = step ? fromSIDelta(step(v), u) : undefined;
             const ticks = linearTicks(toDisp(lo), toDisp(hi), stepDisp);
@@ -3842,16 +3868,16 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               if (vertical) {
                 const y = by + bh * (1 - frac);
                 out.item({ ...st, d: polyline([[bx + bw, y], [bx + bw + MAJOR, y]]) });
-                boxes.push(drawText(formatValue(t.value, '', `.${o.format ? '' : decimals}f`.replace('..', '.')).replace(/[{}]/g, (c) => c + c), v, [bx + bw + MAJOR + 0.8, y], lbl, out, { anchor: 'start', baseline: 'middle' }));
+                boxes.push(drawText(formatValue(t.value, '', o.format ?? `.${decimals}f`).replace(/[{}]/g, (c) => c + c), v, [bx + bw + MAJOR + 0.8, y], lbl, out, { anchor: 'start', baseline: 'middle' }));
               } else {
                 const x = bx + bw * frac;
                 out.item({ ...st, d: polyline([[x, by + bh], [x, by + bh + MAJOR]]) });
-                boxes.push(drawText(formatValue(t.value, '', `.${decimals}f`).replace(/[{}]/g, (c) => c + c), v, [x, by + bh + MAJOR + 0.8], lbl, out, { anchor: 'middle', baseline: 'top' }));
+                boxes.push(drawText(formatValue(t.value, '', o.format ?? `.${decimals}f`).replace(/[{}]/g, (c) => c + c), v, [x, by + bh + MAJOR + 0.8], lbl, out, { anchor: 'middle', baseline: 'top' }));
               }
             }
             if (title) {
-              if (vertical) drawText(title, v, [Math.max(bx + bw + MAJOR + 0.8, ...boxes.map((b) => b.x1)) + 1, by + bh / 2], { ...o, size: tickSize }, out, { anchor: 'middle', baseline: 'top', rotate: -90 });
-              else drawText(title, v, [bx + bw / 2, Math.max(by + bh + MAJOR + 0.8, ...boxes.map((b) => b.y1)) + 1], { ...o, size: tickSize }, out, { anchor: 'middle', baseline: 'top' });
+              if (vertical) drawLines(title, v, [Math.max(bx + bw + MAJOR + 0.8, ...boxes.map((b) => b.x1)) + 1, by + bh / 2], { ...o, size: tickSize }, out, { anchor: 'middle', baseline: 'top', rotate: -90 });
+              else drawLines(title, v, [bx + bw / 2, Math.max(by + bh + MAJOR + 0.8, ...boxes.map((b) => b.y1)) + 1], { ...o, size: tickSize }, out, { anchor: 'middle', baseline: 'top' });
             }
           };
         break;
@@ -3961,7 +3987,11 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             if (!partner) err(`${path}.entries[${i}].with`, `没有对象 ${e.with}`);
             else if (partner.aux) err(`${path}.entries[${i}].with`, `${e.with} 是辅助对象，导出时不画，不能放进图例`);
           }
-          return { target, partner, text: textOf(`${path}.entries[${i}].text`, e?.text) };
+          if (e?.group !== undefined && target && (target.type === 'summary' || target.type === 'boxplot')) {
+            const names = target.groups ?? null;
+            if (names && !names.includes(e.group)) err(`${path}.entries[${i}].group`, `${e.of} 没有组 ${e.group}（有 ${names.join('、')}）`);
+          }
+          return { target, partner, group: e?.group, text: textOf(`${path}.entries[${i}].text`, e?.text) };
         });
         const size = o.size ?? (style.textSize ?? 9) - 1;
         const heading = o.title === undefined ? null : textOf(`${path}.title`, o.title);
@@ -3994,15 +4024,19 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             const x0 = x00 - (o.anchor === 'middle' ? total / 2 : o.anchor === 'end' ? total : 0);
             const colX = colW.map((_, c) => x0 + colW.slice(0, c).reduce((p, w) => p + w + gapCol, 0));
             // a title takes the first row, flush with the samples
-            const first = heading !== null ? 1 : 0;
-            if (heading !== null) drawText(heading, v, [x0, y + rowH * 0.5], { ...o, size, anchor: 'start' as const, baseline: 'middle' as const }, out, { anchor: 'start', baseline: 'middle' });
-            rows.forEach(({ target, partner, text }, i) => {
+            // (a title of several lines, '\n', takes a row per line)
+            const headLines = heading === null ? [] : heading.split('\n');
+            const first = headLines.length;
+            headLines.forEach((l, i) => {
+              if (l) drawText(l, v, [x0, y + rowH * (i + 0.5)], { ...o, size, anchor: 'start' as const, baseline: 'middle' as const }, out, { anchor: 'start', baseline: 'middle' });
+            });
+            rows.forEach(({ target, partner, group, text }, i) => {
               const [r, c] = cell(i);
               const cy = y + rowH * (r + first + 0.5);
               const x = colX[c];
               // a partner (`with`) first, underneath: a line through the marker
               if (partner) legendSample(partner, x, cy, sw, rowH * 0.3, out, o.markerSize);
-              legendSample(target!, x, cy, sw, rowH * 0.3, out, o.markerSize);
+              legendSample(target!, x, cy, sw, rowH * 0.3, out, o.markerSize, group);
               drawText(text!, v, [x + sw + gapText, cy], { ...o, size, anchor: 'start' as const, baseline: 'middle' as const }, out, { anchor: 'start', baseline: 'middle' });
             });
           };
@@ -4370,18 +4404,31 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     const inner = o.of;
     const fi = inner.frame === undefined ? f : frameOf(`${path}.of`, inner.frame);
     const count = scalar(`${path}.count`, o.count, NONE);
-    const hint = f === frames.get('page') ? 'mm' : 'cm';
-    const sx = scalar(`${path}.step[0]`, o.step?.[0], f.x.dims, undefined, hint);
-    const sy = scalar(`${path}.step[1]`, o.step?.[1], f.y.dims, undefined, hint);
+    // the step is in the units of the copied object's frame (a plot frame's axes, or page mm)
+    const g = fi ?? f;
+    const hint = g === frames.get('page') ? 'mm' : 'cm';
+    const pageMm = (o.step ?? []).map((e, k) => {
+      const d = k === 0 ? g.x.dims : g.y.dims;
+      const bad = !!g.box && typeof e === 'string' && /\b(mm|cm)\s*$/.test(e) && !dimsEqual(d, LENGTH);
+      if (bad) err(`${path}.step[${k}]`, `数据坐标系里 step 用坐标轴的单位（${describeDims(d)}），不是页面上的 mm；例如 x 轴 0–100 时写 step: [10, 0]`);
+      return bad;
+    });
+    if (pageMm.some(Boolean)) return null;
+    const sx = scalar(`${path}.step[0]`, o.step?.[0], g.x.dims, undefined, hint);
+    const sy = scalar(`${path}.step[1]`, o.step?.[1], g.y.dims, undefined, hint);
+    if (g.xLog || g.yLog || g.map || g.xBreaks?.length || g.yBreaks?.length) err(`${path}.step`, 'repeat 的平移只能在线性坐标系里（对数轴、地图、断轴上同一步长在页面上不等长）');
     const shape = fi && compileShape(`${path}.of`, inner, fi, deps, strokeStyle(inner as Style));
     if (!shape || !count || !sx || !sy) return null;
+    const p0: [number, number] = [g.xRange?.[0] ?? 0, g.yRange?.[0] ?? 0];
+    const o0 = g.toPage(p0);
     return (v, an, out) => {
       const nRaw = count(v);
       const k = Math.round(nRaw);
       if (!(Math.abs(nRaw - k) < 1e-9) || k < 0 || k > 1000) throw new Error(`${path}.count：个数必须是 0 到 1000 的整数，现在是 ${nRaw}`);
       for (let i = 0; i < k; i++) {
-        const dx = sx(v) * i * f.x.factor;
-        const dy = (f.yUp ? -1 : 1) * sy(v) * i * f.y.factor;
+        // page displacement of i steps, through the frame's own mapping (axis scale, direction, reversal)
+        const dx = g.toPage([p0[0] + sx(v) * i, p0[1]])[0] - o0[0];
+        const dy = g.toPage([p0[0], p0[1] + sy(v) * i])[1] - o0[1];
         const move = (p: readonly [number, number]): [number, number] => [p[0] + dx, p[1] + dy];
         const shift = `translate(${n(dx)} ${n(dy)})`;
         shape(v, an, {
@@ -4428,7 +4475,9 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     }
     {
       const mk = (o as { marker?: unknown }).marker;
-      if (mk !== undefined && !(typeof mk === 'string' && (MARKERS as readonly string[]).includes(mk))) err(`${path}.marker`, `没有 ${JSON.stringify(mk)} 这种标记，可用的有：${MARKERS.join('、')}`);
+      if (o.type === 'events') {
+        if (mk !== undefined && !(typeof mk === 'string' && ['triangle', 'arrow', 'tick'].includes(mk))) err(`${path}.marker`, `events 的标记写 'triangle'、'arrow' 或 'tick'，不能写 ${JSON.stringify(mk)}`);
+      } else if (mk !== undefined && !(typeof mk === 'string' && (MARKERS as readonly string[]).includes(mk))) err(`${path}.marker`, `没有 ${JSON.stringify(mk)} 这种标记，可用的有：${MARKERS.join('、')}`);
     }
     const f = frameOf(path, o.frame);
     onMap = !!f?.map;

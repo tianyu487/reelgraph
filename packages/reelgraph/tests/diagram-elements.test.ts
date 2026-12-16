@@ -299,7 +299,7 @@ describe('whole-picture checks over the parameter ranges', () => {
       size: { width: 100, height: 60, unit: 'mm' },
       params: { a: param(1, '', { min: 1, max: 5.5 }) },
       frames: { ...frames, q: frame({ inset: { in: 'p', box: [0.6, 0.05, 0.35, 0.2] }, x: { range: [0, 1] }, y: { range: [0, 1] } }) },
-      objects: { c: plot({ frame: 'p', fn: 'a', range: [0, 5] }), qa: axes({ frame: 'q', x: { hidden: true }, y: { hidden: true } }) },
+      objects: { c: plot({ frame: 'p', fn: 'a', range: [0, 5] }), qa: axes({ frame: 'q', x: { hidden: true }, y: { hidden: true }, box: true }) },
     });
     const c = compileDiagram(asset);
     await prepareDiagram(c);

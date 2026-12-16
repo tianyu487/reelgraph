@@ -278,7 +278,8 @@ export function selectAndGroup(asset: DiagramAsset, err: (path: string, msg: str
     };
     const entries = lg.entries.flatMap((e) => {
       const gs = groupsOf[e.of];
-      if (!gs) return [e];
+      // `of` not split but `with` is (a summary's bars with one group's line): pick the partner by `group`
+      if (!gs) return [e.group !== undefined ? { ...e, with: withOf(e.with, e.group) } : e];
       if (e.group !== undefined) {
         const hit = gs.find((x) => x.group === e.group);
         if (!hit) err(`objects.${id}.entries`, `${e.of} 没有组 ${e.group}`);

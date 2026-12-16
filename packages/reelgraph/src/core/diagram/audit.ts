@@ -169,6 +169,25 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
         [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].every(([x, y]) => inside(x, y, c.segs)) &&
         !c.segs.some((g) => segmentHitsBox(g, b)),
     );
+  // Opaque filled rectangles (bars, boxes, cells) drawn under the text, each closed subpath on its own:
+  // text half on one and half off it sits across its edge, on two backgrounds (a fill-only bar has no
+  // outline for the line test to catch).
+  const blocks = scene.items
+    .map((i: Item, order) => ({ i, order }))
+    .filter(({ i }) => i.d && !i.text && !i.aux && !exempt.has(i.id) && shiftOf(i.transform) && isOpaque(i.fill) && (i.opacity ?? 1) >= 1 && !/[ACQS]/i.test(i.d))
+    .flatMap(({ i, order }) => {
+      const [tx, ty] = shiftOf(i.transform)!;
+      return i
+        .d!.split(/(?=M)/i)
+        .map((sub) => segmentsOf(sub))
+        .filter((g) => g.length >= 3 && g.length <= 5 && g.every(([a, b, c, d]) => Math.abs(a - c) < 1e-9 || Math.abs(b - d) < 1e-9))
+        .map((g) => {
+          const xs = g.flatMap((q) => [q[0], q[2]]);
+          const ys = g.flatMap((q) => [q[1], q[3]]);
+          return { id: i.id, order, box: { x0: Math.min(...xs) + tx, y0: Math.min(...ys) + ty, x1: Math.max(...xs) + tx, y1: Math.max(...ys) + ty } };
+        })
+        .filter((r) => r.box.x1 - r.box.x0 > 1e-6 && r.box.y1 - r.box.y0 > 1e-6);
+    });
   const pictures = scene.items
     .filter((i) => (i.image || i.icon) && !i.aux && !exempt.has(i.id))
     .map((i) => {
@@ -198,6 +217,24 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
       if (s.segs.some((g) => segmentHitsBox(g, b)) && !hiddenUnder(s.order, b)) crossing.add(s.id);
     }
     if (crossing.size) found.push(`${name(t)} 被 ${[...crossing].join('、')} 的线条穿过`);
+    // filled rectangles under this text; it is across an edge when part of it lies on them and part on
+    // none of them (sampled on a 9 × 5 grid of the text box): from one heat-map cell into the next is not
+    const under = blocks.filter((r) => r.id !== t.id && !crossing.has(r.id) && (t.order === undefined || r.order < t.order) && overlaps(r.box, b));
+    const across = new Set<string>();
+    if (under.length) {
+      let on = false;
+      let off = false;
+      for (let i = 0; i <= 8; i++)
+        for (let j = 0; j <= 4; j++) {
+          const x = b.x0 + ((b.x1 - b.x0) * i) / 8;
+          const y = b.y0 + ((b.y1 - b.y0) * j) / 4;
+          const hit = under.filter((r) => x >= r.box.x0 && x <= r.box.x1 && y >= r.box.y0 && y <= r.box.y1);
+          if (hit.length) on = true;
+          else off = true;
+        }
+      if (on && off) for (const r of under) across.add(r.id);
+    }
+    if (across.size) found.push(`${name(t)} 压在 ${[...across].join('、')} 的填充边缘上（一半在色块上、一半在外面）`);
     // text written on a picture (or icon) lies wholly inside it; text sticking over its edge is half on it
     for (const p of pictures) {
       if (p.id === t.id || !overlaps(p.box, b)) continue;

@@ -97,7 +97,9 @@ Italic runs (`<i>…</i>`, Arimo's italic files) and the fallback to the next fo
 beside its frame are tested in `tests/diagram-text.test.ts`.
 Plot elements added for the replicas (`xerr`, `summary`, `band` with `base`, `span`, step lines, lines kept in the box,
 legend `with`, direct labels of data lines, `events` `side`, `intervals` rows and `textAt`) and °C axes are tested in
-`tests/diagram-elements.test.ts`. Units (%, ka, °C as an affine unit with `offset`: `parseUnit(u, { affine: true })`,
+`tests/diagram-elements.test.ts`. Fixes from the 26-figure replication benchmark (colour-bar format and default unit,
+`events` arrow/tick, several-line legend/colour-bar/event text, `repeat` steps in axis units, summary-bar legend samples,
+text across the edge of a filled rectangle, hidden axes without a box) are tested in `tests/diagram-bench-fixes.test.ts`. Units (%, ka, °C as an affine unit with `offset`: `parseUnit(u, { affine: true })`,
 `toSIDelta` for differences), unit strings with spaces, `step`/`if`/`piecewise` and hyperbolic functions are in
 `src/core/expr`, tested in `tests/expr-units.test.ts`. Confidence-interval text (`{k:ci}`) is in `format.ts`
 (`tests/format-ci.test.ts`); adaptive Gauss–Kronrod and tabulated integrals are in `src/core/numeric/quad.ts`

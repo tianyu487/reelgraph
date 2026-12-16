@@ -162,7 +162,9 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
 - Objects: `line`, `arrow`, `polyline`, `polygon`, `rect`, `circle`, `arc`, `spring`, `ground`,
   `guide`, `dimension`, `vector` (with `scale: '1 N = 1 mm'`), `angleMark`, `label`, `axes`, `plot`
   (`fn` an expression of `var`), `points` and `dataLine` (from `data`), and
-  `repeat({ of: shape, count: 'n', step: [dx, dy] })` for evenly spaced copies (anchors `name`, `name_k`).
+  `repeat({ of: shape, count: 'n', step: [dx, dy] })` for evenly spaced copies (anchors `name`, `name_k`;
+  `step` in the units of the copied shape's frame: axis units in a plot frame, `mm` on the page).
+  `label` is placed by its left end unless you write `anchor: 'middle'` or `'end'`.
   Never generate objects with loops or `.map()`: write them out, or use `repeat`.
 - Data: `data: { run: csv(raw, { columns: { t: 's', x: 'cm' }, source: '…' }) }` with
   `import raw from './data/file.csv?raw'`. Never type measured values into code by hand and never
@@ -213,7 +215,8 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   x, with `x` still the position column), `histogram({ data, column, bins: { from, to, width }, density? })`
   (every value must fall in a bin; y is a count, or 1/x with `density`), `heatmap({ fn: 'f(x, y)', range,
   colormap })` or `heatmap({ data, x, y, z, range })` (a regular grid; values outside `range` are an error),
-  `colorbar({ of: 'map', box, ticks, title })` and `contour({ fn, levels })`. Colour maps: `viridis`
+  `colorbar({ of: 'map', box, ticks, title, format: '.1f' })` (numbers in the range's unit unless `unit` is
+  given) and `contour({ fn, levels })`. Colour maps: `viridis`
   (default), `cividis`, `magma`, `coolwarm` (diverging, for values around 0), `gray`.
 - Selecting and grouping rows: keep one table per file and select rather than split files.
   `where: { group: 'ctrl' }` (a text column: a name or a list) or `where: { week: ['-104 week', '0 week'] }`

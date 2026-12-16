@@ -114,9 +114,9 @@ export type Shape =
    */
   | (StrokeGradient & { type: 'vector'; from: Point; value: readonly [Expr, Expr]; scale: string; text?: string; textAt?: 'tip' | 'left' | 'right' } & TextStyle)
   | (Base & { type: 'angle'; at: Point; from: Expr; to: Expr; r: Expr; text?: string } & TextStyle)
-  /** Text at a point: several lines with '\n'; `rotate` turns it counter-clockwise (degrees) about `at`. */
+  /** Text at a point: several lines with '\n'; `rotate` turns it counter-clockwise (degrees) about `at`. By default `at` is the left end of the text (`anchor: 'start'`) at its vertical middle; write `anchor: 'middle'` to centre it. */
   | (Base & { type: 'label'; at: Point; text: string; rotate?: number } & TextStyle)
-  /** Plot frames (`box`): axes on the box edges; `box` (default when both axes are given) draws all four edges. */
+  /** Plot frames (`box`): axes on the box edges; `box` (default when both axes are given and neither is `hidden`) draws all four edges. */
   | (Base & { type: 'axes'; x?: AxisSpec; y?: AxisSpec; grid?: boolean; box?: boolean } & TextStyle)
   /**
    * A filled band between two boundaries: from data columns (`data`, `x`, `lo`, `hi`) or from
@@ -248,8 +248,11 @@ export type Shape =
       gap?: number;
       barWidth?: number;
       ticks?: Expr;
+      /** Unit of the tick numbers; default the unit of the range (never bare SI numbers). */
       unit?: string;
+      /** Tick numbers, e.g. '.1f' (default: as many decimals as the step needs). */
       format?: string;
+      /** Several lines with '\n'. */
       title?: string;
     } & TextStyle)
   /** Lines where an expression of two variables equals each of `levels` (with units), within 0.01 mm. */

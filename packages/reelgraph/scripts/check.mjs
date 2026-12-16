@@ -9,7 +9,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { createProjectServer, packageDir } from './vite-config.mjs';
+import { corePatch, createProjectServer, packageDir } from './vite-config.mjs';
+import { staleVoiceover } from './voiceover.mjs';
 
 const stripAnsi = (s) => String(s).replace(/\u001b\[[0-9;]*m/g, '');
 
@@ -30,7 +31,22 @@ export async function checkFolder(projectDir) {
       return { errors: [`video.tsx 加载失败：${stripAnsi(err?.message ?? err)}`], warnings: [], summary: '' };
     }
     const { checkProject } = await server.ssrLoadModule(path.join(packageDir, 'src/server/check.tsx'));
-    return await checkProject(project, patch);
+    const result = await checkProject(project, patch);
+    // A voice-over is made for one set of subtitle times; say so when they have moved since.
+    let manifest = null;
+    try {
+      manifest = JSON.parse(fs.readFileSync(path.join(projectDir, 'voiceover', 'voiceover.json'), 'utf8'));
+    } catch {
+      // no voice-over
+    }
+    if (manifest) {
+      const { resolveDoc } = await server.ssrLoadModule(corePatch);
+      const { captionCues } = await server.ssrLoadModule(path.join(packageDir, 'src/core/timeline.ts'));
+      const { doc } = resolveDoc(project.doc, patch);
+      const stale = staleVoiceover(manifest, captionCues(doc), doc.fps);
+      if (stale) result.warnings.push(stale);
+    }
+    return result;
   } finally {
     await server.close();
   }

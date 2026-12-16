@@ -20,6 +20,7 @@ const HELP = `用法：reelgraph <命令> [选项]
   check     检查项目：每个场景都能画出来，图示的检查在整个取值范围和时间上都通过
   build     打包成一个可以单独打开的 HTML（在线演示用）
   icons     从 Bioicons 找矢量图标（search）并加入项目（add），记下许可证和作者
+  voiceover 按字幕逐句生成配音（阿里云百炼或 OpenAI 的语音合成），对齐到字幕的时间
 
 通用选项：
   --project <目录>   项目文件夹（含 video.tsx），默认当前目录
@@ -37,7 +38,10 @@ check：   --json      以 JSON 输出（errors、warnings、summary）；有问
 build：   --out <目录>（默认 dist）
 icons：   search <词…> [--all 含相同方式共享许可的]
           add <名字> [--author 作者] [--category 类别] [--as 在项目里的名字] [--share-alike]
-          [--no-crop 不裁掉图标四周的空白]`;
+          [--no-crop 不裁掉图标四周的空白]
+voiceover：--dry-run   只列出要合成的句子和字数，不调用服务
+          服务和音色在 .env.local 里设置：DASHSCOPE_API_KEY、DASHSCOPE_BASE_URL（或 OPENAI_API_KEY），
+          REELGRAPH_TTS_MODEL、REELGRAPH_TTS_VOICE、REELGRAPH_TTS_RATE、REELGRAPH_TTS_INSTRUCTION`;
 
 /** Options by command: name -> kind. 'flag' takes no value. */
 const OPTIONS = {
@@ -49,6 +53,7 @@ const OPTIONS = {
   bake: { 'dry-run': 'flag' },
   check: { json: 'flag' },
   build: { out: 'string' },
+  voiceover: { 'dry-run': 'flag' },
   icons: { all: 'flag', author: 'string', category: 'string', as: 'string', 'share-alike': 'flag', 'no-crop': 'flag' },
 };
 
@@ -138,6 +143,11 @@ async function main() {
   if (command === 'check') {
     const { runCheck } = await import('../scripts/check.mjs');
     await runCheck({ projectDir, json: !!opts.json });
+    return;
+  }
+  if (command === 'voiceover') {
+    const { runVoiceover } = await import('../scripts/voiceover.mjs');
+    await runVoiceover({ projectDir, dryRun: !!opts['dry-run'] });
     return;
   }
   if (command === 'build') {

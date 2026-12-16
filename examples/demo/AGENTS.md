@@ -97,6 +97,13 @@ Media files: import them (`import clip from './assets/clip.mp4'`) or use a URL. 
 with the timeline or included in the exported sound. Use `video()` / `audio()` assets instead.
 Music that should continue across scene cuts must be a `track`, not an `audioLayer`.
 
+A spoken voice-over is generated from the subtitles, never typed as audio by hand: `npx reelgraph voiceover`
+(text-to-speech from Alibaba Cloud Model Studio or OpenAI; keys in `.env.local`, which you never read or print)
+writes `voiceover/voiceover.ts`; spread its `voiceAssets` into `assets` and `voiceTracks` into `tracks`. What is
+spoken is the `say` field of `voiceover/script.json` (numbers and symbols written as they are read). After changing
+subtitles or scene lengths run it again; `check` warns when the voice-over no longer matches the subtitles. Never edit
+the generated `voiceover.ts`.
+
 Timing with transitions: during a transition both scenes play at once, so the finished video
 is shorter than the sum of its scenes by the transition lengths. Do not add up scene durations
 to place a `track`; leave its `duration` out to run until the end.

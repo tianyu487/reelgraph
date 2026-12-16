@@ -1,5 +1,9 @@
 # 更新记录
 
+## 未发布
+
+- 新命令 `reelgraph voiceover`：按字幕逐句生成配音（阿里云百炼 CosyVoice / Qwen-Audio-TTS，或 OpenAI `gpt-4o-mini-tts`），每句放在字幕开始的时刻。朗读文字可在 `voiceover/script.json` 的 `say` 里改成读法；已合成的句子按文字和音色缓存；配音比到下一句的间隔长时逐句报出；字幕或场景时长变了以后 `check` 提醒重新生成。配音长度直接从 MP3 帧计算，不依赖 FFmpeg。
+
 ## 0.7.0（2026-12-11）
 
 ### 升级须知

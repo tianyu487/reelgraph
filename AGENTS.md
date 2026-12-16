@@ -144,3 +144,11 @@ to the facet's `over` (`facetEditPath`, `writeObjectFields` in `facet.ts`).
 - `tests/i18n.test.ts` fails on Chinese interface text outside `tr()`, a key without English, placeholders that differ,
   or a stale English key. Text for the AI (not the person) goes between `i18n-ignore-start` and `i18n-ignore-end`.
 - `e2e/language.spec.ts` switches the language in the browser. Check results and engine messages are not translated.
+
+## Voice-over
+
+- `scripts/voiceover.mjs` (`reelgraph voiceover`): one text-to-speech clip per subtitle line (DashScope SpeechSynthesizer or
+  OpenAI /audio/speech), cached in `voiceover/clips/` by a hash of the spoken text and the voice settings (never the key),
+  written as `voiceover/voiceover.ts` (assets + whole-video tracks at each line's start frame). Clip lengths come from the
+  MP3 frames (`mp3Seconds`), so no FFmpeg is needed. `scripts/check.mjs` warns when `voiceover/voiceover.json` no longer
+  matches the subtitle times (`staleVoiceover`). Tests: `tests/voiceover.test.ts` (a stand-in service, no network).

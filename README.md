@@ -316,6 +316,41 @@ tracks: {
 不带专利编解码器的 Chromium 只能用 WebM。不要在自己的组件里直接写 `<video>` / `<audio>`，
 它们不会跟时间轴同步，声音也不会进成片。
 
+### 按字幕自动配音
+
+`npx reelgraph voiceover` 把视频的每一句字幕交给语音合成服务，生成一段 MP3，放在这句字幕开始的时刻。
+支持阿里云百炼（CosyVoice / Qwen-Audio-TTS）和 OpenAI（`gpt-4o-mini-tts`），在项目的 `.env.local`（已在 `.gitignore` 里）设置：
+
+```bash
+# 阿里云百炼：业务空间地址，写控制台给的任何一种都行（含 /compatible-mode/v1 的也可以）
+DASHSCOPE_API_KEY=sk-...
+DASHSCOPE_BASE_URL=https://<WorkspaceId>.cn-beijing.maas.aliyuncs.com
+# 或 OpenAI：OPENAI_API_KEY=sk-...
+REELGRAPH_TTS_VOICE=longanyang          # 可选：音色（默认 longanyang / coral）
+REELGRAPH_TTS_MODEL=cosyvoice-v3-flash  # 可选：模型
+REELGRAPH_TTS_RATE=1.0                  # 可选：语速
+REELGRAPH_TTS_INSTRUCTION=平稳清晰的讲解语气   # 可选：语气
+```
+
+```bash
+npx reelgraph voiceover --dry-run   # 列出要合成的句子和字数，不调用服务
+npx reelgraph voiceover             # 生成 voiceover/ 下的配音
+```
+
+然后在 `video.tsx` 里接上：
+
+```tsx
+import { voiceAssets, voiceTracks } from './voiceover/voiceover';
+assets: { ...voiceAssets, /* … */ },
+tracks: { ...voiceTracks, /* … */ },
+```
+
+- `voiceover/script.json` 每句有一个 `say`：实际朗读的文字，默认等于字幕。把数字和符号改成读法（“0.355(11)” → “零点三五五，误差零点零一一”）再运行一次，只有改过的句子会重新合成。
+- 已合成的句子按文字和音色设置缓存在 `voiceover/clips/`，不会重复花钱。
+- 一句配音比到下一句字幕的间隔还长时，命令列出是哪一句、长多少，并以退出码 1 结束：加长画面、挪后字幕或缩短 `say`。
+- 改了字幕或场景时长之后，`npx reelgraph check` 会提醒配音已经对不齐，重新运行 `voiceover` 即可。
+- 配音是合成语音，发布时建议在片尾或说明里注明。
+
 ## 参数化图示（论文插图）
 
 `reelgraph/diagram` 用数据描述科研示意图：物理量带单位，几何关系由表达式算出，同一份描述既能导出投稿用的

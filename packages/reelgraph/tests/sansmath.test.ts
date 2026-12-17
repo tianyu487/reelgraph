@@ -27,7 +27,9 @@ import {
   sansMathRuns,
   type SansItem,
   type SansMath,
+  NOTO_MATH,
 } from '../src/core/diagram/sansmath';
+import { ARIMO_SYMBOLS, MATH_SYMBOLS } from '../src/core/diagram/fonts-node';
 import { loadText, setFaceSources, shapeText } from '../src/core/diagram/text';
 import { nodeFaceSources } from '../src/core/diagram/fonts-node';
 
@@ -239,16 +241,34 @@ describe('scripts', () => {
 describe('fallbacks to MathJax', () => {
   it.each([
     '\\sqrt[3]{x}', '\\dfrac{a}{b}', 'x^{a_{\\frac{1}{2}}}', '\\left(\\frac{a}{b}\\right)', '\\left(x^2\\right)', '\\left(\\sum x\\right)', '\\left\\langle x\\right\\rangle', '\\Big( x \\Big)', '\\begin{pmatrix}a\\end{pmatrix}', '\\vec v',
-    'x^{a^{b^c}}', 'x^2^3', 'x_1_2', '\\mp', '\\sim', '\\simeq', '\\hbar', '\\circ', '\\langle x\\rangle', 'a*b', '{x', 'x}', 'x^', '50%', 'a&b',
-    '\\mathcal{L}', '\\mathbb{R}', '\\succ', '\\exists', '\\top', '\\mapsto', '\\ni', '\\cong', '\\displaystyle x', '中', '\\text{a$b}', '\\\\',
+    'x^{a^{b^c}}', 'x^2^3', 'x_1_2', '{x', 'x}', 'x^', '50%', 'a&b', '\\widehat{xy}', '\\overline{AB}', '\\mathcal{\\alpha}', '\\mathfrak{1}',
+    '\\displaystyle x', '中', '\\text{a$b}', '\\\\', '\\mathtt{x}',
   ])('%s', (t) => expect(sansMath(t)).toBeNull());
+  it.each([
+    ['\\mp', '∓'], ['\\sim', '∼'], ['\\simeq', '≃'], ['\\hbar', 'ℏ'], ['f\\circ g', '∘'], ['\\langle x\\rangle', '⟨'], ['a*b', '∗'],
+    ['\\mathcal{L}', 'ℒ'], ['\\mathcal{N}', '𝒩'], ['\\mathbb{R}', 'ℝ'], ['\\mathbb{E}', '𝔼'], ['\\mathbb{1}', '𝟙'], ['\\mathfrak{g}', '𝔤'],
+    ['\\succ', '≻'], ['\\exists', '∃'], ['\\top', '⊤'], ['\\mapsto', '↦'], ['\\ni', '∋'], ['\\cong', '≅'], ['A\\subseteq B', '⊆'],
+    ['A \\cup B', '∪'], ['\\widehat{x}', 'ˆ'], ['x_1^*', '∗'], ['x^*_1', '∗'],
+  ])('%s: in the text font (Noto Sans Math)', (t, ch) => {
+    const m = sansMath(t);
+    expect(m, t).not.toBeNull();
+    expect(sansMathRuns(m!).map((r) => r.text).join(''), t).toContain(ch);
+  });
+  it('x_1^* and x^*_1: the asterisk a superscript stacked over the subscript', () => {
+    for (const t of ['x_1^*', 'x^*_1']) {
+      const runs = sansMathRuns(must(t));
+      expect(runs.map((r) => r.text).sort(), t).toEqual(['x', '∗', '1'].sort());
+      expect(runs.find((r) => r.text === '∗')!.rise, t).toBeGreaterThan(0);
+      expect(runs.find((r) => r.text === '1')!.rise, t).toBeLessThan(0);
+    }
+  });
   it('an empty formula draws nothing', () => expect(must('').items).toEqual([]));
 });
 
 describe('needs', () => {
   it('splits formulas like build.ts and lists the upright and italic characters', () => {
     expect(formulasOf('a $x$ b \\$5 $y_1$')).toEqual(['x', 'y_1']);
-    const n = sansMathNeeds(['$V_\\mathrm{OC}$ × FF (V)', '$\\chi^2/\\nu$ = 1', '2$\\mathcal{F}$']);
+    const n = sansMathNeeds(['$V_\\mathrm{OC}$ × FF (V)', '$\\chi^2/\\nu$ = 1', '2$\\mathtt{F}$']);
     expect([...n.italic].sort().join('')).toBe(['V', 'χ', 'ν'].sort().join(''));
     expect([...n.upright].sort().join('')).toBe(['O', 'C', '2', '/'].sort().join(''));
     expect(n.fallback).toBe(true);
@@ -275,6 +295,7 @@ const arimo = open(ARIMO, /^arimo-(latin|latin-ext|greek)-wght-normal\.woff2$/);
 const arimoItalic = open(ARIMO, /^arimo-(latin|latin-ext|greek)-wght-italic\.woff2$/);
 const noto = open(filesOf('@fontsource-variable/noto-sans-sc'), /-wght-normal\.woff2$/);
 const arimoSymbols = open(path.resolve(__dirname, '../src/fonts'), /^arimo-math-wght-normal\.woff2$/);
+const notoMath = open(path.resolve(__dirname, '../src/fonts'), /^noto-sans-math-symbols\.woff2$/);
 function glyph(fonts: Fk[], ch: string, w: number) {
   const cp = ch.codePointAt(0)!;
   const f = fonts.find((x) => x.hasGlyphForCodePoint(cp));
@@ -299,6 +320,22 @@ describe('metrics read from the fonts', () => {
     expect(M.notoAxis).toBeCloseTo((nm.y0 + nm.y1) / 2, 3);
     expect(M.sb).toBeCloseTo(glyph(arimo, '=', w).x0, 3);
     for (const [ch, [l, r, y0, y1]] of Object.entries(M.noto)) {
+      if (ch in NOTO_MATH) {
+        // Noto Sans Math (one weight, its own advances)
+        const f = notoMath[0];
+        const gg = f.glyphForCodePoint(ch.codePointAt(0)!);
+        const u = f.unitsPerEm;
+        expect([l, r, y0, y1], ch).toEqual([gg.bbox.minX / u, (gg.advanceWidth - gg.bbox.maxX) / u, gg.bbox.minY / u, gg.bbox.maxY / u].map((v) => expect.closeTo(v, 3)));
+        // and it is drawn from that file: in its unicode-range, not in Arimo's
+        const cp = ch.codePointAt(0)!;
+        const within = (list: string) => list.split(',').some((part) => {
+          const m = /U\+([0-9A-F]+)(?:-([0-9A-F]+))?/i.exec(part)!;
+          return cp >= parseInt(m[1], 16) && cp <= parseInt(m[2] ?? m[1], 16);
+        });
+        expect([within(MATH_SYMBOLS), within(ARIMO_SYMBOLS)], ch).toEqual([true, false]);
+        expect(arimo.some((f2) => f2.hasGlyphForCodePoint(cp)), ch).toBe(false);
+        continue;
+      }
       const g = glyph(noto, ch, w);
       expect(g.adv, ch).toBe(1);
       expect([l, r, y0, y1], ch).toEqual([g.x0, g.adv - g.x1, g.y0, g.y1].map((v) => expect.closeTo(v, 3)));
@@ -508,8 +545,8 @@ describe('asterisk superscripts and accents in the text font', () => {
     }
     // k^*/k_\mathrm{F}: the whole formula in the text font
     expect(sansMath('k^*/k_\\mathrm{F}')).not.toBeNull();
-    // a* still falls back (a bare * is TeX's binary ∗, which no bundled font has)
-    expect(sansMath('a*b')).toBeNull();
+    // a*b: a bare * is TeX's binary ∗ (Noto Sans Math), set as an operator
+    expect(sansMathRuns(must('a*b')).map((r) => r.text)).toEqual(['a', '∗', 'b']);
   });
   it('\\tilde{R}: ˜ over R, raised by R’s height above x-height, centred on R leaning with the italic', async () => {
     const L = await lay('\\tilde{R}');

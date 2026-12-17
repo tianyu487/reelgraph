@@ -98,8 +98,16 @@ export function faceOf(family: 'sans' | 'mono', cp: number, italic = false): Fac
   return undefined;
 }
 
+/**
+ * Roman numerals (Ⅱ, ⅳ): no bundled font has the number forms, and they are drawn exactly as the capital (small)
+ * letters, so they are set as those letters.
+ */
+const ROMAN: Record<string, string> = { 'Ⅰ': 'I', 'Ⅱ': 'II', 'Ⅲ': 'III', 'Ⅳ': 'IV', 'Ⅴ': 'V', 'Ⅵ': 'VI', 'Ⅶ': 'VII', 'Ⅷ': 'VIII', 'Ⅸ': 'IX', 'Ⅹ': 'X', 'Ⅺ': 'XI', 'Ⅻ': 'XII', 'ⅰ': 'i', 'ⅱ': 'ii', 'ⅲ': 'iii', 'ⅳ': 'iv', 'ⅴ': 'v', 'ⅵ': 'vi', 'ⅶ': 'vii', 'ⅷ': 'viii', 'ⅸ': 'ix', 'ⅹ': 'x', 'ⅺ': 'xi', 'ⅻ': 'xii', 'Ⅼ': 'L', 'Ⅽ': 'C', 'Ⅾ': 'D', 'Ⅿ': 'M', 'ⅼ': 'l', 'ⅽ': 'c', 'ⅾ': 'd', 'ⅿ': 'm' };
+export const fontText = (text: string) => (/[\u2160-\u217F]/u.test(text) ? text.replace(/[\u2160-\u217F]/gu, (c) => ROMAN[c] ?? c) : text);
+
 /** Whether everything needed to shape these characters is already loaded (no waiting). */
-export function textReady(family: 'sans' | 'mono', text: string, italic = false): boolean {
+export function textReady(family: 'sans' | 'mono', text0: string, italic = false): boolean {
+  const text = fontText(text0);
   for (const ch of text) {
     if (ch in WHITESPACE) continue;
     const cp = ch.codePointAt(0)!;
@@ -111,7 +119,8 @@ export function textReady(family: 'sans' | 'mono', text: string, italic = false)
 }
 
 /** Loads whatever is needed to shape these characters. */
-export async function loadText(family: 'sans' | 'mono', text: string, italic = false): Promise<void> {
+export async function loadText(family: 'sans' | 'mono', text0: string, italic = false): Promise<void> {
+  const text = fontText(text0);
   // load, note what the loaded files lack, and load again for those characters until nothing is missing
   for (let round = 0; round < 16; round++) if (!(await loadRound(family, text, italic))) return;
 }
@@ -209,7 +218,7 @@ export function shapeText(text: string, opts: { family: 'sans' | 'mono'; weight:
   const key = `${opts.family}|${opts.weight}|${opts.italic ? 'i' : ''}|${opts.size}|${text}`;
   const hit = shaped.get(key);
   if (hit) return hit;
-  const result = shapeUncached(text, opts);
+  const result = shapeUncached(fontText(text), opts);
   if (shaped.size > 5000) shaped.clear();
   shaped.set(key, result);
   return result;

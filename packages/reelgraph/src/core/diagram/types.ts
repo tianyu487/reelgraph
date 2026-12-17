@@ -104,7 +104,18 @@ export type Shape =
    * 'below' for a horizontal one). Text beside a vertical brace is turned to run along it (reading upwards on
    * the left, downwards on the right). `depth` mm (default 1.6), `gap` mm between brace and text (default 0.8).
    */
-  | (Base & { type: 'brace'; from: Point; to: Point; text?: string; side: 'left' | 'right' | 'above' | 'below'; shape?: 'brace' | 'bracket'; depth?: number; gap?: number } & TextStyle)
+  | (Base & {
+      type: 'brace';
+      from: Point;
+      to: Point;
+      text?: string;
+      side: 'left' | 'right' | 'above' | 'below';
+      shape?: 'brace' | 'bracket';
+      depth?: number;
+      gap?: number;
+      /** A left or right brace's text written level beside its tip instead of turned along it. */
+      upright?: boolean;
+    } & TextStyle)
   /**
    * A straight line. In a plot frame both ends must lie inside the box (an end outside is an error, not cut
    * off quietly); `clip: true` cuts the line to the box instead (a reference line across the panel).
@@ -114,6 +125,47 @@ export type Shape =
   | (FillGradient & { type: 'rect'; center: Point; size: readonly [Expr, Expr]; rotate?: Expr; radius?: Expr })
   | (FillGradient & { type: 'circle'; center: Point; r: Expr })
   | (StrokeGradient & { type: 'arc'; center: Point; r: Expr; from: Expr; to: Expr; arrow?: 'start' | 'end' | 'both' })
+  /**
+   * An ellipse: radii `rx` along x and `ry` along y in the frame's units (or in mm, page lengths), turned by
+   * `rotate` degrees counter-clockwise. Anchors center, left, right, top, bottom (of the unturned axes).
+   */
+  | (Base & { type: 'ellipse'; center: Point; rx: Expr; ry: Expr; rotate?: number })
+  /**
+   * A small illustrative shape in a `size` [w, h] mm box (a signal, a loss curve, a distribution): `fn` of x
+   * from 0 to 1 (dimensionless, e.g. 'exp(-3 * x) * sin(14 * x)'; `count` bars for 'bars', default 8) or
+   * `values` (heights, schematic), drawn as a 'line' (scaled to the box), 'area' or 'bars' (from zero; `fills`
+   * by bar). No axes and no numbers: it is a picture, not data — real data goes in a plot frame.
+   * `at` with `origin` (default 'center'); box anchors.
+   */
+  | (Base & {
+      type: 'sparkline';
+      at: Point;
+      size: readonly [number, number];
+      fn?: string;
+      values?: number[];
+      count?: number;
+      kind?: 'line' | 'bars' | 'area';
+      fills?: string[];
+      origin?: 'center' | 'left' | 'right' | 'top' | 'bottom' | 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
+    })
+  /**
+   * A fully connected network: columns of `sizes[i]` units (circles of radius `r` mm, default 0.9), `step` mm
+   * apart in a column (default 3), columns `gap` mm apart (default 8), every unit joined to every unit of the
+   * next column (`edges: 'none'` for none; `edgeColor`, `edgeWidth`). `at` is the middle of the first column;
+   * `fills` per column. Anchors: unit j of column i `l{i}n{j}`, `top{i}`, `bottom{i}`, and the box's.
+   */
+  | (Base & {
+      type: 'neurons';
+      at: Point;
+      sizes: number[];
+      gap?: number;
+      step?: number;
+      r?: number;
+      edges?: 'all' | 'none';
+      edgeColor?: string;
+      edgeWidth?: number;
+      fills?: string[];
+    })
   | (Base & { type: 'spring'; from: Point; to: Point; coils?: number; diameter: Expr; lead?: Expr })
   | (Base & { type: 'ground'; from: Point; to: Point; side?: 'left' | 'right'; spacing?: Expr; depth?: Expr })
   | (Base & { type: 'guide'; x?: Expr; y?: Expr; extent?: readonly [Expr, Expr]; text?: string } & TextStyle)
@@ -125,7 +177,15 @@ export type Shape =
   | (StrokeGradient & { type: 'vector'; from: Point; value: readonly [Expr, Expr]; scale: string; text?: string; textAt?: 'tip' | 'left' | 'right' } & TextStyle)
   | (Base & { type: 'angle'; at: Point; from: Expr; to: Expr; r: Expr; text?: string } & TextStyle)
   /** Text at a point: several lines with '\n'; `rotate` turns it counter-clockwise (degrees) about `at`. By default `at` is the left end of the text (`anchor: 'start'`) at its vertical middle; write `anchor: 'middle'` to centre it. */
-  | (Base & { type: 'label'; at: Point; text: string; rotate?: number } & TextStyle)
+  | (Base & {
+      type: 'label';
+      at: Point;
+      text: string;
+      rotate?: number;
+      /** A colour drawn under the text, `padding` mm beyond it (default 0.5): text over a line or an arrow. */
+      background?: string;
+      padding?: number;
+    } & TextStyle)
   /** Plot frames (`box`): axes on the box edges; `box` (default when both axes are given and neither is `hidden`) draws all four edges. */
   | (Base & { type: 'axes'; x?: AxisSpec; y?: AxisSpec; grid?: boolean; box?: boolean } & TextStyle)
   /**
@@ -657,6 +717,8 @@ export type Shape =
       narrow?: number;
       /** Layers drawn behind it, each 1.2 mm up and right (a stack of N copies: N layers, documents, heads). */
       stack?: number;
+      /** A block `depth` mm deep (its top and right side drawn behind, darker): a feature map, a tensor. 'rect' only. */
+      depth?: number;
       /** Which point of the box goes to `at` (default its centre). */
       origin?: 'center' | 'left' | 'right' | 'top' | 'bottom' | 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
       /** With after/before: line up tops or bottoms instead of centres (with below/above: left or right edges). */
@@ -697,10 +759,13 @@ export type Shape =
       textAt?: 'below' | 'above';
     } & TextStyle)
   /**
-   * An arrow between two nodes or icons (or points), from outline to outline (an icon's outline is its box). `route: 'elbow'` goes horizontally and
-   * vertically only: one level line where the boxes share some height (or width), else out of the facing sides
-   * turning half way; `route: 'corner'` bends once, leaving the source's side and
-   * entering the target's top or bottom; `text` is written beside its middle.
+   * An arrow between two objects (or points), from outline to outline. An end is a node, icon, group, tokens or
+   * matrix (cut at its outline), any other object drawn before (a label, rect, brace, table: its box), a frame's
+   * name (a plot: its box), or a point / anchor. `from` and `to` the same box: a loop on its `side`. `route:
+   * 'elbow'` goes horizontally and vertically only: one level line where the boxes share some height (or
+   * width), else out of the facing sides turning `via` of the way (0.5: half way); `route: 'corner'` bends
+   * once, leaving the source's side and entering the target's top or bottom; `text` is written beside its
+   * middle, or at `textAt` (0–1 of its length) on `textSide`.
    */
   | (Base & {
       type: 'connector';
@@ -710,7 +775,8 @@ export type Shape =
       /**
        * 'curve': an S-curve out of the facing sides (or with `bend` mm, a single bow off the straight join, positive to
        * the left going from → to); 'over' / 'under': a skip connection out of the tops (bottoms), `clearance` mm
-       * (default 3) above (below) every box between, and into the other's top (bottom).
+       * (default 3) above (below) every box in the way, and into the other's top (bottom). A list end: 'elbow'
+       * by default (a trunk splitting `via` of the way), or 'straight' / 'curve'.
        */
       route?: 'straight' | 'elbow' | 'corner' | 'curve' | 'over' | 'under';
       arrow?: 'end' | 'start' | 'both' | 'none';
@@ -718,8 +784,20 @@ export type Shape =
       text?: string;
       bend?: number;
       clearance?: number;
-      /** A straight connector moved sideways by `shift` mm (two between the same boxes, one each way). */
+      /**
+       * Moved sideways by `shift` mm (two between the same boxes, one each way): a straight connector to the
+       * right of its direction for a positive shift (as seen on the page, y down); an elbow's level (upright) line
+       * down (right).
+       */
       shift?: number;
+      /** 'elbow': where it turns (or a fan splits), as a fraction of the way from the source (default 0.5). */
+      via?: number;
+      /** The text at this fraction of the route's length (0 start, 1 end), clear of the route unless `textSide`. */
+      textAt?: number;
+      /** The text's side of the route there: 'above', 'below', 'left' or 'right' (0.8–1 mm off it). */
+      textSide?: 'above' | 'below' | 'left' | 'right';
+      /** A loop (from and to the same box): which side it goes out of (default 'right'). */
+      side?: 'top' | 'right' | 'bottom' | 'left';
     } & TextStyle)
   /**
    * Moments on a time axis (a timeline: dosing, sampling, surgery): a marker at each `at` (in the frame's x
@@ -795,6 +873,10 @@ export type Shape =
       shape?: 'rect' | 'round';
       fills?: Record<string, string>;
       ellipsis?: number;
+      /** Copies of the row behind, each 1.2 mm up and to the right (a batch, several sequences). */
+      stack?: number;
+      /** Each box a block `depth` mm deep (top and right side behind, darker). */
+      depth?: number;
     } & TextStyle)
   /**
    * A grid of cells coloured by category (an attention or causal mask, a confusion pattern, a grid of patches):
@@ -816,6 +898,11 @@ export type Shape =
       text?: boolean;
       rowLabels?: string[];
       colLabels?: string[];
+      /** A block `depth` mm deep (its top and right side drawn behind, darker): a tensor. */
+      depth?: number;
+      /** Cells outlined in `highlightColor` (default vermilion): 'r0c2', … */
+      highlight?: string[];
+      highlightColor?: string;
     } & TextStyle)
   | (Base & { type: 'zoom'; to: string | string[]; /** Connecting lines: 'auto' (default) or 'none'. */ lines?: 'auto' | 'none' });
 

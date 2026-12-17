@@ -32,6 +32,7 @@ render：  --out <文件>（默认 out/video.mp4） --scale <倍数> --crf <画�
 still：   --frames <帧号,帧号…>  --out <目录>（默认 stills） --scale <倍数>
 figure：  [图示 id …] --format svg,pdf,png（默认 svg,pdf） --out <目录>（默认 figures） --dpi <PNG 分辨率，默认 600>
           --at <秒，导出哪一时刻> --strict（有检查未通过就不写文件）
+          --draft（有对象画不出来时，仍导出其余部分为 <id>-draft）
 values：  <图示 id> --at <秒> --out <文件.json>（不写则打印）
 bake：    --dry-run   只列出会写入什么，不改文件
 check：   --json      以 JSON 输出（errors、warnings、summary）；有问题时退出码为 1
@@ -48,7 +49,7 @@ const OPTIONS = {
   dev: { port: 'number', host: 'string' },
   render: { out: 'string', scale: 'number', crf: 'number', url: 'string' },
   still: { frames: 'string', out: 'string', scale: 'number', url: 'string' },
-  figure: { format: 'string', out: 'string', dpi: 'number', at: 'number', strict: 'flag' },
+  figure: { format: 'string', out: 'string', dpi: 'number', at: 'number', strict: 'flag', draft: 'flag' },
   values: { at: 'number', out: 'string' },
   bake: { 'dry-run': 'flag' },
   check: { json: 'flag' },
@@ -162,6 +163,7 @@ async function main() {
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   main().catch((err) => {
     console.error(`reelgraph：${err.message}`);
+    if (process.env.REELGRAPH_STACK) console.error(err.stack);
     process.exit(1);
   });
 }

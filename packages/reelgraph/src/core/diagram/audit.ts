@@ -446,12 +446,12 @@ export function insetCovers(scene: Scene, written: DiagramAsset, placed: Diagram
   return found;
 }
 
-const COVERING = new Set(['rect', 'polyline', 'node', 'span', 'circle']);
+const COVERING = new Set(['rect', 'polyline', 'node', 'span', 'circle', 'ellipse', 'tokens', 'matrix', 'label']);
 
 /** Objects whose drawn lines carry meaning as connections. */
 const LINKS = new Set(['connector', 'line', 'polyline']);
 /** Objects whose outlines a connection must not run along. */
-const OUTLINED = new Set(['node', 'rect', 'polyline', 'circle', 'icon', 'group', 'tokens']);
+const OUTLINED = new Set(['node', 'rect', 'polyline', 'circle', 'ellipse', 'icon', 'group', 'tokens']);
 /** mm: closer than this to an outline, a line runs along it (half a line width or so). */
 const ALONG_GAP = 0.15;
 /** mm: shorter stretches along an outline are ends meeting it, not lines hidden on it. */
@@ -991,5 +991,105 @@ export function offPage(scene: Scene): string[] {
     const over = Math.max(-b.x0, -b.y0, b.x1 - scene.width, b.y1 - scene.height);
     if (over > 0.05) out.push(`${id} 有 ${Number(over.toFixed(1))} mm 画在画幅外面，导出时会被裁掉：移进来，或加大 size`);
   }
+  return out;
+}
+
+/** Whether segment [x0, y0, x1, y1] passes through box b (Liang–Barsky). */
+function segmentInBox([x0, y0, x1, y1]: readonly number[], b: Box): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  for (const [p, q] of [[-dx, x0 - b.x0], [dx, b.x1 - x0], [-dy, y0 - b.y0], [dy, b.y1 - y0]] as const) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) t0 = Math.max(t0, r);
+      else t1 = Math.min(t1, r);
+      if (t0 > t1) return false;
+    }
+  }
+  return true;
+}
+
+/** Objects whose box a line should not cross unless it ends there. */
+const SOLID_BOXES = new Set(['node', 'icon', 'tokens', 'matrix', 'sparkline', 'neurons', 'table']);
+/** 1 pt in mm. */
+const PT_MM = 25.4 / 72;
+
+/**
+ * Suggestions about the layout of a schematic: objects whose text is all under 5 pt (hard to read printed),
+ * and connections that run through the middle of a box they neither start nor end at.
+ */
+export function layoutNotes(scene: Scene, written: DiagramAsset): string[] {
+  const out: string[] = [];
+  const objects = (written.objects ?? {}) as Record<string, Record<string, unknown> & { type?: string }>;
+  const objectOf = (id: string) => objects[id] ?? objects[baseOf(id)];
+  // text: the largest size of each object's text (scripts are smaller on purpose)
+  const largest = new Map<string, number>();
+  for (const i of scene.items) {
+    if (!i.text || i.aux) continue;
+    const id = baseOf(i.id);
+    largest.set(id, Math.max(largest.get(id) ?? 0, i.text.size));
+  }
+  for (const [id, size] of largest) {
+    const pt = size / PT_MM;
+    if (pt < 5 - 1e-6) out.push(`${id} 的文字只有 ${pt.toFixed(1)} pt：印刷后小于 5 pt 很难读，加大字号或给它更多地方`);
+  }
+  // lines through boxes
+  const boxes = Object.entries(scene.boxes ?? {}).filter(([id]) => SOLID_BOXES.has(objectOf(id)?.type ?? '') && !objectOf(id)?.aux);
+  const ends = (o: Record<string, unknown>) =>
+    (['from', 'to', 'points'] as const)
+      .flatMap((k) => (Array.isArray(o[k]) ? (o[k] as unknown[]) : [o[k]]))
+      .flatMap((e) => (Array.isArray(e) ? e : [e]))
+      .filter((e): e is string => typeof e === 'string')
+      .map((e) => e.split('.')[0].trim());
+  // a box drawn after a line with an opaque fill hides it there: the line goes behind (a time axis under its stages)
+  const filledAt = new Map<string, number>();
+  scene.items.forEach((i, order) => {
+    const id = baseOf(i.id);
+    if (!i.text && isOpaque(i.fill) && (i.opacity ?? 1) >= 0.8 && !filledAt.has(id)) filledAt.set(id, order);
+  });
+  const seen = new Set<string>();
+  for (const [order, i] of scene.items.entries()) {
+    const o = objectOf(i.id);
+    if (!o || !['connector', 'line', 'polyline'].includes(o.type ?? '') || o.overlap === true || i.aux || i.text || !i.d) continue;
+    if (!i.stroke || i.stroke === 'none') continue;
+    const own = new Set(ends(o));
+    const segs = outlineOf(i.d, true, true).flat();
+    if (!segs.length) continue;
+    const tips = [segs[0].slice(0, 2), segs[segs.length - 1].slice(2, 4)] as [number, number][];
+    for (const [bid, b] of boxes) {
+      if (own.has(baseOf(bid)) || baseOf(bid) === baseOf(i.id)) continue;
+      if ((filledAt.get(baseOf(bid)) ?? -1) > order) continue;
+      const inner = { x0: b.x0 + 0.6, y0: b.y0 + 0.6, x1: b.x1 - 0.6, y1: b.y1 - 0.6 };
+      if (!(inner.x1 > inner.x0 && inner.y1 > inner.y0)) continue;
+      // an end inside the box: the line is attached there
+      if (tips.some(([x, y]) => x >= b.x0 - 0.3 && x <= b.x1 + 0.3 && y >= b.y0 - 0.3 && y <= b.y1 + 0.3)) continue;
+      if (segs.some((sg) => segmentInBox(sg, inner))) {
+        const key = `${baseOf(i.id)}|${baseOf(bid)}`;
+        if (!seen.has(key)) out.push(`${baseOf(i.id)} 从 ${baseOf(bid)} 的框中间穿过：绕开它（route: 'over'、via、折线），或确实要经过时写 overlap: true`);
+        seen.add(key);
+      }
+    }
+  }
+  return out;
+}
+
+/** Groups whose boxes overlap without one holding the other (two stages drawn over each other). */
+export function groupOverlaps(scene: Scene, written: DiagramAsset): string[] {
+  const objects = (written.objects ?? {}) as Record<string, { type?: string; overlap?: boolean }>;
+  const groups = Object.entries(scene.boxes ?? {}).filter(([id]) => objects[id]?.type === 'group' && objects[id]?.overlap !== true);
+  const out: string[] = [];
+  const holds = (a: Box, b: Box) => a.x0 <= b.x0 + 0.05 && a.y0 <= b.y0 + 0.05 && a.x1 >= b.x1 - 0.05 && a.y1 >= b.y1 - 0.05;
+  for (let i = 0; i < groups.length; i++)
+    for (let j = i + 1; j < groups.length; j++) {
+      const [an, a] = groups[i];
+      const [bn, b] = groups[j];
+      const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+      const h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+      if (w > 0.2 && h > 0.2 && !holds(a, b) && !holds(b, a)) out.push(`组 ${an} 和 ${bn} 的框互相压住（重叠 ${w.toFixed(1)} × ${h.toFixed(1)} mm）`);
+    }
   return out;
 }

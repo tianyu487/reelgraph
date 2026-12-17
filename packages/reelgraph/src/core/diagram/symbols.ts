@@ -163,6 +163,24 @@ function bolt(): SymbolGlyph {
   };
 }
 
+/** A ring (an ellipse's outline, `w` thick) round [cx, cy] with radii rx, ry. */
+function ring([cx, cy]: Pt, rx: number, ry: number, w: number, n = 40): Poly[] {
+  const at = (r: number, q: number, k: number): Pt => [cx + r * Math.cos((2 * Math.PI * k) / n), cy + q * Math.sin((2 * Math.PI * k) / n)];
+  const outer = Array.from({ length: n }, (_, k) => at(rx + w / 2, ry + w / 2, k));
+  const inner = Array.from({ length: n }, (_, k) => at(rx - w / 2, ry - w / 2, k));
+  return [solid(outer), hole(inner)];
+}
+
+/** ☺ ☹: a face as tall as a capital, smiling or frowning. */
+function face(smile: boolean): SymbolGlyph {
+  const c: Pt = [0.42, 0.33];
+  const mouth = Array.from({ length: 13 }, (_, k): Pt => {
+    const t = Math.PI * (1.2 + (0.6 * k) / 12);
+    return smile ? [c[0] + 0.19 * Math.cos(t), c[1] + 0.02 + 0.19 * Math.sin(t)] : [c[0] + 0.19 * Math.cos(t), c[1] - 0.27 - 0.19 * Math.sin(t)];
+  });
+  return { advance: 0.84, polys: [...ring(c, 0.33, 0.33, 0.06), disc([c[0] - 0.11, c[1] + 0.09], 0.045, 16), disc([c[0] + 0.11, c[1] + 0.09], 0.045, 16), ...stroke(mouth, 0.055)] };
+}
+
 const box = (inner: Poly[] = []): SymbolGlyph => ({ advance: 0.84, polys: [...frame(0.1, -0.02, 0.74, 0.62, 0.06), ...inner] });
 
 export const SYMBOLS: Record<string, SymbolGlyph> = {
@@ -185,6 +203,10 @@ export const SYMBOLS: Record<string, SymbolGlyph> = {
   '☐': box(),
   '☑': box(stroke([[0.22, 0.32], [0.38, 0.14], [0.64, 0.5]], 0.08)),
   '☒': box([bar([0.24, 0.12], [0.6, 0.48], 0.07, false), bar([0.24, 0.48], [0.6, 0.12], 0.07, false)]),
+  '☺': face(true),
+  '☹': face(false),
+  // ⓪ (the fonts have ① to ⑳ but not the zero)
+  '⓪': { advance: 0.84, polys: [...ring([0.42, 0.33], 0.33, 0.33, 0.05), ...ring([0.42, 0.33], 0.115, 0.19, 0.055)] },
   '⟶': { advance: 1.4, polys: [rect(0.08, 0.29, 1.18, 0.35), solid([[1.08, 0.16], [1.32, 0.32], [1.08, 0.48]])] },
 };
 

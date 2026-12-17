@@ -582,7 +582,9 @@ describe('final round: a shape that needs a length on a map', () => {
   it('is an error of that object (no crash): a circle in a map frame', async () => {
     const mf = { m: frame({ projection: { name: 'laea', lon0: 38, lat0: 0 }, lon: [28, 48], lat: [-12, 12], box: [10, 5, 60] } as never) };
     const { circle } = await import('../src/core/diagram');
-    expect(await problems({ c: circle({ frame: 'm', center: ['40 deg', '5 deg'], r: '1 mm' } as never) }, { frames: mf })).toMatch(/objects\.c：地图上没有固定的长度比例.*用 points/);
+    expect(await problems({ c: circle({ frame: 'm', center: ['40 deg', '5 deg'], r: '10 km' } as never) }, { frames: mf })).toMatch(/objects\.c：地图上没有固定的长度比例.*用 points/);
+    // a radius in mm is a length on the page: a dot of that size, drawn
+    expect(await problems({ c: circle({ frame: 'm', center: ['40 deg', '5 deg'], r: '1 mm' } as never) }, { frames: mf })).toBe('');
   });
 });
 

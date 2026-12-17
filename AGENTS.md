@@ -151,6 +151,16 @@ invisible group), anchor offsets in `point()`, connector routes `curve`/`over`/`
 (arrow heads measured back along a route) and `placeLabel`, `tokens`, `matrix`, node shapes and `stack` are in
 `build.ts`; symbols the fonts lack are outlines in `symbols.ts`, built-in icons `builtin-icons.ts`, inline styles
 `styleRuns`/`splitStyledLines`; conference presets in `presets.ts`. Tests: `tests/diagram-mainfig-features.test.ts`.
+Test-set gaps (20 conference method figures, `tests/diagram-testset-gaps.test.ts`): mixed-anchor points and connector ends
+on any drawn object or a frame (`point()`, connector `end`/`geo` in `build.ts`), loops, `via`, elbow `shift`, `over`/`under`
+clearing only the boxes in the way, `textAt`/`textSide` (a label on its own route is refused), arc arrows, `<u>`/`<mark>`
+(`styleRuns`), label `background`, groups growing for their title, brace `upright`, token `stack`/`depth`, matrix
+`depth`/`highlight`/edge anchors, node `depth` (`blockFaces`, `shadeHex`), `ellipse`, mm radii (`isMm`, `axisLength`),
+`sparkline`, `neurons`, `ticks: []`, `figure --draft`, the group-overlap check (index −6, `groupOverlaps`) and the layout
+suggestions (`layoutNotes`: text under 5 pt, lines through boxes) in `audit.ts`, ACM presets. Maths symbols and
+\mathcal/\mathbb/\mathfrak letters neither Arimo nor Noto Sans SC has come from `src/fonts/noto-sans-math-symbols.woff2`
+(a subset of Noto Sans Math registered as one more Arimo file, `MATH_SYMBOLS` in `fonts-node.ts`; its metrics are
+`NOTO_MATH` in `sansmath.ts`, checked by `tests/sansmath.test.ts`); Roman numerals are set as letters (`fontText` in `text.ts`).
 
 
 ## Final round (0.7.0) pieces

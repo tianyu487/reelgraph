@@ -123,7 +123,7 @@ export interface TableContext {
 }
 
 /** Placeholders and literal braces removed, and italic tags: what a template writes itself. */
-const literalPart = (t: string) => t.replace(/\{\{|\}\}|\{[^{}]*\}/g, '').replace(/<\/?[ib]>|<color [^<>]+>|<\/color>/g, '');
+const literalPart = (t: string) => t.replace(/\{\{|\}\}|\{[^{}]*\}/g, '').replace(/<\/?[ibu]>|<color [^<>]+>|<\/color>|<mark [^<>]+>|<\/mark>/g, '');
 /** A filled text as a template that draws exactly it. */
 const escape = (s: string) => s.replace(/[{}]/g, (c) => c + c);
 
@@ -150,7 +150,7 @@ export function widthBefore(s: string, k: number, width: (t: string) => number):
   let j = k;
   let between = '';
   for (;;) {
-    const m = /^(<\/?[ib]>|<color [^<>]+>|<\/color>)/.exec(s.slice(j));
+    const m = /^(<\/?[ibu]>|<color [^<>]+>|<\/color>|<mark [^<>]+>|<\/mark>)/.exec(s.slice(j));
     if (!m) break;
     between += m[0];
     j += m[0].length;
@@ -282,6 +282,10 @@ export function compileTable(c: TableContext): ((v: Values, a: Record<string, [n
           fail(p, '表头的每一格写成文字（可以是空字符串）');
           return '';
         }
+        if (t.includes('\n')) {
+          fail(p, '表格的一格只能写一行（\\n 不能换行）：要两行就拆成两行 rows，或缩短文字；多行说明放到表格外的 label');
+          return '';
+        }
         return t === '' ? '' : (c.textOf(p, t) ?? '');
       })
     : null;
@@ -290,6 +294,11 @@ export function compileTable(c: TableContext): ((v: Values, a: Record<string, [n
       const p = `${path}.rows[${i}][${j}]`;
       if (typeof t !== 'string') {
         fail(p, `每一格写成文字模板（数值写成占位符，例如 '{x:.2f}'）（这里是 ${JSON.stringify(t)}）`);
+        return '';
+      }
+      if (t.includes('\n')) {
+        fail(p, '表格的一格只能写一行（\\n 不能换行）：要两行就拆成两行 rows，或缩短文字；多行说明放到表格外的 label');
+        bad = true;
         return '';
       }
       if (t.trim() === '') {

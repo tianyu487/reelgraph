@@ -2,6 +2,17 @@
 
 ## 未发布
 
+### 主图测试集（20 张会议方法图）暴露的缺口与 bug
+
+- 坐标与走线：点的 x、y 可以分别取自两个锚点（`['b.left', 'a.center']`），也可以锚点和坐标混写；连线的端点可以是任何已画出的对象（label、rect、brace、table）或坐标系名；一对多连线默认走折线并按 `via` 分叉；`via` 指定折线拐点；`shift` 也用于折线；`over`/`under` 只绕开挡路的框；同一个框的自环（`side`）；`textAt`、`textSide` 指定连线文字位置，压在自己线上时报错；自动放置的文字不再压住自己的折线；起点落在目标框里直接报错。
+- 公式：打包 Noto Sans Math 子集，`\mathcal`、`\mathbb`、`\mathfrak`、`\sim`、`\subseteq`、`\exists`、`\circ`、`\langle`、`\mapsto`、`*`、`x_1^*` 等约 70 个符号命令改用正文字体排，不再整条退回衬线 TeX；`\widehat` 等在单个字母上用窄重音。☺ ☹ ⓪ 画成轮廓，罗马数字 Ⅰ–Ⅻ 用字母排。
+- 示意部件：`ellipse`、`sparkline`（示意的曲线、小柱、面积）、`neurons`（全连接层）；节点、tokens、matrix 的立体厚度 `depth`；tokens `stack`；matrix `highlight` 和各列各行的边角锚点；tokens 每格的角点锚点（brace 可以跨格子）；brace `upright`；圆和椭圆半径写 mm 时不要求等比坐标系；坐标轴 `ticks: []` 只留标题。
+- 文字：`<u>` 下划线、`<mark 颜色>` 高亮；label `background` 底色块；分组框随标题加宽。
+- 检查：分组框互相压住（自动的分组重叠检查，−6）；建议项：对象文字全部小于 5 pt、连线从不相干的框中间穿过。
+- 会议预设：`acm-single`、`acm-double`（acmart sigconf）。
+- `reelgraph figure --draft`：有对象画不出来时仍导出其余部分为 `<id>-draft`，命令照样以失败退出。
+- Bug：arc 的 `arrow` 被静默忽略；tokens 把 `$S_1$` 里的 `_1` 换成下标字符导致公式出错；表格单元格写 `\n` 时报错误导（现在说明一格只能一行）；锚点偏移 `- (x, y)` 改为报错。
+
 ### 升级须知（复刻测评后的修正）
 
 - `colorbar` 不写 `unit` 时，刻度数字按数值范围（`range`）的单位显示，不再显示 SI 原值（如 `range: ['80 cm^2', '140 cm^2']` 现在标 80…140，原来标 0.008…0.014 且不带单位）。范围不带单位的色标不受影响。

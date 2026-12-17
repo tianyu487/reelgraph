@@ -25,7 +25,8 @@ const mathItems = (s: Awaited<ReturnType<typeof build>>) => s.items.filter((i) =
 describe('formulas that need glyph ranges MathJax loads on demand', () => {
   for (const tex of ['\\mathcal{F}(x)', '\\mathbb{R}^d', '\\mathtt{code}', '\\mathfrak{g}']) {
     it(`$${tex}$ is drawn`, async () => {
-      const s = await build({ objects: { t: label({ at: ['30 mm', '10 mm'], anchor: 'middle', text: `$${tex}$` }) } });
+      // (MathJax's fonts: \mathcal, \mathbb and \mathfrak are set in the text font unless math: 'tex')
+      const s = await build({ style: { math: 'tex' }, objects: { t: label({ at: ['30 mm', '10 mm'], anchor: 'middle', text: `$${tex}$` }) } });
       expect(s.errors).toEqual([]);
       const items = mathItems(s);
       expect(items.length).toBe(1);

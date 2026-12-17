@@ -252,8 +252,10 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   `stats: { peak: { data, column, stat: 'max' } }` (also min, mean, median, sd, n, sum, argmax/argmin with `at`) makes
   a quantity for text and expressions: never type a maximum or a count by hand.
 - Text, insets and letters: `<i>E. coli</i>` sets a run in italic (species and gene names), `<b>Ours</b>` in bold,
-  `<color red>+3.2</color>` in a colour (tags must pair and nest; they carry across '\n'). ✗ ✘ ✕ ❌ ✔ ✅ ❄ 🔥 ⚙ ⚡ 🔒 🔓 ⋮ ► ⏵ ⏸
-  ☐ ☑ ☒ ⟶ are drawn from outlines of their own (the fonts lack them) in the text colour.
+  `<color red>+3.2</color>` in a colour, `<u>…</u>` underlined, `<mark yellow>…</mark>` on a coloured background (tags
+  must pair and nest; they carry across '\n'). ✗ ✘ ✕ ❌ ✔ ✅ ❄ 🔥 ⚙ ⚡ 🔒 🔓 ⋮ ► ⏵ ⏸ ☐ ☑ ☒ ⟶ ☺ ☹ ⓪ are drawn from outlines
+  of their own (the fonts lack them) in the text colour; Roman numerals Ⅰ–Ⅻ are set as letters.
+  `label({ …, background: 'white' })` puts a colour under the text (text on a line or an arrow).
   `label` and category names take '\n' for more lines; `label({ …, rotate: 90 })` turns text counter-clockwise.
   A label of several lines is centred on `at` vertically unless `baseline: 'top'` (first line's top at `at`) or
   `'bottom'` is given. `directLabels({ …, gap: 3 })` moves names away from the curve ends when they meet the box edge.
@@ -291,10 +293,11 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
 - Automatic checks also fail when an inset covers data of the frame it is in; colour warnings only compare series
   in the same plot area or legend.
 - Formulas `$…$` are set in the text font by default (italic symbols, upright digits and `\mathrm{}`, Greek lower
-  case italic, TeX spacing, `\frac` in text style and `\sqrt` with Arimo's radical, ≤ ≈ ∞ ⊕ ⊗ ⊙ ∀ ⇒ ‖·‖ from
-  Arimo and Noto, `\sum`/`\prod`/`\int`, `\boldsymbol`/`\bm`, and `\left…\right` around a single line); `\mathcal`,
-  `\mathbb`, `\left` around a fraction, `\Big`, accents and the like fall back to TeX (`\mathcal`, `\mathbb`,
-  `\mathfrak`, `\mathtt` all work there); `style: { math: 'tex' }` always uses TeX. `brace({ from, to, side: 'left', text: 'dorsal' })` draws a curly (or `shape: 'bracket'`) brace beside a
+  case italic, TeX spacing, `\frac` in text style and `\sqrt` with Arimo's radical, ≤ ≈ ∞ ⊕ ⊗ ⊙ ∀ ⇒ ‖·‖ ∼ ⊆ ∃ ∘ ∪ ⟨⟩ ↦
+  ≜ ⌊⌋ and the like from Arimo, Noto Sans SC and Noto Sans Math, `\mathcal`/`\mathbb`/`\mathfrak` letters, `*`, `x_1^*`,
+  `\hat`/`\tilde`/`\bar` (and `\widehat` etc. over one letter), `\sum`/`\prod`/`\int`, `\boldsymbol`/`\bm`, and
+  `\left…\right` around a single line); `\left` around a fraction, `\Big`, `\mathtt`, wide accents over several
+  letters and the like fall back to TeX; `style: { math: 'tex' }` always uses TeX. `brace({ from, to, side: 'left', text: 'dorsal' })` draws a curly (or `shape: 'bracket'`) brace beside a
   vertical or horizontal stretch with its text. `panelLabels({ of: ['timeline', 'axB'] })` may name a frame
   (a schematic or timeline panel needs no hidden axes for its letter).
   `vector({ …, textAt: 'left' | 'right' })` puts its text beside the shaft instead of beyond the tip.
@@ -356,22 +359,36 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   etc. `align: 'top'` lines up tops and `step` sets the distance between centres instead of `gap`). `circle` is an
   operator node (⊕), `trapezoid` an encoder or decoder (`taper: 'right' | 'left' | 'up' | 'down'`, `narrow: 0.6`),
   `cylinder` a database, `arrow` a block arrow; `stack: 3` draws two copies behind it (N layers; write '×N' with a
-  label at 'k.right + 2 mm'). `connector({ from: 'a', to: 'b', route, arrow, text, dash })` joins outline to outline:
+  label at 'k.right + 2 mm'); `depth: 4` draws it as a block (a feature map or tensor, top and side behind).
+  `connector({ from: 'a', to: 'b', route, arrow, text, dash })` joins outline to outline (an end may also be any
+  object drawn before it — a label, rect, brace, table — or a plot frame's name; `from` and `to` the same box draw a
+  loop on its `side`):
   `route` 'straight' (default; `shift: 1.2` moves it sideways, for a pair one each way), 'elbow' (level where the
-  boxes share some height, else turns twice half way; 'c.right' to 'd.right' loops out), 'corner' (one bend into
+  boxes share some height — `shift` moves that line —, else turns twice, `via: 0.3` of the way; 'c.right' to 'd.right'
+  loops out), 'corner' (one bend into
   the target's top or bottom), 'curve' (an S-curve out of the facing sides, or `bend: 5` mm for one bow), 'over' /
-  'under' (a skip or residual connection out of the tops, `clearance` mm above every box between, into the other's
-  top). `to: ['e1', 'e2', 'e3']` fans out from one trunk (or `from: [...]` fans in); `text` may have '\n'.
+  'under' (a skip or residual connection out of the tops, `clearance` mm above every box in its way, into the other's
+  top). `to: ['e1', 'e2', 'e3']` fans out from one trunk, elbowed by default, splitting `via` of the way (or `from:
+  [...]` fans in); `text` may have '\n', `textAt: 0.3` (of the length) and `textSide: 'below'` place it.
   `polyline({ points, arrow: 'end' })` takes arrow heads. Any anchor can be moved: 'a.right + 2 mm' (out of that
-  side; '- 2 mm' in), 'a.topRight + (1 mm, -2 mm)' (page mm, y down).
+  side; '- 2 mm' in), 'a.topRight + (1 mm, -2 mm)' (page mm, y down). A point can take its x from one anchor and its
+  y from another: `['b.left', 'a.center']` (or mix an anchor with a coordinate: `['a.right', 30]`), so a line stays
+  level with a box when the boxes move.
   `group({ members: ['enc', 'dec'], text: 'Vision encoder', textAt: 'topLeft', padding: 3, fill })` boxes other
   objects (groups too), drawn beneath them, gray dashed by default (`dash: false` solid); connectors reach it.
   `arrange({ items: ['a', 'b', 'c'], at, origin: 'left', gap: 6 | step, dir: 'row' | 'column', align })` places
   nodes and icons evenly (they must not be placed otherwise) and has a box's anchors around them.
   `tokens({ at, items: ['[CLS]', 'The', { text: '[MASK]', fill: 'orange' }] })` or `tokens({ at, count: 6, text:
-  'x_{#}', ellipsis: 4 })` draws a token row (`dir: 'column'`, `box: [w, h]`, `gap`, `fills`; anchors `c0`, `top0`,
-  `bottom0`, … per box). `matrix({ at, rows: ['1000', '1100'], colors: { 1: 'blue', 0: '#eeeeee' }, cell: 3 })`
-  draws a mask or grid of categories (`values` lists, `text: true`, `rowLabels`, `colLabels`; anchors `r0c0`, …).
+  'x_{#}', ellipsis: 4 })` draws a token row (`dir: 'column'`, `box: [w, h]`, `gap`, `fills`, `stack: 3` copies behind,
+  `depth` blocks; anchors `c0`, `top0`, `bottom0`, `topLeft0`, `bottomRight0`, … per box: a `brace` from 'tk.bottomLeft1'
+  to 'tk.bottomRight3' spans boxes 1–3). `matrix({ at, rows: ['1000', '1100'], colors: { 1: 'blue', 0: '#eeeeee' },
+  cell: 3 })` draws a mask or grid of categories (`values` lists, `text: true`, `rowLabels`, `colLabels`, `depth`,
+  `highlight: ['r1c2']`; anchors `r0c0`, …, `topLeft{j}`/`topRight{j}` along the top, `leftTop{i}`/`leftBottom{i}`, …).
+  `brace({ …, upright: true })` writes a side brace's text level. `ellipse({ center, rx, ry, rotate })`; a circle's or
+  ellipse's radius in mm is a page length in any frame. `sparkline({ at, size: [w, h], fn: 'exp(-3 * x) * sin(14 * x)' })`
+  (x from 0 to 1; or `values`, `kind: 'bars' | 'area'`) is an illustrative signal or distribution — real data goes in a
+  plot frame. `neurons({ at, sizes: [3, 5, 2], gap, step })` draws a fully connected network (anchors `l1n0`, …).
+  `axes({ …, x: { ticks: [], title } })` draws an axis with a title and no numbers.
   Chain nodes with `after` or `arrange` rather than typing coordinates. Timelines go in a frame whose x is time (`x: { range: ['0 week', '24 week'] }`;
   units `s`, `min`, `h`, `d`, `week`, no months or years): `intervals({ frame, items: [{ from, to, text, fill }] })`
   draws periods (text inside when it fits), `events({ frame, items: [{ at, text }] })` marks moments (labels that
@@ -441,7 +458,8 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   `science-legacy-1/2/3`, `cell-single/1.5/double`, `elsevier-single/1.5/double`, `ieee-single/double`) checks
   width, height, text sizes, the number of sizes, line widths and panel letters on export. Conference presets
   (`neurips`, `icml-single/double`, `cvpr-single/double` (also ICCV), `acl-single/double` (EMNLP, NAACL),
-  `aaai-single/double`) check width and height against the author kit; none of them sets figure text sizes.
+  `aaai-single/double`, `acm-single/double` (sigconf: KDD, SIGIR, WWW, CHI)) check width and height against the author
+  kit; none of them sets figure text sizes (`check` suggests where text is under 5 pt).
   `panelLabels({ of, format: '(a)', titles: ['Pretraining', 'Fine-tuning'] })` writes a title after each letter. Panel letters
   follow the journal: Nature `a` 8 pt bold (the default); Science `format: 'A', size: 10`; Cell `format: 'A'`.
 - Every figure also gets two automatic audits. Text collisions are a check (`自动的文字碰撞检查`): text
@@ -454,7 +472,8 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   where it cannot be seen (`自动的连线贴边检查`, also over the ranges and time), and a `line` fixed to
   something at one end whose arrow stops 0.3–3 mm short of a shape or line (`自动的箭头悬空检查`, at the
   figure's own values). Use `connector` between objects, or end the line on
-  the edge. A key written twice in one object literal (`objects: { c1: …, c1: … }`, easy to do in generated
+  the edge. Groups whose boxes overlap without one holding the other fail (`自动的分组重叠检查`); a connection
+  running through the middle of a box it does not join is a suggestion. A key written twice in one object literal (`objects: { c1: …, c1: … }`, easy to do in generated
   code) fails `check`: JavaScript silently keeps only the last one.
   Colour is a suggestion (`（建议）` warnings): text contrast below 4.5:1, and data series that differ only
   by colour but look alike in grayscale or for red–green colour-blind readers (give one a dash or marker).
@@ -503,6 +522,7 @@ Then, as needed:
 ```bash
 npm run render     # writes out/video.mp4 and out/video.srt
 npx reelgraph figure --strict   # if the project has diagrams: exports them, fails on any check
+npx reelgraph figure fig --draft --format png   # while fixing: draws what can be drawn as fig-draft.png
 ```
 
 The editor (`npm run dev`) reloads by itself when you save `video.tsx`.

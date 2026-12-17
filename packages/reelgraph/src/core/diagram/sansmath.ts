@@ -25,8 +25,10 @@
  *   subsets leave out). The few Arimo has not (∝ ∇ ∈ ⊥ ∥ ≪ ≫ ⋯ ⊙ ⊕ ⊗ ∧ ∨ ⊂ ⊃ ⇒ ⇔ ⇐ ∀ ∅ ‖) come from Noto Sans SC,
  *   whose advances are a full em: their side bearings are set to Arimo's '=' and the symmetric ones are centred on
  *   Arimo's maths axis (the middle of its minus sign).
- *   ∓, ∘, ∼, ≃, ∗, ℏ, ⟨⟩, ≻ ≺, ⊤, ∃, ⊆, ↦, ≜, ⌊⌋ ⌈⌉ are in no bundled file (∋ and ≅ are in Noto's files but in none
- *   of its declared unicode ranges, so never loaded): such formulas fall back, as \mathcal, \mathbb do.
+ *   ∓, ∘, ∼, ≃, ∗ (also '*'), ℏ, ⟨⟩, ≻ ≺, ⊤, ∃, ⊆ ⊇, ↦, ≜, ⌊⌋ ⌈⌉, ∪, ∉, ⟶ ⟹, ⋆ and others come from Noto Sans Math
+ *   (src/fonts/noto-sans-math-symbols.woff2), set the same way; so do \mathcal / \mathscr, \mathbb and \mathfrak
+ *   letters (Unicode's mathematical alphabets, upright). \widehat, \widetilde and \overline over one letter are
+ *   \hat, \tilde, \bar; over more they fall back.
  * - \sum, \prod, \int: Arimo's text-size operators, centred on the axis (TeX's Rule 13), their limits set as
  *   scripts (a text-style formula), measured from the shifted glyph's ink (Rule 18a).
  * - \left … \right: the text font's own brackets around a body of one line's height (no scripts, fractions,
@@ -140,7 +142,15 @@ export const SANS_ACCENTS: Record<string, { mark: string; centre: number; bottom
   tilde: { mark: '˜', centre: 0.16385, bottom: 0.5864 },
   hat: { mark: 'ˆ', centre: 0.1621, bottom: 0.5864 },
   bar: { mark: '¯', centre: 0.2761, bottom: 0.709 },
+  ddot: { mark: '¨', centre: 0.15796, bottom: 0.5952 },
+  acute: { mark: '´', centre: 0.13867, bottom: 0.5864 },
+  grave: { mark: '`', centre: 0.15527, bottom: 0.5864 },
+  check: { mark: 'ˇ', centre: 0.16162, bottom: 0.5864 },
 };
+// the wide forms over a single letter are the narrow ones (a longer body falls back)
+SANS_ACCENTS.widehat = SANS_ACCENTS.hat;
+SANS_ACCENTS.widetilde = SANS_ACCENTS.tilde;
+SANS_ACCENTS.overline = SANS_ACCENTS.bar;
 const ITALIC_SLANT = Math.tan((12 * Math.PI) / 180);
 /** Subscript drop when there is a superscript too: a cap-height subscript stays 4θ below the superscript. */
 export const SANS_SUBSUP_DROP = Math.max(SANS_SUB_DROP, SANS_SCRIPT_SCALE[1] * ARIMO_CAP + 4 * RULE - SANS_SUP_RISE);
@@ -160,6 +170,15 @@ export const SANS_SUB_DROP_TALL = 0.05;
 const MU = 1 / 18;
 /** Arimo's word space (hmtx of U+0020: 569/2048), em: "\ " and "~". */
 export const ARIMO_SPACE = 569 / 2048;
+
+/**
+ * Noto Sans Math symbols (src/fonts/noto-sans-math-symbols.woff2, one weight): [left bearing, right bearing,
+ * ink bottom, ink top], em, read from the file with fontkit; their own advances. Set as the Noto Sans SC ones
+ * are: Arimo's '=' side bearings, centred on Arimo's axis or left on the baseline (NOTO_ALIGN).
+ */
+export const NOTO_MATH: Record<string, [number, number, number, number]> = {
+  '∼': [0.051, 0.051, 0.213, 0.344], '≃': [0.051, 0.051, 0.146, 0.41], '≅': [0.051, 0.051, 0.066, 0.49], '∗': [0.051, 0.051, 0.094, 0.462], '∘': [0.051, 0.051, 0.138, 0.418], '∓': [0.051, 0.051, 0.036, 0.52], 'ℏ': [0.028, 0.056, 0, 0.76], '⟨': [0.08, 0.025, -0.158, 0.784], '⟩': [0.025, 0.08, -0.158, 0.784], '≻': [0.051, 0.051, 0.015, 0.535], '≺': [0.051, 0.051, 0.018, 0.538], '⪰': [0.051, 0.051, -0.031, 0.608], '⪯': [0.051, 0.051, -0.042, 0.597], '⊤': [0.051, 0.051, 0, 0.654], '∃': [0.051, 0.051, 0, 0.715], '∄': [0.051, 0.051, -0.079, 0.803], '⊆': [0.051, 0.051, -0.084, 0.638], '⊇': [0.051, 0.051, -0.084, 0.638], '⊊': [0.051, 0.051, -0.163, 0.644], '⊋': [0.051, 0.051, -0.163, 0.644], '↦': [0.051, 0.051, 0.083, 0.473], '≜': [0.051, 0.051, 0.143, 0.788], '⌊': [0.08, 0.025, -0.158, 0.784], '⌋': [0.025, 0.08, -0.158, 0.784], '⌈': [0.08, 0.025, -0.158, 0.784], '⌉': [0.025, 0.08, -0.158, 0.784], '∋': [0.051, 0.051, -0.013, 0.569], '∖': [0.051, 0.051, -0.162, 0.719], '∪': [0.05, 0.05, 0, 0.664], '∉': [0.051, 0.051, -0.12, 0.689], '⟶': [0.051, 0.051, 0.083, 0.473], '⟵': [0.051, 0.051, 0.083, 0.473], '⟹': [0.051, 0.051, -0.033, 0.591], '⟸': [0.051, 0.051, -0.033, 0.591], '⟷': [0.051, 0.051, 0.083, 0.473], '↪': [0.051, 0.051, 0.084, 0.577], '⋆': [0.051, 0.051, 0.102, 0.455], '∠': [0.051, 0.051, 0, 0.515], '△': [0.051, 0.051, 0, 0.697], '▽': [0.051, 0.051, 0, 0.697], '⊢': [0.051, 0.051, 0, 0.654], '⊨': [0.051, 0.051, 0, 0.654], '∴': [0.051, 0.05, 0.047, 0.508], '∵': [0.051, 0.051, 0.048, 0.509], '⊎': [0.051, 0.051, 0, 0.696], '⊓': [0.051, 0.051, 0.004, 0.546], '⊔': [0.051, 0.051, 0.004, 0.546], '↻': [0.135, 0.135, -0.152, 0.708], '↺': [0.135, 0.135, -0.152, 0.708], '⇝': [0.051, 0.051, 0.084, 0.474], '⊖': [0.051, 0.051, -0.089, 0.645], '≔': [0.051, 0.051, 0.118, 0.438], '∣': [0.051, 0.051, -0.162, 0.718], '∤': [0.051, 0.051, -0.162, 0.718], '⟦': [0.08, 0.025, -0.158, 0.784], '⟧': [0.025, 0.08, -0.158, 0.784], '≲': [0.051, 0.051, -0.002, 0.563], '≳': [0.051, 0.051, -0.004, 0.561], '⊘': [0.051, 0.051, -0.089, 0.645], '↗': [0.051, 0.051, -0.061, 0.618], '↘': [0.051, 0.051, -0.062, 0.617], '↙': [0.051, 0.051, -0.059, 0.619], '↖': [0.051, 0.051, -0.062, 0.616], '⇄': [0.051, 0.051, -0.113, 0.667], '⇆': [0.051, 0.051, -0.113, 0.667], '⇌': [0.051, 0.051, -0.026, 0.581], '⊸': [0.051, 0.051, 0.139, 0.413], '⊣': [0.051, 0.051, 0, 0.654],
+};
 
 /** Per weight (400, 700; interpolated between) metrics read from the fonts, em. */
 interface WeightMetrics {
@@ -200,6 +219,7 @@ export const SANS_METRICS: Record<400 | 700, WeightMetrics> = {
       '⊂': [0.124, 0.128, 0.053, 0.698], '⊃': [0.128, 0.124, 0.053, 0.698],
       '⇒': [0.04, 0.024, 0.044, 0.707], '⇔': [0.024, 0.024, 0.044, 0.707], '⇐': [0.024, 0.04, 0.045, 0.708],
       '∀': [0.113, 0.113, -0.015, 0.764], '∅': [0.13, 0.13, 0.01, 0.75], '‖': [0.404, 0.404, -0.12, 0.88],
+      ...NOTO_MATH,
     },
     ops: { '∑': [-0.212, 0.688], '∏': [-0.212, 0.688], '∫': [-0.212, 0.736] },
     rule: 0.0713,
@@ -227,6 +247,7 @@ export const SANS_METRICS: Record<400 | 700, WeightMetrics> = {
       '⊂': [0.121, 0.129, 0.058, 0.7], '⊃': [0.129, 0.121, 0.058, 0.7],
       '⇒': [0.04, 0.022, 0.033, 0.725], '⇔': [0.022, 0.022, 0.033, 0.725], '⇐': [0.022, 0.04, 0.033, 0.725],
       '∀': [0.11, 0.11, -0.016, 0.772], '∅': [0.13, 0.13, 0.01, 0.75], '‖': [0.398, 0.398, -0.12, 0.88],
+      ...NOTO_MATH,
     },
     ops: { '∑': [-0.222, 0.688], '∏': [-0.222, 0.688], '∫': [-0.222, 0.726] },
     rule: 0.1094,
@@ -245,6 +266,9 @@ const NOTO_ALIGN: Record<string, 'centre' | 'axis' | 'baseline'> = {
   '⇒': 'centre', '⇔': 'centre', '⇐': 'centre', '‖': 'centre',
   '∇': 'baseline', '⊥': 'baseline', '∥': 'baseline', '∀': 'baseline', '∅': 'baseline',
 };
+// Noto Sans Math: operators and relations centred on the axis; letters, brackets and the rest on the baseline
+for (const ch of '∼≃≅∗∘∓≻≺⪰⪯⊆⊇⊊⊋↦≜∋∉⟶⟵⟹⟸⟷↪⋆⇝≔≲≳⇄⇆⇌⊸⊎⊓⊔∪⊖⊘↻↺') NOTO_ALIGN[ch] = 'centre';
+for (const ch of 'ℏ⟨⟩⌊⌋⌈⌉⟦⟧⊤∃∄∖∠△▽⊢⊨⊣∴∵∣∤↗↘↙↖') NOTO_ALIGN[ch] = 'baseline';
 
 // ---- symbol tables -------------------------------------------------------------------------------
 
@@ -291,8 +315,17 @@ const CHARS: Record<string, Sym> = {
 };
 for (const [ch, type] of [['≈', 'rel'], ['≠', 'rel'], ['≤', 'rel'], ['≥', 'rel'], ['≡', 'rel'], ['∝', 'rel'], ['→', 'rel'], ['←', 'rel'], ['↔', 'rel'], ['∈', 'rel'], ['⊥', 'rel'], ['∥', 'rel'], ['≪', 'rel'], ['≫', 'rel'], ['∞', 'ord'], ['∂', 'ord'], ['∇', 'ord'], ['⋯', 'inner'],
   ['⊙', 'bin'], ['⊕', 'bin'], ['⊗', 'bin'], ['∧', 'bin'], ['∨', 'bin'], ['⊂', 'rel'], ['⊃', 'rel'], ['⇒', 'rel'], ['⇔', 'rel'], ['⇐', 'rel'],
-  ['∀', 'ord'], ['∅', 'ord'], ['‖', 'ord'], ['†', 'ord'], ['¬', 'ord'], ['∑', 'op'], ['∏', 'op'], ['∫', 'op']] as const)
+  ['∀', 'ord'], ['∅', 'ord'], ['‖', 'ord'], ['†', 'ord'], ['¬', 'ord'], ['∑', 'op'], ['∏', 'op'], ['∫', 'op'],
+  ['∼', 'rel'], ['≃', 'rel'], ['≅', 'rel'], ['∗', 'bin'], ['∘', 'bin'], ['∓', 'bin'], ['ℏ', 'ord'], ['⟨', 'open'], ['⟩', 'close'], ['≻', 'rel'], ['≺', 'rel'],
+  ['⪰', 'rel'], ['⪯', 'rel'], ['⊤', 'ord'], ['∃', 'ord'], ['∄', 'ord'], ['⊆', 'rel'], ['⊇', 'rel'], ['⊊', 'rel'], ['⊋', 'rel'], ['↦', 'rel'], ['≜', 'rel'],
+  ['⌊', 'open'], ['⌋', 'close'], ['⌈', 'open'], ['⌉', 'close'], ['⟦', 'open'], ['⟧', 'close'], ['∋', 'rel'], ['∖', 'bin'], ['∪', 'bin'], ['∩', 'bin'], ['∉', 'rel'],
+  ['⟶', 'rel'], ['⟵', 'rel'], ['⟹', 'rel'], ['⟸', 'rel'], ['⟷', 'rel'], ['↪', 'rel'], ['⋆', 'bin'], ['∠', 'ord'], ['△', 'ord'], ['▽', 'ord'],
+  ['⊢', 'rel'], ['⊨', 'rel'], ['⊣', 'rel'], ['∴', 'rel'], ['∵', 'rel'], ['⊎', 'bin'], ['⊓', 'bin'], ['⊔', 'bin'], ['↻', 'ord'], ['↺', 'ord'], ['⇝', 'rel'],
+  ['⊖', 'bin'], ['⊘', 'bin'], ['≔', 'rel'], ['∣', 'rel'], ['∤', 'rel'], ['≲', 'rel'], ['≳', 'rel'], ['↗', 'rel'], ['↘', 'rel'], ['↙', 'rel'], ['↖', 'rel'],
+  ['⇄', 'rel'], ['⇆', 'rel'], ['⇌', 'rel'], ['⊸', 'rel'], ['↑', 'rel'], ['↓', 'rel']] as const)
   CHARS[ch] = sym(ch, type);
+// '*' is the asterisk operator in maths (x^*, a * b)
+CHARS['*'] = CHARS['∗'];
 
 /** Symbol commands. */
 const COMMANDS: Record<string, Sym> = {
@@ -306,6 +339,18 @@ const COMMANDS: Record<string, Sym> = {
   subset: CHARS['⊂'], supset: CHARS['⊃'], Rightarrow: CHARS['⇒'], Leftarrow: CHARS['⇐'], Leftrightarrow: CHARS['⇔'],
   forall: CHARS['∀'], emptyset: CHARS['∅'], '|': CHARS['‖'], Vert: CHARS['‖'], lVert: sym('‖', 'open'), rVert: sym('‖', 'close'), lvert: sym('|', 'open'), rvert: sym('|', 'close'),
   dagger: CHARS['†'], neg: CHARS['¬'], lnot: CHARS['¬'], sum: CHARS['∑'], prod: CHARS['∏'], int: CHARS['∫'],
+  sim: CHARS['∼'], simeq: CHARS['≃'], cong: CHARS['≅'], ast: CHARS['∗'], circ: CHARS['∘'], mp: CHARS['∓'], hbar: CHARS['ℏ'],
+  langle: CHARS['⟨'], rangle: CHARS['⟩'], succ: CHARS['≻'], prec: CHARS['≺'], succeq: CHARS['⪰'], preceq: CHARS['⪯'], top: CHARS['⊤'],
+  exists: CHARS['∃'], nexists: CHARS['∄'], subseteq: CHARS['⊆'], supseteq: CHARS['⊇'], subsetneq: CHARS['⊊'], supsetneq: CHARS['⊋'],
+  mapsto: CHARS['↦'], triangleq: CHARS['≜'], lfloor: CHARS['⌊'], rfloor: CHARS['⌋'], lceil: CHARS['⌈'], rceil: CHARS['⌉'], ni: CHARS['∋'],
+  setminus: CHARS['∖'], cup: CHARS['∪'], cap: CHARS['∩'], notin: CHARS['∉'], longrightarrow: CHARS['⟶'], longleftarrow: CHARS['⟵'],
+  Longrightarrow: CHARS['⟹'], Longleftarrow: CHARS['⟸'], implies: CHARS['⟹'], impliedby: CHARS['⟸'], longleftrightarrow: CHARS['⟷'],
+  hookrightarrow: CHARS['↪'], star: CHARS['⋆'], angle: CHARS['∠'], triangle: CHARS['△'], bigtriangleup: CHARS['△'], bigtriangledown: CHARS['▽'],
+  vdash: CHARS['⊢'], models: CHARS['⊨'], dashv: CHARS['⊣'], therefore: CHARS['∴'], because: CHARS['∵'], uplus: CHARS['⊎'], sqcap: CHARS['⊓'],
+  sqcup: CHARS['⊔'], circlearrowright: CHARS['↻'], circlearrowleft: CHARS['↺'], leadsto: CHARS['⇝'], ominus: CHARS['⊖'], oslash: CHARS['⊘'],
+  coloneqq: CHARS['≔'], nmid: CHARS['∤'], lesssim: CHARS['≲'], gtrsim: CHARS['≳'], nearrow: CHARS['↗'], searrow: CHARS['↘'], swarrow: CHARS['↙'],
+  nwarrow: CHARS['↖'], rightleftarrows: CHARS['⇄'], leftrightarrows: CHARS['⇆'], rightleftharpoons: CHARS['⇌'], multimap: CHARS['⊸'],
+  uparrow: CHARS['↑'], downarrow: CHARS['↓'], lbrack: CHARS['['], rbrack: CHARS[']'],
   '%': sym('%', 'ord'), '$': CHARS['$'], '#': sym('#', 'ord'), '&': sym('&', 'ord'), _: sym('_', 'ord'), '{': sym('{', 'open'), '}': sym('}', 'close'),
 };
 
@@ -368,7 +413,7 @@ const unsupported = (): never => {
 };
 
 /** bs: \boldsymbol and \bm (bold, letters keep their italic). */
-type Font = 'normal' | 'rm' | 'it' | 'bf' | 'bs';
+type Font = 'normal' | 'rm' | 'it' | 'bf' | 'bs' | 'cal' | 'bb' | 'frak';
 
 interface CharNucleus {
   kind: 'char';
@@ -489,10 +534,17 @@ class Parser {
         this.i++;
         atom.marks = (atom.marks ?? '') + '′';
       } else if (c === '^' && /^\^\s*(\*|\{\s*\*\s*\}|\\ast(?![A-Za-z])|\{\s*\\ast\s*\})/.test(this.s.slice(this.i))) {
-        // x^*, x^{*}, x^\ast: the text font's asterisk, which sits raised already (as Nature sets k*), at text size
-        if (atom.sup || atom.sub) unsupported();
+        // x^*, x^{*}, x^\ast: the text font's asterisk, which sits raised already (as Nature sets k*), at text size;
+        // with a subscript (x_1^*) a superscript ∗ stacked over it, as TeX does
+        if (atom.sup) unsupported();
         this.i += /^\^\s*(\*|\{\s*\*\s*\}|\\ast(?![A-Za-z])|\{\s*\\ast\s*\})/.exec(this.s.slice(this.i))![0].length;
-        atom.marks = (atom.marks ?? '') + '*';
+        if (atom.sub) atom.sup = [{ atom: { type: 'ord', nucleus: { kind: 'char', ch: '∗', italic: false, bold: false } } }];
+        else atom.marks = (atom.marks ?? '') + '*';
+      } else if (c === '_' && atom.marks?.endsWith('*') && !atom.sup && !atom.sub) {
+        // x^*_1: the asterisk becomes a superscript over the subscript that follows
+        atom.marks = atom.marks.slice(0, -1) || undefined;
+        if (atom.marks) unsupported();
+        atom.sup = [{ atom: { type: 'ord', nucleus: { kind: 'char', ch: '∗', italic: false, bold: false } } }];
       } else if (c === '^' || c === '_') {
         this.i++;
         const key = c === '^' ? 'sup' : 'sub';
@@ -554,14 +606,14 @@ class Parser {
         if (close) atoms.push({ atom: { type: 'close', nucleus: { kind: 'char', ch: close, italic: false, bold: false } } });
         return { atom: { type: 'inner', nucleus: { kind: 'list', atoms } } };
       }
-      // ^\circ, ^{\circ}: the degree sign (marksOf); \circ anywhere else is the ring operator, which no bundled font has
+      // ^\circ, ^{\circ}: the degree sign (marksOf); \circ anywhere else is the ring operator ∘ (Noto Sans Math)
       if (name === 'circ' && level > 0) return { atom: { type: 'ord', nucleus: { kind: 'char', ch: '°', italic: false, bold: false, circ: true } } };
       if (name in GREEK) return { atom: { type: 'ord', nucleus: letter(GREEK[name], font) } };
       if (name.startsWith('up') && name.slice(2) in GREEK && !isUpperGreek(GREEK[name.slice(2)]))
         return { atom: { type: 'ord', nucleus: { kind: 'char', ch: GREEK[name.slice(2)], italic: false, bold: font === 'bf' || font === 'bs' } } };
       if (name in COMMANDS) return { atom: symbolAtom(COMMANDS[name]) };
       if (OPERATORS.has(name)) return { atom: { type: 'op', nucleus: { kind: 'op', text: name } } };
-      const fonts: Record<string, Font> = { mathrm: 'rm', mathsf: 'rm', mathup: 'rm', mathit: 'it', mathbf: 'bf', boldsymbol: 'bs', bm: 'bs' };
+      const fonts: Record<string, Font> = { mathrm: 'rm', mathsf: 'rm', mathup: 'rm', mathit: 'it', mathbf: 'bf', boldsymbol: 'bs', bm: 'bs', mathcal: 'cal', mathscr: 'cal', mathbb: 'bb', mathfrak: 'frak' };
       if (name in fonts) {
         this.skipSpaces();
         if (this.peek() === '{') {
@@ -592,7 +644,13 @@ class Parser {
         const den = this.argument(level + 1, font);
         return { atom: { type: 'inner', nucleus: { kind: 'frac', num, den } } };
       }
-      if (name in SANS_ACCENTS) return { atom: { type: 'ord', nucleus: { kind: 'accent', base: this.argument(level, font), mark: name } } };
+      if (name in SANS_ACCENTS) {
+        const base = this.argument(level, font);
+        // \widehat, \widetilde, \overline over more than one letter: drawn wider than any glyph here
+        const single = base.length === 1 && 'atom' in base[0] && !base[0].atom.sub && !base[0].atom.sup && base[0].atom.nucleus.kind === 'char';
+        if ((name.startsWith('wide') || name === 'overline') && !single) unsupported();
+        return { atom: { type: 'ord', nucleus: { kind: 'accent', base, mark: name } } };
+      }
       if (name === 'sqrt') {
         this.skipSpaces();
         if (this.peek() === '[') unsupported(); // \sqrt[n]{…}: the index is not set here
@@ -606,6 +664,7 @@ class Parser {
     }
     this.i += c.length;
     if (/[A-Za-z]/.test(c) || isGreek(c)) return { atom: { type: 'ord', nucleus: letter(c, font) } };
+    if (/[0-9]/.test(c) && (font === 'cal' || font === 'bb' || font === 'frak')) return { atom: { type: 'ord', nucleus: letter(c, font) } };
     if (/[0-9]/.test(c)) return { atom: { type: 'ord', nucleus: { kind: 'char', ch: c, italic: font === 'it', bold: font === 'bf' || font === 'bs' } } };
     if (c in CHARS) return { atom: symbolAtom(CHARS[c]) };
     return unsupported(); // %, &, #, *, ", @, \\, Chinese and other characters MathJax treats otherwise
@@ -638,7 +697,23 @@ function symbolAtom(s: Sym): Atom {
 }
 
 /** A letter in a font context. */
+/** \mathcal, \mathbb, \mathfrak: Unicode's mathematical script, double-struck and fraktur letters (Noto Sans Math). */
+const ALPHABETS: Record<'cal' | 'bb' | 'frak', { upper: number; lower: number; digits?: number; holes: Record<string, string> }> = {
+  cal: { upper: 0x1d49c, lower: 0x1d4b6, holes: { B: 'ℬ', E: 'ℰ', F: 'ℱ', H: 'ℋ', I: 'ℐ', L: 'ℒ', M: 'ℳ', R: 'ℛ', e: 'ℯ', g: 'ℊ', o: 'ℴ' } },
+  bb: { upper: 0x1d538, lower: 0x1d552, digits: 0x1d7d8, holes: { C: 'ℂ', H: 'ℍ', N: 'ℕ', P: 'ℙ', Q: 'ℚ', R: 'ℝ', Z: 'ℤ' } },
+  frak: { upper: 0x1d504, lower: 0x1d51e, holes: { C: 'ℭ', H: 'ℌ', I: 'ℑ', R: 'ℜ', Z: 'ℨ' } },
+};
+function alphabetChar(ch: string, font: 'cal' | 'bb' | 'frak'): string {
+  const A = ALPHABETS[font];
+  if (A.holes[ch]) return A.holes[ch];
+  if (/[A-Z]/.test(ch)) return String.fromCodePoint(A.upper + ch.charCodeAt(0) - 65);
+  if (/[a-z]/.test(ch)) return String.fromCodePoint(A.lower + ch.charCodeAt(0) - 97);
+  if (/[0-9]/.test(ch) && A.digits) return String.fromCodePoint(A.digits + ch.charCodeAt(0) - 48);
+  return unsupported(); // Greek, or digits in script and fraktur: MathJax's own
+}
+
 function letter(ch: string, font: Font): CharNucleus {
+  if (font === 'cal' || font === 'bb' || font === 'frak') return { kind: 'char', ch: alphabetChar(ch, font), italic: false, bold: false };
   if (font === 'bf' && isGreek(ch) && !isUpperGreek(ch)) unsupported(); // TeX leaves lower-case Greek alone in \mathbf; MathJax does not
   // \boldsymbol: the letter as it would be without it (italic Latin and lower-case Greek), in bold
   const italic = font === 'it' || ((font === 'normal' || font === 'bs') && !isUpperGreek(ch));

@@ -15,7 +15,7 @@ import type { DiagramAsset } from '../core/diagram/types';
 import { staticSubset } from './static-font';
 import { fromSI, fromSIDelta } from '../core/expr';
 import { siText } from '../core/expr/format';
-import { colourAudit, offPage, iconAudit, imageAudit, seriesRelations, markersOf } from '../core/diagram/audit';
+import { colourAudit, layoutNotes, offPage, iconAudit, imageAudit, seriesRelations, markersOf } from '../core/diagram/audit';
 
 /** Object id → type, for the colour audit. */
 export const kindsOf = (asset: DiagramAsset) => Object.fromEntries(Object.entries(asset.objects ?? {}).map(([k, o]) => [k, (o as { type: string }).type]));
@@ -144,7 +144,7 @@ export async function renderFigures(options: {
       svgText: scene ? sceneToSvg(scene, { ...meta, text: 'font', head: await fontFaceRules(scene), fontName: staticName }) : '',
       errors,
       warnings,
-      suggestions: scene ? [...(compiled.notes ?? []), ...(compiled.layout?.notes ?? []), ...offPage(scene), ...imageAudit(scene), ...colourAudit(scene, kindsOf(compiled.asset), seriesRelations(compiled.asset), markersOf(compiled.asset)), ...iconNotes.filter((x) => !x.includes('相同方式共享'))] : [],
+      suggestions: scene ? [...(compiled.notes ?? []), ...(compiled.layout?.notes ?? []), ...offPage(scene), ...layoutNotes(scene, compiled.asset), ...imageAudit(scene), ...colourAudit(scene, kindsOf(compiled.asset), seriesRelations(compiled.asset), markersOf(compiled.asset)), ...iconNotes.filter((x) => !x.includes('相同方式共享'))] : [],
       checks: scene?.checks ?? [],
     });
   }

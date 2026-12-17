@@ -1,12 +1,13 @@
 /**
- * reelgraph figure [id ...] [--format svg,pdf,png] [--out figures] [--dpi 600] [--at 0] [--strict]
+ * reelgraph figure [id ...] [--format svg,pdf,png] [--out figures] [--dpi 600] [--at 0] [--strict] [--draft]
  *
  * Exports the project's diagrams as static figures:
  * - SVG: text and formulas as outlines, so the file looks the same everywhere.
  * - PDF: vector, text kept as text with the bundled fonts embedded (journals such
  *   as Nature ask that text is not outlined); formulas are outlines.
  * - PNG: at the given dpi.
- * Checks and journal presets are reported; with --strict a failure writes nothing.
+ * Checks and journal presets are reported; with --strict a failure writes nothing. With --draft a figure with
+ * objects that cannot be drawn is still written, without them, as <id>-draft (to look at while fixing it).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -179,7 +180,7 @@ export async function writeFigures(figures, { outDir, formats = ['svg', 'pdf'], 
 }
 
 /** `reelgraph figure` */
-export async function runFigure({ projectDir, ids = [], format = 'svg,pdf', out = 'figures', dpi = 600, at, strict = false }) {
+export async function runFigure({ projectDir, ids = [], format = 'svg,pdf', out = 'figures', dpi = 600, at, strict = false, draft = false }) {
   const formats = String(format)
     .split(',')
     .map((s) => s.trim())
@@ -196,10 +197,13 @@ export async function runFigure({ projectDir, ids = [], format = 'svg,pdf', out 
     for (const s of f.suggestions ?? []) console.log(`· ${f.id}（建议）：${s}`);
     if (f.errors.length || (strict && f.warnings.length)) failed = true;
   }
-  if (failed) {
-    throw new Error(strict ? '有检查未通过（--strict），没有写出文件' : '有图示无法绘制，没有写出文件');
+  // --draft: what can be drawn is written, as <id>-draft, the objects that failed left out
+  const drafts = draft ? figures.filter((f) => f.errors.length && f.svgOutline).map((f) => ({ ...f, id: `${f.id}-draft`, errors: [] })) : [];
+  if (failed && !drafts.length) {
+    throw new Error(strict ? '有检查未通过（--strict），没有写出文件' : `有图示无法绘制，没有写出文件${draft ? '' : '（加 --draft 可以先导出画得出来的部分）'}`);
   }
-  const files = await writeFigures(figures.filter((f) => !f.errors.length), { outDir: path.resolve(projectDir, out), formats, dpi });
+  const files = await writeFigures([...figures.filter((f) => !f.errors.length && !(strict && f.warnings.length)), ...drafts], { outDir: path.resolve(projectDir, out), formats, dpi });
   for (const file of files) console.log(file);
+  if (drafts.length) throw new Error(`有图示无法完整绘制，只写出了草图（缺少画不出来的对象）：${drafts.map((f) => f.id).join('、')}`);
   return { figures, files };
 }

@@ -51,11 +51,13 @@ Pick the layout from the kind:
 | NeurIPS, ICLR (single column) | 139.7 mm (5.5 in) | — |
 | ACL, EMNLP, NAACL | 160 mm | 77 mm |
 | AAAI | 177.2–177.8 mm (6.975–7 in) | 83.82 mm (3.3 in) |
+| ACM sigconf (KDD, SIGIR, WWW, CHI) | 177.94 mm (506.3 pt) | 84.75 mm (241.1 pt) |
 
-Sources: the CVPR author kit and ICML/ICLR/NeurIPS, *ACL and AAAI formatting instructions. Set the
-matching `preset` (`cvpr-double`, `cvpr-single`, `icml-double`, `icml-single`, `neurips`, `acl-double`,
-`acl-single`, `aaai-double`, `aaai-single`): the export then checks width and height. No conference
-gives figure text sizes, so keep to the sizes below yourself.
+Sources: the CVPR author kit and ICML/ICLR/NeurIPS, *ACL and AAAI formatting instructions, and the acmart
+class (sigconf geometry). Set the matching `preset` (`cvpr-double`, `cvpr-single`, `icml-double`, `icml-single`,
+`neurips`, `acl-double`, `acl-single`, `aaai-double`, `aaai-single`, `acm-double`, `acm-single`): the export then
+checks width and height. No conference gives figure text sizes, so keep to the sizes below yourself (`check`
+suggests where an object's text is all under 5 pt).
 
 - Height: the targets are wide, median width:height 2.1 (10–90 %: 1.15–2.9). A full-width overview
   is usually 55–90 mm tall.
@@ -142,21 +144,34 @@ All of these pass `check`; the full code is in `main-figure-examples.md`.
   boxes in one column goes out 3 mm to the right and back. A straight connector or a hand-drawn line
   along an outline in a like colour fails the check (`自动的连线贴边检查`); move it off the outline.
 - **Skip / residual connection**: `connector({ from: 'x', to: 'add', route: 'over' })` goes up out of x, 3 mm
-  (`clearance`) above every box between, and down into the target. `route: 'curve'` for a curved link (`bend` mm
-  for one bow); `to: ['e1', 'e2', 'e3']` fans one connector out to several boxes; `shift: 1.2` separates a pair
-  running both ways. `polyline({ points, arrow: 'end' })` for any other path.
+  (`clearance`) above every box in its way (a row further up is left alone), and down into the target. `route:
+  'curve'` for a curved link (`bend` mm for one bow); `to: ['e1', 'e2', 'e3']` fans one connector out to several boxes
+  (a trunk splitting `via` of the way); `shift: 1.2` separates a pair running both ways (straight or elbow); `via: 0.3`
+  moves an elbow's turn. A box's own repeat: `connector({ from: 'blk', to: 'blk', side: 'right', text: '×N' })`.
+- **Any other path**: `polyline({ points, arrow: 'end' })` whose points come from anchors, never typed coordinates:
+  `['enc.top', ['enc.center', 'head.top - 3 mm'], ['head.center', 'head.top - 3 mm'], 'head.top']` takes each point's x
+  from one anchor and y from another, so the path stays on the boxes when they move. A connector also ends on a
+  label, a brace, a table or a plot frame (by name).
+- **Text on an arrow**: `text` with `textAt: 0.3` (of the route's length) and `textSide: 'above'`; or a `label` with
+  `background: 'white'` set on the line.
 - **Link between panels** (weights reused, features passed on): a dashed `polyline` above the boxes
   and a short `connector` into the target, with a small gray `label` on the horizontal part, inside
   one panel (text across a panel edge fails the collision check).
-- **Outcome marks**: ✓ ✗ ✔ ✘ ❌ ✅ ★ ① ② ③ → ⇒ ⋯ ⋮ all draw; colour and weight inline: `'<color green><b>✓</b>
-  grounded</color> answer'`. `⊖ ↻` and emoji other than ❄ 🔥 ⚡ 🔒 are not available (the export stops on them).
+- **Outcome marks**: ✓ ✗ ✔ ✘ ❌ ✅ ★ ⓪ ① ② ③ Ⅱ ☺ ☹ ↻ → ⇒ ⋯ ⋮ all draw; colour, weight, underline and highlight
+  inline: `'<color green><b>✓</b> grounded</color> answer'`, `'Match <u><i>jointly</i></u>'`, `'<mark yellow>new</mark>'`.
+  Emoji other than ❄ 🔥 ⚡ 🔒 are not available (the export stops on them).
 - **Frozen / trainable**: '❄' and '🔥' in the module's text (`'Encoder ❄'`, `'<color #D55E00>LoRA 🔥</color>'`),
   or the colour and edge of the box; explain them in the key either way.
-- **Formulas**: `$L_{\mathrm{rec}}$`, `$\hat{y}$`, `$\sum_i x_i$`, `$\boldsymbol{\theta}$`, `⊕ ⊗ ∀ ⇒`,
-  `$\|x\|$` and `\left(x\right)` are set in the text font. `\mathcal`, `\mathbb`, `\mathfrak`, `\mathtt`,
-  `\succ`, `\exists`, `\mapsto`, `\Big` and `\left` around a fraction work, but switch the whole formula
-  to the serif TeX font; write `L` or a word instead where the paper allows. Symbols outside the
-  formula fonts (Cyrillic, for one) stop the figure with a message naming them.
+- **Formulas**: `$\mathcal{L}_{\mathrm{rec}}$`, `$z \sim \mathcal{N}(0, I)$`, `$W \in \mathbb{R}^{d \times k}$`,
+  `$\hat{y}$`, `$x_1^*$`, `$\sum_i x_i$`, `$\boldsymbol{\theta}$`, `$C \subseteq \exists R.D$`, `$f \circ g$`,
+  `$\langle q, k \rangle$`, `$\|x\|$` and `\left(x\right)` are set in the text font. `\mathtt`, `\Big`, `\left`
+  around a fraction and `\widehat` over several letters switch the formula to the serif TeX font. Symbols
+  outside the formula fonts (Cyrillic, for one) stop the figure with a message naming them.
+- **Tensors and feature maps**: `node({ …, depth: 4 })` (a block), `tokens({ …, depth: 1.5 })` or `stack: 3` (a batch),
+  `matrix({ …, depth: 2, highlight: ['r1c1'] })`; a `brace` from 'tok.bottomLeft1' to 'tok.bottomRight3' spans boxes.
+- **Small pictures that are not data**: `sparkline({ at, size: [16, 6], fn: 'exp(-2 * x) * sin(20 * x)' })` (a signal),
+  `kind: 'bars'` with `values` (a distribution), `kind: 'area'`; `neurons({ sizes: [3, 5, 2] })` (an MLP);
+  `ellipse({ rx, ry, rotate })`. Say in the caption that such shapes are schematic.
 - **Images and samples** (photos, generated samples, point clouds): the author's own files through
   `images` + `imageFrame` + `picture`. Never draw a fake sample; a gray `node` saying "image" is only
   for a draft and must be named in your reply.

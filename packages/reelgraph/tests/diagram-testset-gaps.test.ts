@@ -360,6 +360,15 @@ describe('second round (t2) bugs', () => {
     const s = buildFigure(c);
     const notes = layoutNotes(s, c.asset).join('\n');
     expect(notes).toMatch(/k 的箭头尖落在 b 的框里面/);
+    // a line drawn wholly inside a panel (a node behind its contents) is not pointing into it
+    const c2 = compile({
+      objects: {
+        panel: node({ frame: 's', at: [60, 35], text: ' ', width: 100, height: 50, fill: '#F4F4F4' }),
+        k: polyline({ frame: 's', points: [[20, 30], [40, 30]], arrow: 'end' }),
+      },
+    });
+    await prepareDiagram(c2);
+    expect(layoutNotes(buildFigure(c2), c2.asset).join('\n')).not.toMatch(/箭头尖/);
     expect(notes).toMatch(/a 和 t 的框互相压住|t 和 a 的框互相压住/);
   });
   it('\\widehat over one bold letter stays in the text font; the first failure leads the errors', async () => {

@@ -1083,12 +1083,19 @@ export function layoutNotes(scene: Scene, written: DiagramAsset): string[] {
     if (!['connector', 'line', 'polyline', 'arrow', 'arc'].includes(o.type ?? '') || o.overlap === true) continue;
     const arrow = (o.arrow as string | undefined) ?? (o.type === 'connector' || o.type === 'arrow' ? 'end' : undefined);
     if (!arrow || arrow === 'none') continue;
-    const tips = [arrow === 'end' || arrow === 'both' ? scene.anchors[`${id}.end`] : null, arrow === 'start' || arrow === 'both' ? scene.anchors[`${id}.start`] : null];
-    for (const tip of tips) {
+    const startAt = scene.anchors[`${id}.start`];
+    const endAt = scene.anchors[`${id}.end`];
+    const tips: [[number, number] | undefined, [number, number] | undefined][] = [
+      [arrow === 'end' || arrow === 'both' ? endAt : undefined, startAt],
+      [arrow === 'start' || arrow === 'both' ? startAt : undefined, endAt],
+    ];
+    for (const [tip, other] of tips) {
       if (!tip) continue;
       for (const [bid, b] of boxes) {
         // icons have ink of any shape: an arrow may point into their box
         if (baseOf(bid) === id || objectOf(bid)?.type === 'icon') continue;
+        // a line wholly inside a box (a panel drawn as a node behind its contents) is on it, not into it
+        if (other && other[0] > b.x0 && other[0] < b.x1 && other[1] > b.y0 && other[1] < b.y1) continue;
         if (Math.min(tip[0] - b.x0, b.x1 - tip[0], tip[1] - b.y0, b.y1 - tip[1]) <= 0.5) continue;
         // inside the shape as drawn (a circle node's outline, not its box), more than 0.5 mm from its edge
         const outline = scene.items

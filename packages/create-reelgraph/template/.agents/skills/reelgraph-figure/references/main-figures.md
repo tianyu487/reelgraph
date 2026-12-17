@@ -54,7 +54,7 @@ Pick the layout from the kind:
 | ACM sigconf (KDD, SIGIR, WWW, CHI) | 177.94 mm (506.3 pt) | 84.75 mm (241.1 pt) |
 
 Sources: the CVPR author kit and ICML/ICLR/NeurIPS, *ACL and AAAI formatting instructions, and the acmart
-class (sigconf geometry). Set the matching `preset` (`cvpr-double`, `cvpr-single`, `icml-double`, `icml-single`,
+class (sigconf as compiled: 506.295 pt × 626 pt, columns 241.147 pt). Set the matching `preset` (`cvpr-double`, `cvpr-single`, `icml-double`, `icml-single`,
 `neurips`, `acl-double`, `acl-single`, `aaai-double`, `aaai-single`, `acm-double`, `acm-single`): the export then
 checks width and height. No conference gives figure text sizes, so keep to the sizes below yourself (`check`
 suggests where an object's text is all under 5 pt).

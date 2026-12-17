@@ -122,7 +122,7 @@ const AAAI: Source[] = [
   { title: 'AAAI 2026 Press Formatting Instructions for Authors Using LaTeX (columns 3.3 in with a 0.375 in gutter; margins 0.75 in, bottom 1.25 in)', url: 'https://www.overleaf.com/latex/templates/aaai-2026-press-formatting-instructions-for-authors-using-latex/qnpmwrzmddjj', checked: CHECKED_3 },
 ];
 const ACM: Source[] = [
-  { title: 'acmart document class v2.22 (2026/11/24), acmart.dtx: sigconf geometry (paper 8.5 × 11 in, top 57 pt, bottom 73 pt, inner and outer 54 pt, columnsep 2pc)', url: 'https://github.com/borisveytsman/acmart/blob/master/acmart.dtx', checked: CHECKED_3 },
+  { title: 'acmart document class v2.22 (2026/11/24), acmart.dtx: sigconf geometry (paper 8.5 × 11 in, top 57 pt, bottom 73 pt, inner and outer 54 pt, columnsep 2pc); \\textwidth 506.295 pt, \\columnwidth 241.147 pt, \\textheight 626 pt as compiled with pdfTeX', url: 'https://github.com/borisveytsman/acmart/blob/master/acmart.dtx', checked: CHECKED_3 },
 ];
 
 export const PRESETS: Record<string, Preset> = {
@@ -142,10 +142,10 @@ export const PRESETS: Record<string, Preset> = {
   'aaai-single': { name: 'AAAI 单栏', width: 3.3 * IN, maxHeight: 9 * IN, sources: AAAI },
   'aaai-double': { name: 'AAAI 双栏', width: [6.975 * IN, 7 * IN], maxHeight: 9 * IN, sources: AAAI },
   // ACM sigconf (KDD, SIGIR, CHI, WWW, …; acmart): US letter, inner and outer margins 54 pt, columns 2pc apart, so a
-  // text width of 506.3 pt (177.94 mm) and columns of 241.1 pt (84.75 mm). Height: what lies between the top and
-  // bottom margins (57 pt, 73 pt), 233.71 mm, running head and foot included: an upper bound, the text block is shorter
-  'acm-single': { name: 'ACM 单栏', width: 84.75, maxHeight: 233.71, sources: ACM },
-  'acm-double': { name: 'ACM 双栏', width: 177.94, maxHeight: 233.71, sources: ACM },
+  // text width of 506.295 pt (177.94 mm) and columns of 241.147 pt (84.75 mm); text height 626 pt (220.01 mm), as
+  // pdfTeX reports \textwidth, \columnwidth and \textheight for \documentclass[sigconf]{acmart} v2.22
+  'acm-single': { name: 'ACM 单栏', width: 84.75, maxHeight: 220.01, sources: ACM },
+  'acm-double': { name: 'ACM 双栏', width: 177.94, maxHeight: 220.01, sources: ACM },
   'nature-single': { name: 'Nature 单栏', width: 89, ...nature },
   'nature-1.5': { name: 'Nature 一栏半', width: [120, 136], ...nature },
   'nature-double': { name: 'Nature 双栏', width: 183, ...nature },

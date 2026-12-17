@@ -270,9 +270,13 @@ describe('layout notes', () => {
 });
 
 describe('ACM presets', () => {
-  it('sigconf: text width 506.3 pt, columns 241.1 pt (acmart geometry)', () => {
-    const tw = 8.5 * 25.4 - (2 * 54 * 25.4) / 72.27;
+  it('sigconf: text width 506.295 pt, columns 241.147 pt, height 626 pt (acmart v2.22 as compiled)', () => {
+    const pt = 25.4 / 72.27;
+    const tw = 8.5 * 25.4 - 2 * 54 * pt;
+    close(tw, 506.295 * pt, 1e-3);
     close(PRESETS['acm-double'].width as number, tw, 0.006);
-    close(PRESETS['acm-single'].width as number, (tw - (24 * 25.4) / 72.27) / 2, 0.006);
+    close(PRESETS['acm-single'].width as number, 241.14749 * pt, 0.006);
+    close(PRESETS['acm-double'].maxHeight as number, 626 * pt, 0.006);
+    close(PRESETS['acm-single'].maxHeight as number, 626 * pt, 0.006);
   });
 });

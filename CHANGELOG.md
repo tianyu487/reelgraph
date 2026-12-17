@@ -9,7 +9,7 @@
 - 示意部件：`ellipse`、`sparkline`（示意的曲线、小柱、面积）、`neurons`（全连接层）；节点、tokens、matrix 的立体厚度 `depth`；tokens `stack`；matrix `highlight` 和各列各行的边角锚点；tokens 每格的角点锚点（brace 可以跨格子）；brace `upright`；圆和椭圆半径写 mm 时不要求等比坐标系；坐标轴 `ticks: []` 只留标题。
 - 文字：`<u>` 下划线、`<mark 颜色>` 高亮；label `background` 底色块；分组框随标题加宽。
 - 检查：分组框互相压住（自动的分组重叠检查，−6）；建议项：对象文字全部小于 5 pt、连线从不相干的框中间穿过。
-- 会议预设：`acm-single`、`acm-double`（acmart sigconf）。
+- 会议预设：`acm-single`、`acm-double`（acmart v2.22 sigconf，用 pdfTeX 编译读出：版心 506.295 × 626 pt，单栏 241.147 pt）。
 - `reelgraph figure --draft`：有对象画不出来时仍导出其余部分为 `<id>-draft`，命令照样以失败退出。
 - Bug：arc 的 `arrow` 被静默忽略；tokens 把 `$S_1$` 里的 `_1` 换成下标字符导致公式出错；表格单元格写 `\n` 时报错误导（现在说明一格只能一行）；锚点偏移 `- (x, y)` 改为报错。
 

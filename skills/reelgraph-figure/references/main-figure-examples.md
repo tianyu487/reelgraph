@@ -1,6 +1,8 @@
 # Main figure examples
 
-Three figures that follow `main-figures.md`. Each passes `npx reelgraph check` and the type check
+Four figures that follow `main-figures.md`. The first three draw trapezoids, stacks, token rows and dashed
+groups from plain shapes; the last uses the built-in forms (`shape: 'trapezoid'`, `stack`, `group`,
+`arrange`, `route: 'under'`, built-in icons, ❄ 🔥) that do the same with less code. Prefer the built-in forms. Each passes `npx reelgraph check` and the type check
 as written; copy the patterns, not the content (the method and its names are made up for the example).
 Register a figure in `video.tsx` (`assets: { exMethod }`) before `check` or `figure` can find it.
 
@@ -149,6 +151,44 @@ export const exGroup = diagram({
     gt: label({ frame: 's', at: [30, 5], text: 'Retrieval', anchor: 'middle', baseline: 'middle', weight: 700 }),
     a: node({ frame: 's', at: [17, 15], text: 'query', shape: 'round', width: 16, height: 6.5, fill: '#DCE8F5', stroke: '#4A7AB0', lineWidth: 0.5 }),
     b: node({ frame: 's', after: 'a', gap: 10, text: 'retriever', shape: 'round', width: 16, height: 6.5, fill: '#DCE8F5', stroke: '#4A7AB0', lineWidth: 0.5 }),
+  },
+});
+```
+
+## Built-in forms (full width, CVPR)
+
+An image through a frozen encoder and N trained adapter blocks with a residual connection, a frozen LLM
+and the answer: one `arrange` places the row, `group` boxes the vision branch, `route: 'under'` draws the
+residual connection, and the conference `preset` checks the size.
+
+```ts
+import { arrange, connector, diagram, group, icon, label, node, tokens } from 'reelgraph/diagram';
+
+const FROZEN = { fill: '#DCE8F5', stroke: '#4A7AB0' };
+const TRAIN = { fill: '#FBE3D2', stroke: '#C8642B' };
+
+export const exNew = diagram({
+  label: 'Adapter tuning with a frozen encoder (built-in shapes, groups and arrangements)',
+  alt: 'An image passes a frozen encoder; its tokens go through N trained adapter blocks with a residual connection into a frozen LLM that writes the answer.',
+  size: { width: 174.625, height: 28, unit: 'mm' },
+  preset: 'cvpr-double',
+  style: { textSize: 7 },
+  objects: {
+    img: icon({ icon: 'image', width: 7, text: 'Image', size: 6.5 }),
+    enc: node({ text: 'Encoder ❄', shape: 'trapezoid', taper: 'right', ...FROZEN }),
+    ada: node({ text: '<b>Adapter</b> 🔥', stack: 3, ...TRAIN }),
+    add: node({ text: '⊕', shape: 'circle' }),
+    llm: node({ text: 'LLM ❄', width: 18, height: 12, ...FROZEN }),
+    ans: icon({ icon: 'chat', width: 7, text: 'Answer', size: 6.5 }),
+    row: arrange({ items: ['img', 'enc', 'ada', 'add', 'llm', 'ans'], at: ['6 mm', '15 mm'], origin: 'left', gap: 14 }),
+    n: label({ at: 'ada.topRight + (3 mm, -2 mm)', text: '×N', baseline: 'bottom' }),
+    model: group({ members: ['enc', 'ada', 'add'], text: 'Vision branch', textAt: 'aboveLeft', padding: 4.5 }),
+    c1: connector({ from: 'img', to: 'enc' }),
+    c2: connector({ from: 'enc', to: 'ada' }),
+    c3: connector({ from: 'ada', to: 'add' }),
+    c4: connector({ from: 'add', to: 'llm' }),
+    c5: connector({ from: 'llm', to: 'ans' }),
+    skip: connector({ from: 'enc', to: 'add', route: 'under', clearance: 2, text: 'residual', size: 6 }),
   },
 });
 ```

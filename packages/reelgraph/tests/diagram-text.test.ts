@@ -45,7 +45,7 @@ describe('italic and special characters', () => {
     // the upright run starts where the italic one ends
     expect(runs[1].transform).toContain(`translate(${Number((10 + it.width).toFixed(4))}`.slice(0, 14));
     expect(s.texts!.find((t) => t.id === 't')!.content).toBe('E. coli K-12');
-    expect(errorsOf({ t: label({ at: ['10 mm', '70 mm'], text: '<i>E. coli' }) })).toMatch(/<i> 和 <\/i> 应成对出现/);
+    expect(errorsOf({ t: label({ at: ['10 mm', '70 mm'], text: '<i>E. coli' }) })).toMatch(/<i> 没有写结束标记 <\/i>/);
   });
 
   it('‰ is drawn (from Noto Sans SC: the Arimo file that claims it has no outline for it)', async () => {

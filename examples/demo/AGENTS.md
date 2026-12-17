@@ -251,7 +251,9 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   text: 'n = {n}' })` writes counts or means per group; `significance({ …, rotate: 90 })` turns long P values.
   `stats: { peak: { data, column, stat: 'max' } }` (also min, mean, median, sd, n, sum, argmax/argmin with `at`) makes
   a quantity for text and expressions: never type a maximum or a count by hand.
-- Text, insets and letters: `<i>E. coli</i>` sets a run in italic (species and gene names; tags must pair).
+- Text, insets and letters: `<i>E. coli</i>` sets a run in italic (species and gene names), `<b>Ours</b>` in bold,
+  `<color red>+3.2</color>` in a colour (tags must pair and nest; they carry across '\n'). ✗ ✘ ✕ ❌ ✔ ✅ ❄ 🔥 ⚙ ⚡ 🔒 🔓 ⋮ ► ⏵ ⏸
+  ☐ ☑ ☒ ⟶ are drawn from outlines of their own (the fonts lack them) in the text colour.
   `label` and category names take '\n' for more lines; `label({ …, rotate: 90 })` turns text counter-clockwise.
   A label of several lines is centred on `at` vertically unless `baseline: 'top'` (first line's top at `at`) or
   `'bottom'` is given. `directLabels({ …, gap: 3 })` moves names away from the curve ends when they meet the box edge.
@@ -349,11 +351,28 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   takes the first of eight directions (and then longer arrows) where note and arrow cross no line or text drawn
   before it, so declare callouts after the curves and labels they must avoid. Give `dir: 'ne'` etc. to fix it.
 - Schematics: flowcharts are `node({ at: [x, y] or after/before/below/above: 'other', gap, text: 'line 1\nline 2',
-  shape: 'round' | 'rect' | 'ellipse' | 'pill' })` (sized to its text; anchors center, left, right, top, bottom, corners)
-  and `connector({ from: 'a', to: 'b', route: 'straight' | 'elbow' | 'corner', arrow, text, dash })` (outline to outline;
-  `elbow` runs level where the boxes share some height, else turns twice half way; `corner` bends once into the
-  target's top or bottom). Chain nodes with `after`
-  rather than typing coordinates. Timelines go in a frame whose x is time (`x: { range: ['0 week', '24 week'] }`;
+  shape: 'round' | 'rect' | 'ellipse' | 'pill' | 'circle' | 'trapezoid' | 'cylinder' | 'arrow' })` (sized to its text;
+  anchors center, left, right, top, bottom, corners; `origin: 'bottomLeft'` puts that corner at `at`; with `after`
+  etc. `align: 'top'` lines up tops and `step` sets the distance between centres instead of `gap`). `circle` is an
+  operator node (⊕), `trapezoid` an encoder or decoder (`taper: 'right' | 'left' | 'up' | 'down'`, `narrow: 0.6`),
+  `cylinder` a database, `arrow` a block arrow; `stack: 3` draws two copies behind it (N layers; write '×N' with a
+  label at 'k.right + 2 mm'). `connector({ from: 'a', to: 'b', route, arrow, text, dash })` joins outline to outline:
+  `route` 'straight' (default; `shift: 1.2` moves it sideways, for a pair one each way), 'elbow' (level where the
+  boxes share some height, else turns twice half way; 'c.right' to 'd.right' loops out), 'corner' (one bend into
+  the target's top or bottom), 'curve' (an S-curve out of the facing sides, or `bend: 5` mm for one bow), 'over' /
+  'under' (a skip or residual connection out of the tops, `clearance` mm above every box between, into the other's
+  top). `to: ['e1', 'e2', 'e3']` fans out from one trunk (or `from: [...]` fans in); `text` may have '\n'.
+  `polyline({ points, arrow: 'end' })` takes arrow heads. Any anchor can be moved: 'a.right + 2 mm' (out of that
+  side; '- 2 mm' in), 'a.topRight + (1 mm, -2 mm)' (page mm, y down).
+  `group({ members: ['enc', 'dec'], text: 'Vision encoder', textAt: 'topLeft', padding: 3, fill })` boxes other
+  objects (groups too), drawn beneath them, gray dashed by default (`dash: false` solid); connectors reach it.
+  `arrange({ items: ['a', 'b', 'c'], at, origin: 'left', gap: 6 | step, dir: 'row' | 'column', align })` places
+  nodes and icons evenly (they must not be placed otherwise) and has a box's anchors around them.
+  `tokens({ at, items: ['[CLS]', 'The', { text: '[MASK]', fill: 'orange' }] })` or `tokens({ at, count: 6, text:
+  'x_{#}', ellipsis: 4 })` draws a token row (`dir: 'column'`, `box: [w, h]`, `gap`, `fills`; anchors `c0`, `top0`,
+  `bottom0`, … per box). `matrix({ at, rows: ['1000', '1100'], colors: { 1: 'blue', 0: '#eeeeee' }, cell: 3 })`
+  draws a mask or grid of categories (`values` lists, `text: true`, `rowLabels`, `colLabels`; anchors `r0c0`, …).
+  Chain nodes with `after` or `arrange` rather than typing coordinates. Timelines go in a frame whose x is time (`x: { range: ['0 week', '24 week'] }`;
   units `s`, `min`, `h`, `d`, `week`, no months or years): `intervals({ frame, items: [{ from, to, text, fill }] })`
   draws periods (text inside when it fits), `events({ frame, items: [{ at, text }] })` marks moments (labels that
   would overlap go up a row). A time outside the axis is an error.
@@ -363,6 +382,10 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   `import mouseSvg from './icons/mouse.svg?raw'`, `icons: { mouse: svgIcon(mouseSvg, { title, license, author,
   source, crop }) }`. Draw it with `icon({ icon: 'mouse', at: [x, y], origin: 'bottomLeft', width: 20, text: 'name' })`
   (or `after: 'other', gap, align: 'bottom'` to chain; `text` goes under it). `connector` joins icons like nodes.
+  Built-in line icons need no declaration or credit: `icon({ icon: 'database', stroke: 'blue', … })` with database,
+  document, image, text, chat, user, users, robot, model, layers, network, brain, gear, search, lightbulb, globe, cloud,
+  server, chart, code, camera, video, audio, microphone, table, folder, check, cross, warning, star, snowflake, fire,
+  lock, filter, clock, tag, link, eye, play, target, tool, web, phone, car, arm, molecule, dna.
   Never draw an icon yourself, copy SVG from elsewhere, or change `license`/`author`: they are what the credit says.
   An icon with text, bitmaps or filters is refused (choose another). CC BY, MIT and BSD icons need a credit:
   `{icons:credit}` in a label writes it (or put the line `reelgraph figure` suggests in the legend); prefer CC0.
@@ -416,7 +439,10 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   keyframes). It reports failures with the parameter values or the time; fix the ranges or the figure.
 - `preset: 'nature-single'` (also `nature-1.5`, `nature-double`, `science-1/2` (Science's 2025 guide),
   `science-legacy-1/2/3`, `cell-single/1.5/double`, `elsevier-single/1.5/double`, `ieee-single/double`) checks
-  width, height, text sizes, the number of sizes, line widths and panel letters on export. Panel letters
+  width, height, text sizes, the number of sizes, line widths and panel letters on export. Conference presets
+  (`neurips`, `icml-single/double`, `cvpr-single/double` (also ICCV), `acl-single/double` (EMNLP, NAACL),
+  `aaai-single/double`) check width and height against the author kit; none of them sets figure text sizes.
+  `panelLabels({ of, format: '(a)', titles: ['Pretraining', 'Fine-tuning'] })` writes a title after each letter. Panel letters
   follow the journal: Nature `a` 8 pt bold (the default); Science `format: 'A', size: 10`; Cell `format: 'A'`.
 - Every figure also gets two automatic audits. Text collisions are a check (`自动的文字碰撞检查`): text
   crossed by another object's lines, overlapping other text, or leaving the page fails. Move the text or

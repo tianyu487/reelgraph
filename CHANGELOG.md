@@ -30,6 +30,18 @@
 - 图例里 `{ of: 'bars', group: 'a' }` 指向 `summary({ bars: true })` 或箱线图时，样本画成该组填充色的色块（原来是一条黑线）；不存在的组报错。`of` 没有分组、`with` 指向分组对象时，按 `group` 取对应的那一组。
 - AGENTS.md 写明 `label` 默认以左端定位（`anchor: 'start'`），以及 `repeat` 步长和色标单位的规则。
 
+### 主图（示意图）缺的功能：高、中优先级
+
+- 分组容器 `group`：按组员的框自动算外框（`padding`），画在组员下面，带标题（框内左上等位置，或框外上方）、默认灰色虚线，可以嵌套；`connector` 和 `after`/`below` 能连到组。
+- 排列与锚点：`arrange` 把框和图标排成等距的一行或一列（`gap` 或中心距 `step`，`align` 对齐顶边等），自己也有外框锚点；`node` 支持 `origin`、`align`、`step`；任何锚点可以偏移：`'a.right + 2 mm'`（朝外）、`'a.topRight + (1 mm, -2 mm)'`。
+- 连线：`route: 'curve'`（S 形曲线，或 `bend` 单弧）、`'over'`/`'under'`（残差跳线，越过中间所有框 `clearance` mm）；`to`/`from` 写列表时一对多分发（共用主干）；`shift` 平行错开；连线文字可多行，曲线和分发的文字自动避开线；`polyline` 可加箭头（箭头悬空检查也覆盖它）。曲线按弦高误差 0.005 mm 取点。
+- 重复结构：`tokens`（token 行或列，`{#}` 序号、`ellipsis` 省略号、每格锚点 `c0`、`top0` …）、`matrix`（按类别上色的格子矩阵，如注意力掩码；行列标签、格内数值、每格锚点 `r0c0`）；`node` 的 `stack` 画叠起来的副本（配 '×N' 标注）。
+- 通用图标与字符：48 个内置线条图标（database、document、image、robot、model、brain、chart、code 等，`stroke` 改颜色，不需要署名）；字体缺的 ✗ ✘ ✕ ❌ ✔ ✅ ❄ 🔥 ⚙ ⚡ 🔒 🔓 ⋮ ► ⏵ ⏸ ☐ ☑ ☒ ⟶ 用自绘轮廓排进文字。
+- 节点形状：`circle`（运算符节点 ⊕）、`trapezoid`（编码器/解码器，`taper`、`narrow`）、`cylinder`（数据库）、`arrow`（块状箭头）。
+- 富文本：`<b>…</b>` 粗体、`<color red>…</color>` 彩色，可与 `<i>` 嵌套，跨行有效；不成对、不嵌套或颜色写错会报错。
+- 会议版式预设：`neurips`、`icml-single/double`、`cvpr-single/double`、`acl-single/double`、`aaai-single/double`，按各会议作者模板检查宽度和高度（这些会议都没有规定图中字号，所以不检查字号）。`panelLabels` 加 `titles`，在字母后同一行写面板标题（"(a) Pretraining"）。
+- 修正：连线贴边检查把开口折线首尾当成闭合，曾误报一段“贴边”；现在只对封闭路径补闭合边。
+
 ### 做 26 张 AI 顶会主图发现的问题
 
 - 公式里的 `\mathcal`、`\mathbb`、`\mathtt`、`\mathfrak` 原来报“MathJax retry”画不出来；现在按需加载 MathJax 的字形范围（只打包公式会用到的 9 个，单文件 HTML 大约多 1 MB）。用到内置公式字体里没有的字符（如西里尔字母）时报错并说明是哪个范围。TeX 模式支持 `\boldsymbol` 和 `\bm`。

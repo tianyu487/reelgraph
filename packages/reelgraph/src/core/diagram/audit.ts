@@ -285,16 +285,16 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
  */
 /** outlineOf's results by path: the scans draw the same shapes again and again (cleared when it grows large). */
 const outlineCache = new Map<string, Seg[][]>();
-function outlineOf(d: string, arcs = false): Seg[][] {
-  const key = (arcs ? 'a' : 'l') + d;
+function outlineOf(d: string, arcs = false, open = false): Seg[][] {
+  const key = (arcs ? 'a' : 'l') + (open ? 'o' : '') + d;
   const hit = outlineCache.get(key);
   if (hit) return hit;
   if (outlineCache.size > 50_000) outlineCache.clear();
-  const out = parseOutline(d, arcs);
+  const out = parseOutline(d, arcs, open);
   outlineCache.set(key, out);
   return out;
 }
-function parseOutline(d: string, arcs: boolean): Seg[][] {
+function parseOutline(d: string, arcs: boolean, open: boolean): Seg[][] {
   const out: Seg[][] = [];
   let cur: Seg[] = [];
   let x = 0;
@@ -306,8 +306,9 @@ function parseOutline(d: string, arcs: boolean): Seg[][] {
     x = nx;
     y = ny;
   };
-  const close = () => {
-    if (cur.length && (x !== sx || y !== sy)) cur.push([x, y, sx, sy]);
+  // a subpath ended by Z is closed; one ended otherwise too, unless `open` (the line of a connection)
+  const close = (z = false) => {
+    if (cur.length && (z || !open) && (x !== sx || y !== sy)) cur.push([x, y, sx, sy]);
     if (cur.length) out.push(cur);
     cur = [];
     x = sx;
@@ -333,7 +334,7 @@ function parseOutline(d: string, arcs: boolean): Seg[][] {
         break;
       case 'Z':
       case 'z':
-        close();
+        close(true);
         break;
       case 'A':
         for (let i = 0; i + 6 < a.length; i += 7) {
@@ -450,7 +451,7 @@ const COVERING = new Set(['rect', 'polyline', 'node', 'span', 'circle']);
 /** Objects whose drawn lines carry meaning as connections. */
 const LINKS = new Set(['connector', 'line', 'polyline']);
 /** Objects whose outlines a connection must not run along. */
-const OUTLINED = new Set(['node', 'rect', 'polyline', 'circle', 'icon']);
+const OUTLINED = new Set(['node', 'rect', 'polyline', 'circle', 'icon', 'group', 'tokens']);
 /** mm: closer than this to an outline, a line runs along it (half a line width or so). */
 const ALONG_GAP = 0.15;
 /** mm: shorter stretches along an outline are ends meeting it, not lines hidden on it. */
@@ -469,11 +470,11 @@ export function linesAlongOutlines(scene: Scene, written: DiagramAsset, exempt: 
   const objects = (written.objects ?? {}) as Record<string, { type?: string; aux?: boolean; overlap?: boolean; arrow?: string; closed?: boolean }>;
   const objectOf = (id: string) => objects[id] ?? objects[baseOf(id)];
   const skip = (id: string) => exempt.has(id) || exempt.has(baseOf(id)) || objectOf(id)?.overlap === true || objectOf(id)?.aux === true;
-  const placed = (i: Item): Seg[] => {
+  const placed = (i: Item, open = false): Seg[] => {
     const m = i.transform ? /^translate\((-?[\d.]+) (-?[\d.]+)\)$/.exec(i.transform) : null;
     if (!i.d || i.text || i.aux || (i.transform && !m)) return [];
     const [tx, ty] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
-    return outlineOf(i.d, true)
+    return outlineOf(i.d, true, open)
       .flat()
       .map(([a, b, c, d]) => [a + tx, b + ty, c + tx, d + ty] as Seg);
   };
@@ -510,7 +511,7 @@ export function linesAlongOutlines(scene: Scene, written: DiagramAsset, exempt: 
   const edges = outlines.map((i) => ({ id: i.id, segs: placed(i), stroke: i.stroke! }));
   const found = new Map<string, { other: string; length: number }>();
   for (const l of links)
-    for (const [x0, y0, x1, y1] of placed(l)) {
+    for (const [x0, y0, x1, y1] of placed(l, true)) {
       const len = Math.hypot(x1 - x0, y1 - y0);
       if (len < ALONG_MIN) continue;
       const ux = (x1 - x0) / len;
@@ -524,7 +525,7 @@ export function linesAlongOutlines(scene: Scene, written: DiagramAsset, exempt: 
           const t0 = (a - x0) * ux + (b - y0) * uy;
           const t1 = (c - x0) * ux + (d - y0) * uy;
           const shared = Math.min(len, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1));
-          if (shared >= ALONG_MIN && shared > (found.get(l.id)?.length ?? 0)) found.set(l.id, { other: e.id, length: shared });
+          if (shared >= ALONG_MIN && shared > (found.get(l.id)?.length ?? 0)) { found.set(l.id, { other: e.id, length: shared }); }
         }
       }
     }
@@ -539,7 +540,7 @@ const DANGLE_MAX = 3;
 const NOT_TARGETS = new Set(['axes', 'guide', 'graticule', 'legend', 'colorbar', 'scaleBar', 'mapScale', 'dimension', 'zoom', 'ground', 'panelLabels', 'label']);
 
 /**
- * Arrows of `line` objects fixed to something at one end whose tip stops just short of a shape, icon or line
+ * Arrows of `line` objects and open polylines fixed to something at one end whose tip stops just short of a shape, icon or line
  * (DANGLE_MIN to DANGLE_MAX mm from the nearest one, nothing touched): drawn by hand to a box and left
  * hanging. An arrow ending at text (a label it points to), further from everything, or floating between two
  * objects is not reported; connectors are attached by construction. `exempt`, `overlap: true` and `aux` objects are skipped.
@@ -553,7 +554,8 @@ export function danglingArrows(scene: Scene, written: DiagramAsset, exempt: Set<
     const m = i.transform ? /^translate\((-?[\d.]+) (-?[\d.]+)\)$/.exec(i.transform) : null;
     if (!i.d || i.text || i.aux || (i.transform && !m)) return [];
     const [tx, ty] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
-    return outlineOf(i.d, true).map((sp) => sp.map(([a, b, c, d]) => [a + tx, b + ty, c + tx, d + ty] as Seg));
+    // an unfilled path (a line, an open polyline) has no closing edge
+    return outlineOf(i.d, true, !i.fill || i.fill === 'none').map((sp) => sp.map(([a, b, c, d]) => [a + tx, b + ty, c + tx, d + ty] as Seg));
   };
   const toSeg = (x: number, y: number, [a, b, c, d]: Seg) => {
     const dx = c - a;
@@ -592,7 +594,7 @@ export function danglingArrows(scene: Scene, written: DiagramAsset, exempt: Set<
   };
   const out: string[] = [];
   for (const [id, o] of Object.entries(objects)) {
-    if (!o || o.type !== 'line' || !o.arrow || o.arrow === 'none' || skip(id)) continue;
+    if (!o || !(o.type === 'line' || (o.type === 'polyline' && !(o as { closed?: boolean }).closed)) || !o.arrow || o.arrow === 'none' || skip(id)) continue;
     const start = anchors[`${id}.start`];
     const end = anchors[`${id}.end`];
     if (!start || !end) continue;

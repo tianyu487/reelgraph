@@ -145,6 +145,12 @@ elliptical arcs walked). Same-side elbow loops are `LOOP_OUT` in `build.ts`. `fi
 in `tracks` (`layout.ts`), and `measureMargins` measures such cells from the images' own boxes. Duplicate keys in the
 project's sources are found by `scripts/duplicate-keys.mjs` (TypeScript parser) in `check`. Tests:
 `tests/diagram-mainfig-fixes.test.ts`, `tests/duplicate-keys.test.ts`.
+Method-figure forms: `group` (drawn beneath its members: `CompiledObject.under`, items moved by `sink` in `buildScene`,
+text draw orders shifted with them), `arrange` (`arrange.ts`, written out before compiling as placements and an
+invisible group), anchor offsets in `point()`, connector routes `curve`/`over`/`under`, fans, `shift`, `strokeRoute`
+(arrow heads measured back along a route) and `placeLabel`, `tokens`, `matrix`, node shapes and `stack` are in
+`build.ts`; symbols the fonts lack are outlines in `symbols.ts`, built-in icons `builtin-icons.ts`, inline styles
+`styleRuns`/`splitStyledLines`; conference presets in `presets.ts`. Tests: `tests/diagram-mainfig-features.test.ts`.
 
 
 ## Final round (0.7.0) pieces

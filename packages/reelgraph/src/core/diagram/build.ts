@@ -10,6 +10,9 @@
  * Text and formulas are glyph outlines too, so the result needs no fonts.
  */
 import { rowNumber, selectAndGroup } from './where';
+import { isSymbol, SYMBOL_SPLIT, symbolPath } from './symbols';
+import { expandArrangements } from './arrange';
+import { BUILTIN_ICONS, builtinIcon } from './builtin-icons';
 import { creditLine, iconSvg, IconError, LICENCES, sanitizeIcon, type CleanIcon, type IconCredit } from './icons';
 import {
   compileModel,
@@ -328,6 +331,8 @@ interface CompiledObject {
   id: string;
   /** Objects whose anchors or outline it uses. */
   deps: string[];
+  /** Drawn beneath these objects (a group's members), though after them. */
+  under?: string[];
   aux: boolean;
   draw: (v: Values, a: Anchors, out: Out) => void;
   /** Model names its own properties read (not through other objects). */
@@ -443,6 +448,8 @@ export function markerPath(marker: Marker, x: number, y: number, R: number, n: (
 
 /** Objects whose `width` is a size (data units or mm), not a line width. */
 const SIZED = new Set(['bars', 'boxplot', 'summary', 'node', 'icon']);
+/** Objects with a box outline that connectors cut at and `after`/`below` place against. */
+const BOXED = new Set(['node', 'icon', 'group', 'tokens', 'matrix']);
 
 const ANCHOR = /^([\p{L}_][\p{L}\p{N}_·]*)\.([\p{L}_][\p{L}\p{N}_]*)$/u;
 
@@ -493,7 +500,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   const err = (path: string, message: string) => errors.push(`${path}：${message}`);
   // rows selected with `where`, series split with `by`: views of the tables, one object per group
   // insets placed in their parent's box (after the layout has placed the cells)
-  const asset = resolveInsets(selectAndGroup(input, err), err, (v) => constantQuantity(v).value);
+  // rows and columns (`arrange`) written out as placements and an invisible group
+  const asset = expandArrangements(resolveInsets(selectAndGroup(input, err), err, (v) => constantQuantity(v).value), err);
   const texts: string[] = [];
   /** Placeholders of significance objects ({sig:method}, {sig:p1}, …), filled when they compile. */
   const sigRegistry = new Map<string, Record<string, string>>();
@@ -557,6 +565,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   let livePaths: Record<string, [number, number][][]> = {};
   /** The scene being built (callouts look at what is drawn before them). */
   let liveScene: Scene | null = null;
+  /** Set by compileShape for an object drawn beneath others (a group: its members). */
+  let under: string[] | undefined;
   const scalar = (path: string, e: Expr | undefined, dims: Dims, fallback?: number, unitHint = 'cm'): Num | null => {
     if (e === undefined) {
       if (fallback !== undefined) return () => fallback;
@@ -630,6 +640,37 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const pieces = livePaths[on];
         if (!pieces?.length) throw new Error(`${path}：${on} 没有可以放点的轮廓（直线、折线、矩形、圆、圆弧、地面、曲线才有）`);
         return pointAlong(pieces, Math.min(1, Math.max(0, u)));
+      };
+    }
+    if (typeof p === 'string' && /^\s*[\p{L}_][\p{L}\p{N}_·]*\.[\p{L}_][\p{L}\p{N}_]*\s*[+-]/u.test(p)) {
+      // an anchor moved: 'a.right + 2 mm' (out of that side; minus: in), 'a.top + (1 mm, -2 mm)' (page mm, x right, y down)
+      const mm = /^\s*([^\s+-]+)\s*([+-])\s*(.+?)\s*$/u.exec(p)!;
+      const base = point(path, mm[1], f, deps);
+      if (!base) return null;
+      const side = mm[1].slice(mm[1].lastIndexOf('.') + 1);
+      const sign = mm[2] === '-' ? -1 : 1;
+      const pageDims = frames.get('page')!.x.dims;
+      const pair = /^\((.+),(.+)\)$/.exec(mm[3]);
+      if (pair) {
+        const dx = scalar(`${path}（x 偏移）`, pair[1].trim(), pageDims, undefined, 'mm');
+        const dy = scalar(`${path}（y 偏移）`, pair[2].trim(), pageDims, undefined, 'mm');
+        if (!dx || !dy) return null;
+        return (v, a) => {
+          const [x, y] = base(v, a);
+          return [x + sign * dx(v) * 1000, y + sign * dy(v) * 1000];
+        };
+      }
+      const OUT: Record<string, [number, number]> = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+      if (!OUT[side]) {
+        err(path, `只有 left、right、top、bottom 锚点能写 "+ 距离"（朝外移）；其他锚点写 "${mm[1]} + (x, y)"（页面 mm，x 向右、y 向下）`);
+        return null;
+      }
+      const d = scalar(`${path}（偏移）`, mm[3], pageDims, undefined, 'mm');
+      if (!d) return null;
+      return (v, a) => {
+        const [x, y] = base(v, a);
+        const k = sign * d(v) * 1000;
+        return [x + OUT[side][0] * k, y + OUT[side][1] * k];
       };
     }
     if (typeof p === 'string') {
@@ -873,8 +914,9 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     if (parts.length > 1) hasMath = true;
     if (parts.length % 2 === 0) err(path, '$ 没有成对出现（文字里的 $ 请写成 \\$）');
     {
-      const tags = parts.filter((_, i) => i % 2 === 0).join('').match(/<\/?i>/g) ?? [];
-      if (tags.length % 2 || tags.some((t, i) => t !== (i % 2 === 0 ? '<i>' : '</i>'))) err(path, '<i> 和 </i> 应成对出现（斜体，如 <i>E. coli</i>）');
+      // inline styles: <i>…</i>, <b>…</b>, <color red>…</color> (each formula a whole, outside the tags' reach)
+      const problem = styleTagProblem(parts.filter((_, i) => i % 2 === 0).join(''), isColour);
+      if (problem) err(path, problem);
     }
     // placeholders (outside formulas) are checked against the model now, filled in when drawing
     for (const m of parts.filter((_, i) => i % 2 === 0).join(' ').matchAll(/\{\{|\}\}|\{([^{}]*)\}/g)) {
@@ -931,7 +973,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     const segments = splitMath(template).map((seg, i) => (
       i % 2 === 0 ? formatTemplate(fillSignificance(fillProjection(seg.includes('{icons:credit}') ? seg.split('{icons:credit}').join(iconCredit()) : seg), sigRegistry), model, v) : seg)
     );
-    const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; inkUp?: number; inkDown?: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[]; rise?: number; size?: number; italic?: boolean; weight?: number; /** rules and radicals of a formula: outlines, not text */ shape?: boolean; }[] = [];
+    const pieces: { kind: 'text' | 'math'; width: number; ascent: number; descent: number; inkUp?: number; inkDown?: number; d?: string; body?: string; scale?: number; content?: string; xs?: number[]; rise?: number; size?: number; italic?: boolean; weight?: number; /** rules and radicals of a formula: outlines, not text */ shape?: boolean; /** <color …> */ color?: string; }[] = [];
     out.textSize(size / PT);
     segments.forEach((seg, i) => {
       if (!seg) return;
@@ -995,11 +1037,19 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         // superscripts and subscripts (s⁻¹, m², H₂O) are set as ordinary characters, smaller and raised or
         // lowered: the bundled fonts lack most of those code points, and the PDF keeps them as real text
         // <i>…</i>: italic (species and gene names), from the italic font files
-        for (const [run, italic] of scriptRuns(seg).flatMap((r) => italicRuns(r.text).map((t) => [{ ...r, text: t.text }, t.italic] as const))) {
+        for (const [run, italic, bold, tint] of scriptRuns(seg).flatMap((r) => styleRuns(r.text).map((t) => [{ ...r, text: t.text }, t.italic, t.bold, t.color] as const))) {
           if (!run.text) continue;
           const k = run.script === 'base' ? 1 : SCRIPT_SCALE;
           const rise = run.script === 'sup' ? SUP_RISE * size : run.script === 'sub' ? -SUB_DROP * size : 0;
-          const shaped = shapeText(run.text, { family: ts.family ?? 'sans', weight, size: size * k, italic });
+          // symbols the fonts lack (✗ ✔ ❄ 🔥 ⋮ …) are outlines of our own (symbols.ts), the rest shaped from the fonts
+          for (const part of run.text.split(SYMBOL_SPLIT)) {
+          if (!part) continue;
+          if (isSymbol(part)) {
+            const sy = symbolPath(part, size * k);
+            pieces.push({ kind: 'text', width: sy.width, ascent: Math.max(0, -sy.inkTop + rise), descent: Math.max(0, sy.inkBottom - rise), inkUp: -sy.inkTop + rise, inkDown: sy.inkBottom - rise, d: sy.d, rise, shape: true, color: tint && colour(tint) });
+            continue;
+          }
+          const shaped = shapeText(part, { family: ts.family ?? 'sans', weight: bold ? Math.max(weight, 700) : weight, size: size * k, italic });
           pieces.push({
             kind: 'text',
             width: shaped.width,
@@ -1008,12 +1058,15 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             inkUp: -shaped.inkTop + rise,
             inkDown: shaped.inkBottom - rise,
             d: shaped.d,
-            content: run.text,
+            content: part,
             xs: shaped.xs,
             rise,
             size: size * k,
             italic,
+            ...(bold ? { weight: Math.max(weight, 700) } : {}),
+            ...(tint ? { color: colour(tint) } : {}),
           });
+          }
         }
       }
     });
@@ -1030,12 +1083,12 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     let x = x0;
     for (const p of pieces) {
       if (p.kind === 'text') {
-        if (p.d && p.shape) out.item({ d: p.d, transform: `${turn}translate(${n(x)} ${n(by)})`, fill: color });
+        if (p.d && p.shape) out.item({ d: p.d, transform: `${turn}translate(${n(x)} ${n(by - (p.rise ?? 0))})`, fill: p.color ?? color });
         else if (p.d) {
           out.item({
             d: p.d,
             transform: `${turn}translate(${n(x)} ${n(by - (p.rise ?? 0))})`,
-            fill: color,
+            fill: p.color ?? color,
             text: { content: p.content!, xs: p.xs!, family: familyName(ts.family ?? 'sans'), weight: p.weight ?? weight, size: p.size ?? size, ...(p.italic ? { italic: true } : {}) },
           });
         }
@@ -1064,7 +1117,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       box = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
     }
     out.box(box);
-    out.text?.({ box, content: segments.map((sg) => sg.replace(/<\/?i>/g, '')).join('') });
+    out.text?.({ box, content: segments.map((sg, i) => (i % 2 ? sg : untagged(sg))).join('') });
     return box;
   };
 
@@ -1083,7 +1136,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     defaults: { anchor?: TextStyle['anchor']; baseline?: TextStyle['baseline']; rotate?: number; } = {},
   ): Box => {
     if (!template.includes('\n')) return drawText(template, v, at, ts, out, defaults);
-    const lines = template.split('\n');
+    const lines = splitStyledLines(template);
     const size = ts.size !== undefined ? ts.size * PT : textSize;
     const gap = size * 1.2;
     const anchor = ts.anchor ?? defaults.anchor ?? 'start';
@@ -1117,6 +1170,78 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     out.item({ d: polyline(pts, true), fill: colourOf, stroke: 'none' });
     out.extend(pts);
     return base; // where the shaft should end
+  };
+
+  /**
+   * A connector's text next to `at` on a route, clear of the routes: tried on either side of the route's
+   * direction `dir` there (above / right first), stepping out 0.5 mm at a time from 0.8 mm, until the text's box
+   * (with 0.5 mm to spare) crosses no segment of `routes`.
+   */
+  const placeLabel = (label: string, v: Values, at: [number, number], dir: [number, number], routes: [number, number][][], ts: TextStyle, out: Out) => {
+    const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
+    const probe = drawLines(label, v, [0, 0], ts, quiet, { anchor: 'middle', baseline: 'middle' });
+    const hw = (probe.x1 - probe.x0) / 2 + 0.5;
+    const hh = (probe.y1 - probe.y0) / 2 + 0.5;
+    const L = Math.hypot(dir[0], dir[1]) || 1;
+    let nx = -dir[1] / L;
+    let ny = dir[0] / L;
+    // the first side tried: above a level stretch, right of an upright one
+    if (Math.abs(ny) > Math.abs(nx) ? ny > 0 : nx < 0) [nx, ny] = [-nx, -ny];
+    const segs = routes.flatMap((r) => r.slice(1).map((q, k) => [r[k], q] as const));
+    const hits = (cx: number, cy: number) => {
+      const b = { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh };
+      return segs.some(([p, q]) => segmentHitsBox([p[0], p[1], q[0], q[1]], b));
+    };
+    for (let d = 0.8; d <= 20; d += 0.5)
+      for (const sgn of [1, -1]) {
+        // the box's near edge d mm from the route: its centre that far plus its half extent along the normal
+        const ext = Math.abs(nx) * (hw - 0.5) + Math.abs(ny) * (hh - 0.5);
+        const cx = at[0] + sgn * nx * (d + ext);
+        const cy = at[1] + sgn * ny * (d + ext);
+        if (!hits(cx, cy)) {
+          drawLines(label, v, [cx, cy - (probe.y0 + probe.y1) / 2], ts, out, { anchor: 'middle', baseline: 'middle' });
+          return;
+        }
+      }
+    drawLines(label, v, [at[0] + nx * (0.8 + hh), at[1] + ny * (0.8 + hh)], ts, out, { anchor: 'middle', baseline: 'middle' });
+  };
+
+  /**
+   * A route (polyline, or a curve as many points) with arrow heads: the head's length is measured back along
+   * the route, the shaft stopping at its base and the head pointing from there to the tip.
+   */
+  const strokeRoute = (pts: [number, number][], start: boolean, end: boolean, w: number, out: Out, st: Partial<Item>) => {
+    let line = pts.map((p) => [...p] as [number, number]);
+    const len = Math.max(1.6, 6 * w);
+    const trim = (ps: [number, number][]): [number, number][] => {
+      // drop length `len` from the end of ps; the last point is the head's base
+      let left = len;
+      const out2 = [...ps];
+      while (out2.length > 1) {
+        const q = out2[out2.length - 1];
+        const p = out2[out2.length - 2];
+        const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (d >= left) {
+          out2[out2.length - 1] = [q[0] + ((p[0] - q[0]) * left) / d, q[1] + ((p[1] - q[1]) * left) / d];
+          return out2;
+        }
+        left -= d;
+        out2.pop();
+      }
+      return out2;
+    };
+    if (end) {
+      const tip = line[line.length - 1];
+      line = trim(line);
+      arrowHead(tip, line[line.length - 1], w, out, st.stroke!);
+      line[line.length - 1] = [...line[line.length - 1]] as [number, number];
+    }
+    if (start) {
+      const tip = line[0];
+      line = trim([...line].reverse()).reverse();
+      arrowHead(tip, line[0], w, out, st.stroke!);
+    }
+    out.item({ ...st, fill: 'none', d: polyline(line) });
   };
 
   const drawLine = (a: [number, number], b: [number, number], arrow: string | undefined, st: Partial<Item>, out: Out) => {
@@ -1797,7 +1922,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           const at = spec.titleOffset !== undefined && Math.abs(spec.titleOffset) > Math.abs(reach + gap - edge) ? edge + outward * Math.abs(spec.titleOffset) : reach + gap;
           // lines ('\n') stacked outwards from the box: the line read first is on top (x) or on the left (y,
           // reading upwards), so on the left and top sides the last line is the nearest
-          const lines = title.split('\n');
+          const lines = splitStyledLines(title);
           const lh = tickSize * PT * 1.2;
           const nearFirst = outward > 0;
           lines.forEach((line, k) => {
@@ -1863,15 +1988,23 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   // ---- vector icons ---------------------------------------------------------------
   const iconCache = new Map<string, CleanIcon | null>();
   const usedIcons: (IconCredit & { name: string })[] = [];
-  const iconOf = (path: string, name: unknown): CleanIcon | null => {
+  const iconOf = (path: string, name: unknown, tint?: string): CleanIcon | null => {
     if (typeof name !== 'string' || !name) {
       err(path, '缺少图标名（icons 里的名字）');
       return null;
     }
+    // a built-in line icon (builtin-icons.ts) when the diagram's icons have none of that name, in the icon's colour
+    if (!asset.icons?.[name] && name in BUILTIN_ICONS) {
+      const key = `builtin|${name}|${tint ?? ''}`;
+      if (!iconCache.has(key)) iconCache.set(key, sanitizeIcon(builtinIcon(name, colour(tint) ?? '#333333')!));
+      return iconCache.get(key)!;
+    }
+    if (tint !== undefined) err(path.replace(/\.icon$/, '.stroke'), `stroke（线条颜色）只用于内置图标（${name} 是 icons 里自己的图标，颜色在它的 SVG 里）`);
     if (iconCache.has(name)) return iconCache.get(name)!;
     const spec = asset.icons?.[name];
     let r: CleanIcon | null = null;
-    if (!spec || spec.type !== 'icon') err(path, `没有名为 ${name} 的图标（icons 里有：${Object.keys(asset.icons ?? {}).join('、') || '无'}）`);
+    if (!spec || spec.type !== 'icon')
+      err(path, `没有名为 ${name} 的图标（icons 里有：${Object.keys(asset.icons ?? {}).join('、') || '无'}；内置图标：${Object.keys(BUILTIN_ICONS).join('、')}）`);
     else if (!LICENCES[spec.license]) err(`icons.${name}.license`, `许可证写 ${Object.keys(LICENCES).map((k) => `'${k}'`).join('、')} 之一（看图标来源页上写的）`);
     else if (LICENCES[spec.license].credit && !spec.author) err(`icons.${name}.author`, `${spec.license} 要求署名：写上作者（author）`);
     else
@@ -2137,10 +2270,12 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       case 'polyline': {
         const pts = (o.points ?? []).map((p, i) => point(`${path}.points[${i}]`, p, f, deps));
         if (pts.length < 2) err(`${path}.points`, '至少要两个点');
+        if (o.arrow !== undefined && (o.closed || !['start', 'end', 'both'].includes(o.arrow))) err(`${path}.arrow`, o.closed ? '封闭的折线不能加箭头' : "arrow 写 'start'、'end' 或 'both'");
         if (pts.every(Boolean))
           draw = (v, an, out) => {
             const ps = pts.map((p) => p!(v, an));
-            out.item({ ...st, d: polyline(ps, o.closed) });
+            if (o.arrow !== undefined && !o.closed) strokeRoute(ps, o.arrow === 'start' || o.arrow === 'both', o.arrow === 'end' || o.arrow === 'both', st.width!, out, st);
+            else out.item({ ...st, d: polyline(ps, o.closed) });
             out.path(o.closed ? [...ps, ps[0]] : ps);
             out.extend(ps, st.width! / 2);
             ps.forEach((p, i) => out.anchor(`p${i}`, p));
@@ -4036,7 +4171,9 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         break;
       }
       case 'icon': {
-        const clean = iconOf(`${path}.icon`, o.icon);
+        const tint = typeof o.stroke === 'string' ? o.stroke : undefined;
+        if (tint !== undefined && !isColour(tint)) err(`${path}.stroke`, `${tint} 不是颜色`);
+        const clean = iconOf(`${path}.icon`, o.icon, tint);
         const rel = (['after', 'before', 'below', 'above'] as const).filter((k) => o[k] !== undefined);
         if ((o.at === undefined ? 0 : 1) + rel.length !== 1) {
           err(path, '写 at（位置），或 after / before / below / above 其中一个（紧挨另一个框或图标）');
@@ -4052,7 +4189,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const next = rel.length ? (o[rel[0]] as string) : null;
         if (next !== null) {
           const t = asset.objects[next] as DiagramObject | undefined;
-          if (!t || (t.type !== 'node' && t.type !== 'icon')) err(`${path}.${rel[0]}`, `${next} 不是框（node）或图标（icon）`);
+          if (!t || !BOXED.has(t.type)) err(`${path}.${rel[0]}`, `${next} 不是框（node）、图标（icon）或组（group）`);
           else deps.push(next);
         }
         const anchorName = o.origin ?? 'center';
@@ -4093,7 +4230,14 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               const B = an[`${next}.bottom`];
               const yAt = align === 'top' ? T[1] : align === 'bottom' ? B[1] - H : c[1] - H / 2;
               const xAt = align === 'left' ? L[0] : align === 'right' ? R[0] - W : c[0] - W / 2;
-              if (rel[0] === 'after') [x0, y0] = [R[0] + gap, yAt];
+              const step = (o as { step?: number }).step;
+              if (step !== undefined) {
+                // centres `step` mm apart
+                if (rel[0] === 'after') [x0, y0] = [c[0] + step - W / 2, yAt];
+                else if (rel[0] === 'before') [x0, y0] = [c[0] - step - W / 2, yAt];
+                else if (rel[0] === 'below') [x0, y0] = [xAt, c[1] + step - H / 2];
+                else [x0, y0] = [xAt, c[1] - step - H / 2];
+              } else if (rel[0] === 'after') [x0, y0] = [R[0] + gap, yAt];
               else if (rel[0] === 'before') [x0, y0] = [L[0] - gap - W, yAt];
               else if (rel[0] === 'below') [x0, y0] = [xAt, B[1] + gap];
               else [x0, y0] = [xAt, T[1] - gap - H];
@@ -4109,7 +4253,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             if (caption !== null) {
               // lines stacked from the box outwards, the ink 1.2 mm clear of it
               const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
-              const lines = caption.split('\n');
+              const lines = splitStyledLines(caption);
               const lineGap = (o.size !== undefined ? o.size * PT : textSize) * 1.25;
               const probes = lines.map((l) => drawText(l, v, [0, 0], o, quiet, { anchor: 'middle', baseline: 'baseline' }));
               const cx = x0 + W / 2;
@@ -4140,49 +4284,113 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const next = rel.length ? (o[rel[0]] as string) : null;
         if (next !== null) {
           const t = asset.objects[next] as DiagramObject | undefined;
-          if (!t || (t.type !== 'node' && t.type !== 'icon')) err(`${path}.${rel[0]}`, `${next} 不是框（node）或图标（icon）`);
+          if (!t || !BOXED.has(t.type)) err(`${path}.${rel[0]}`, `${next} 不是框（node）、图标（icon）或组（group）`);
           else deps.push(next);
         }
         const text = textOf(`${path}.text`, o.text);
         if (text === null) err(`${path}.text`, '缺少文字');
         const [px, py] = o.padding ?? [2, 1.2];
         const gap = o.gap ?? 6;
+        const NODE_ANCH: Record<string, [number, number]> = {
+          center: [0.5, 0.5], left: [0, 0.5], right: [1, 0.5], top: [0.5, 0], bottom: [0.5, 1],
+          topLeft: [0, 0], topRight: [1, 0], bottomLeft: [0, 1], bottomRight: [1, 1],
+        };
+        const origin = o.origin ?? 'center';
+        if (!NODE_ANCH[origin]) err(`${path}.origin`, `origin 写 ${Object.keys(NODE_ANCH).join('、')} 之一`);
+        if (o.origin !== undefined && next !== null) err(`${path}.origin`, 'origin 只和 at 一起用');
+        const nalign = o.align ?? 'center';
+        const nside = rel[0] === 'after' || rel[0] === 'before';
+        if (!(nalign === 'center' || (nside ? nalign === 'top' || nalign === 'bottom' : rel.length && (nalign === 'left' || nalign === 'right'))))
+          err(`${path}.align`, nside ? "after/before 时 align 写 'center'、'top' 或 'bottom'" : "below/above 时 align 写 'center'、'left' 或 'right'（只和 after/before/below/above 一起用）");
+        if (o.step !== undefined && (next === null || o.gap !== undefined || !(typeof o.step === 'number' && o.step > 0)))
+          err(`${path}.step`, 'step（和前一个的中心距离，mm，正数）只和 after/before/below/above 一起用，且不和 gap 同时写');
         const shape = o.shape ?? 'round';
-        if (!['rect', 'round', 'ellipse', 'pill'].includes(shape)) err(`${path}.shape`, "shape 写 'rect'、'round'、'ellipse' 或 'pill'");
+        const SHAPES = ['rect', 'round', 'ellipse', 'pill', 'circle', 'trapezoid', 'cylinder', 'arrow'];
+        if (!SHAPES.includes(shape)) err(`${path}.shape`, `shape 写 ${SHAPES.map((x) => `'${x}'`).join('、')} 之一`);
+        const taper = o.taper ?? 'right';
+        if (!['right', 'left', 'up', 'down'].includes(taper)) err(`${path}.taper`, "taper（梯形变窄的一边）写 'right'、'left'、'up' 或 'down'");
+        if (o.taper !== undefined && shape !== 'trapezoid') err(`${path}.taper`, "taper 只用于 shape: 'trapezoid'");
+        const narrow = o.narrow ?? 0.6;
+        if (!(typeof narrow === 'number' && narrow > 0.2 && narrow < 1)) err(`${path}.narrow`, 'narrow（窄边和宽边的比）写 0.2 到 1 之间的数');
+        const stack = o.stack ?? 1;
+        if (!(Number.isInteger(stack) && stack >= 1 && stack <= 8)) err(`${path}.stack`, 'stack（叠起来的层数，含最前面的）写 1 到 8 的整数');
         const nst = { ...st, fill: colour(o.fill) ?? '#FFFFFF' };
         if ((at || next) && text !== null)
           draw = (v, an, out) => {
             const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
-            const lines = text.split('\n');
+            const lines = splitStyledLines(text);
             const lineGap = (o.size !== undefined ? o.size * PT : textSize) * 1.25;
             const boxes = lines.map((l) => drawText(l, v, [0, 0], o, quiet, { anchor: 'middle', baseline: 'middle' }));
             const tw = Math.max(...boxes.map((b) => b.x1 - b.x0));
             const th = boxes.reduce((sum, b) => sum + (b.y1 - b.y0), 0) + (lines.length - 1) * (lineGap - (boxes[0].y1 - boxes[0].y0));
             const k = shape === 'ellipse' ? Math.SQRT2 : 1;
-            const W = o.width ?? (tw + 2 * px) * k + (shape === 'pill' ? th : 0);
-            const H = o.height ?? (th + 2 * py) * k;
-            if (W < tw || H < th) throw new Error(`${path}：文字（${n(tw)} × ${n(th)} mm）放不进 ${n(W)} × ${n(H)} mm 的框`);
+            // room the outline takes beyond the text's box: a cylinder's caps, an arrow's head, a trapezoid's slant
+            const sideways = taper === 'right' || taper === 'left';
+            const cap = shape === 'cylinder' ? Math.min(2, (tw + 2 * px) * 0.12) : 0;
+            const disc = shape === 'circle' ? Math.hypot(tw, th) + 1.2 : 0;
+            let W = o.width ?? (shape === 'circle' ? disc : (tw + 2 * px) * k + (shape === 'pill' ? th : 0));
+            let H = o.height ?? (shape === 'circle' ? disc : (th + 2 * py) * k + 2 * cap);
+            if (shape === 'trapezoid') {
+              // the text sits in the narrow end's span
+              if (sideways && o.height === undefined) H = (th + 2 * py) / narrow;
+              if (!sideways && o.width === undefined) W = (tw + 2 * px) / narrow;
+            }
+            // an arrow's body (0.7 of its height) holds the text
+            if (shape === 'arrow' && o.height === undefined) H = (th + 2 * py) / 0.7;
+            const head = shape === 'arrow' ? H / 2 : 0;
+            if (shape === 'arrow' && o.width === undefined) W += head;
+            if (shape === 'circle' && (o.width === undefined) !== (o.height === undefined)) W = H = o.width ?? o.height!;
+            const room = shape === 'trapezoid' ? (sideways ? [W, H * narrow] : [W * narrow, H]) : shape === 'arrow' ? [W - head, H * 0.7] : shape === 'cylinder' ? [W, H - 2 * cap] : [W, H];
+            if (room[0] < tw - 1e-9 || room[1] < th - 1e-9) throw new Error(`${path}：文字（${n(tw)} × ${n(th)} mm）放不进 ${n(W)} × ${n(H)} mm 的框`);
             let cx: number;
             let cy: number;
-            if (at) [cx, cy] = at(v, an);
-            else {
+            if (at) {
+              const [ax, ay] = at(v, an);
+              const [fx, fy] = NODE_ANCH[origin] ?? [0.5, 0.5];
+              [cx, cy] = [ax + (0.5 - fx) * W, ay + (0.5 - fy) * H];
+            } else {
               const c = an[`${next}.center`];
               const L = an[`${next}.left`];
               const R = an[`${next}.right`];
               const T = an[`${next}.top`];
               const B = an[`${next}.bottom`];
               if (!c) throw new Error(`${path}：${next} 还没画出来`);
-              if (rel[0] === 'after') [cx, cy] = [R[0] + gap + W / 2, c[1]];
-              else if (rel[0] === 'before') [cx, cy] = [L[0] - gap - W / 2, c[1]];
-              else if (rel[0] === 'below') [cx, cy] = [c[0], B[1] + gap + H / 2];
-              else [cx, cy] = [c[0], T[1] - gap - H / 2];
+              // lined up on the other's centre, or its top/bottom (left/right) edge
+              const ly = nalign === 'top' ? T[1] + H / 2 : nalign === 'bottom' ? B[1] - H / 2 : c[1];
+              const lx = nalign === 'left' ? L[0] + W / 2 : nalign === 'right' ? R[0] - W / 2 : c[0];
+              const step = o.step;
+              if (rel[0] === 'after') [cx, cy] = [step !== undefined ? c[0] + step : R[0] + gap + W / 2, ly];
+              else if (rel[0] === 'before') [cx, cy] = [step !== undefined ? c[0] - step : L[0] - gap - W / 2, ly];
+              else if (rel[0] === 'below') [cx, cy] = [lx, step !== undefined ? c[1] + step : B[1] + gap + H / 2];
+              else [cx, cy] = [lx, step !== undefined ? c[1] - step : T[1] - gap - H / 2];
             }
             const r = shape === 'rect' ? 0 : shape === 'round' ? Math.min(1.2, W / 2, H / 2) : shape === 'pill' ? H / 2 : 0;
             let d: string;
-            if (shape === 'ellipse') {
+            let lid = '';
+            const xl = cx - W / 2;
+            const yt = cy - H / 2;
+            if (shape === 'circle' || shape === 'ellipse') {
               const a = W / 2;
               const b = H / 2;
               d = `M${n(cx - a)} ${n(cy)}A${n(a)} ${n(b)} 0 1 0 ${n(cx + a)} ${n(cy)}A${n(a)} ${n(b)} 0 1 0 ${n(cx - a)} ${n(cy)}Z`;
+            } else if (shape === 'trapezoid') {
+              const inX = sideways ? 0 : (W * (1 - narrow)) / 2;
+              const inY = sideways ? (H * (1 - narrow)) / 2 : 0;
+              const P: [number, number][] =
+                taper === 'right' ? [[xl, yt], [xl + W, yt + inY], [xl + W, yt + H - inY], [xl, yt + H]]
+                : taper === 'left' ? [[xl, yt + inY], [xl + W, yt], [xl + W, yt + H], [xl, yt + H - inY]]
+                : taper === 'up' ? [[xl + inX, yt], [xl + W - inX, yt], [xl + W, yt + H], [xl, yt + H]]
+                : [[xl, yt], [xl + W, yt], [xl + W - inX, yt + H], [xl + inX, yt + H]];
+              d = `M${P.map((q) => `${n(q[0])} ${n(q[1])}`).join('L')}Z`;
+            } else if (shape === 'cylinder') {
+              // a body with an elliptical bottom, and the top as a whole ellipse over it
+              const a = W / 2;
+              d = `M${n(xl)} ${n(yt + cap)}V${n(yt + H - cap)}A${n(a)} ${n(cap)} 0 0 0 ${n(xl + W)} ${n(yt + H - cap)}V${n(yt + cap)}A${n(a)} ${n(cap)} 0 0 0 ${n(xl)} ${n(yt + cap)}Z`;
+              lid = `M${n(xl)} ${n(yt + cap)}A${n(a)} ${n(cap)} 0 1 0 ${n(xl + W)} ${n(yt + cap)}A${n(a)} ${n(cap)} 0 1 0 ${n(xl)} ${n(yt + cap)}Z`;
+            } else if (shape === 'arrow') {
+              // a block arrow pointing right: a body H × 0.7 tall and a head H tall
+              const bh = H * 0.35;
+              d = `M${n(xl)} ${n(cy - bh)}H${n(xl + W - head)}V${n(yt)}L${n(xl + W)} ${n(cy)}L${n(xl + W - head)} ${n(yt + H)}V${n(cy + bh)}H${n(xl)}Z`;
             } else {
               const x0 = cx - W / 2;
               const y0 = cy - H / 2;
@@ -4190,15 +4398,23 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                 ? `M${n(x0 + r)} ${n(y0)}H${n(x0 + W - r)}A${n(r)} ${n(r)} 0 0 1 ${n(x0 + W)} ${n(y0 + r)}V${n(y0 + H - r)}A${n(r)} ${n(r)} 0 0 1 ${n(x0 + W - r)} ${n(y0 + H)}H${n(x0 + r)}A${n(r)} ${n(r)} 0 0 1 ${n(x0)} ${n(y0 + H - r)}V${n(y0 + r)}A${n(r)} ${n(r)} 0 0 1 ${n(x0 + r)} ${n(y0)}Z`
                 : `M${n(x0)} ${n(y0)}H${n(x0 + W)}V${n(y0 + H)}H${n(x0)}Z`;
             }
+            // a stack: copies behind, each 1.2 mm up and to the right of the one in front
+            for (let k = stack - 1; k >= 1; k--) {
+              out.item({ ...nst, d, transform: `translate(${n(1.2 * k)} ${n(-1.2 * k)})` });
+              if (lid) out.item({ ...nst, d: lid, transform: `translate(${n(1.2 * k)} ${n(-1.2 * k)})` });
+              out.extend([[cx + W / 2 + 1.2 * k, cy - H / 2 - 1.2 * k]], (st.width ?? 0) / 2);
+            }
             out.item({ ...nst, d });
+            if (lid) out.item({ ...nst, d: lid });
             const corners: [number, number][] = [[cx - W / 2, cy - H / 2], [cx + W / 2, cy - H / 2], [cx + W / 2, cy + H / 2], [cx - W / 2, cy + H / 2]];
             out.extend(corners, (st.width ?? 0) / 2);
             out.path([...corners, corners[0]]);
-            // the lines, centred as a block
-            let y = cy - th / 2;
+            // the lines, centred as a block (in an arrow's body, a cylinder's body below its lid)
+            const tx = shape === 'arrow' ? cx - head / 2 : cx;
+            let y = cy - th / 2 + cap / 2;
             lines.forEach((l, i) => {
               const h = boxes[i].y1 - boxes[i].y0;
-              drawText(l, v, [cx, y + h / 2], o, out, { anchor: 'middle', baseline: 'middle' });
+              drawText(l, v, [tx, y + h / 2], o, out, { anchor: 'middle', baseline: 'middle' });
               y += i < lines.length - 1 ? lineGap : h;
             });
             out.anchor('center', [cx, cy]);
@@ -4213,39 +4429,314 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           };
         break;
       }
+      case 'tokens': {
+        const at = point(`${path}.at`, o.at, f, deps);
+        const dir = o.dir ?? 'row';
+        if (dir !== 'row' && dir !== 'column') err(`${path}.dir`, "dir 写 'row' 或 'column'");
+        if ((o.items === undefined) === (o.count === undefined)) err(path, '写 items（每个格子的文字），或 count 和 text（格子数和同一个文字模板）');
+        if (o.count !== undefined && !(Number.isInteger(o.count) && o.count >= 1 && o.count <= 200)) err(`${path}.count`, 'count 写 1 到 200 的整数');
+        if (o.count !== undefined && typeof o.text !== 'string') err(`${path}.text`, "count 要和 text 一起写（'{#}' 是序号，如 'x_{#}'）");
+        const raw = o.items !== undefined ? (Array.isArray(o.items) ? o.items : []) : Array.from({ length: o.count ?? 0 }, () => o.text ?? '');
+        const numbered = (t: string, k: number) => t.split('{#0}').join(String(k)).split('{#}').join(String(k + 1));
+        const texts = raw.map((it, k) => {
+          const t = typeof it === 'string' ? it : it && typeof it === 'object' ? it.text : undefined;
+          if (typeof t !== 'string') {
+            err(`${path}.items[${k}]`, "写文字，或 { text: '…', fill: '颜色' }");
+            return null;
+          }
+          // x_{#} → x₁: a subscript written with _ outside $…$ is turned into the Unicode digit
+          const filled = numbered(t, k).replace(/_(\d+)/g, (_, d: string) => [...d].map((c) => '₀₁₂₃₄₅₆₇₈₉'[Number(c)]).join(''));
+          return textOf(`${path}.items[${k}]`, filled);
+        });
+        const fillOf = (k: number) => {
+          const it = raw[k];
+          const own = it && typeof it === 'object' ? it.fill : undefined;
+          return colour(o.fills?.[String(k)] ?? own ?? o.fill) ?? '#FFFFFF';
+        };
+        raw.forEach((it, k) => {
+          const c = it && typeof it === 'object' ? it.fill : undefined;
+          if (c !== undefined && !isColour(c)) err(`${path}.items[${k}].fill`, `"${c}" 不是颜色`);
+        });
+        const shape = o.shape ?? 'rect';
+        if (shape !== 'rect' && shape !== 'round') err(`${path}.shape`, "shape 写 'rect' 或 'round'");
+        const gap = o.gap ?? 1;
+        if (!(typeof gap === 'number' && gap >= 0)) err(`${path}.gap`, 'gap 写不小于 0 的数（mm）');
+        const origin = o.origin ?? (dir === 'row' ? 'left' : 'top');
+        const OK_ORIGIN = dir === 'row' ? ['left', 'center', 'right'] : ['top', 'center', 'bottom'];
+        if (!OK_ORIGIN.includes(origin)) err(`${path}.origin`, `${dir === 'row' ? '一行' : '一列'}的 origin 写 ${OK_ORIGIN.map((x) => `'${x}'`).join('、')} 之一`);
+        const skipAt = o.ellipsis;
+        if (skipAt !== undefined && !(Number.isInteger(skipAt) && skipAt >= 0 && skipAt < raw.length)) err(`${path}.ellipsis`, `ellipsis 写 0 到 ${raw.length - 1} 的序号（从 0 数）`);
+        if (skipAt !== undefined) textOf(`${path}.ellipsis`, '⋯'); // its font is loaded with the rest
+        if (o.box !== undefined && !(Array.isArray(o.box) && o.box.length === 2 && o.box.every((x) => typeof x === 'number' && x > 0))) err(`${path}.box`, 'box 写格子的 [宽, 高]（mm，正数）');
+        const tst = { ...st, fill: 'none' };
+        if (at && texts.every((t) => t !== null) && raw.length)
+          draw = (v, an, out) => {
+            const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
+            const probes = texts.map((t, k) => (k === skipAt ? null : drawText(t!, v, [0, 0], o, quiet, { anchor: 'middle', baseline: 'middle' })));
+            const tw = Math.max(0, ...probes.map((b) => (b ? b.x1 - b.x0 : 0)));
+            const th = Math.max(0, ...probes.map((b) => (b ? b.y1 - b.y0 : 0)));
+            const W = o.box?.[0] ?? tw + 1.6;
+            const H = o.box?.[1] ?? Math.max(5, th + 1.2);
+            probes.forEach((b, k) => {
+              if (b && (b.x1 - b.x0 > W + 1e-9 || b.y1 - b.y0 > H + 1e-9)) throw new Error(`${path}：第 ${k} 格的文字（${n(b.x1 - b.x0)} × ${n(b.y1 - b.y0)} mm）放不进 ${n(W)} × ${n(H)} mm`);
+            });
+            const N = raw.length;
+            const along = dir === 'row' ? W : H;
+            const total = N * along + (N - 1) * gap;
+            const [ax, ay] = at(v, an);
+            // the row's start (left or top edge) and its middle line
+            const startAt = origin === 'center' ? -total / 2 : origin === 'right' || origin === 'bottom' ? -total : 0;
+            const x0 = dir === 'row' ? ax + startAt : ax - W / 2;
+            const y0 = dir === 'row' ? ay - H / 2 : ay + startAt;
+            const r = shape === 'round' ? Math.min(0.8, W / 2, H / 2) : 0;
+            for (let k = 0; k < N; k++) {
+              const bx = dir === 'row' ? x0 + k * (W + gap) : x0;
+              const by = dir === 'row' ? y0 : y0 + k * (H + gap);
+              const cx = bx + W / 2;
+              const cy = by + H / 2;
+              if (k === skipAt) {
+                drawText('⋯', v, [cx, cy], o, out, { anchor: 'middle', baseline: 'middle' });
+              } else {
+                const d = r > 0
+                  ? `M${n(bx + r)} ${n(by)}H${n(bx + W - r)}A${n(r)} ${n(r)} 0 0 1 ${n(bx + W)} ${n(by + r)}V${n(by + H - r)}A${n(r)} ${n(r)} 0 0 1 ${n(bx + W - r)} ${n(by + H)}H${n(bx + r)}A${n(r)} ${n(r)} 0 0 1 ${n(bx)} ${n(by + H - r)}V${n(by + r)}A${n(r)} ${n(r)} 0 0 1 ${n(bx + r)} ${n(by)}Z`
+                  : `M${n(bx)} ${n(by)}H${n(bx + W)}V${n(by + H)}H${n(bx)}Z`;
+                out.item({ ...tst, fill: fillOf(k), d });
+                drawText(texts[k]!, v, [cx, cy], o, out, { anchor: 'middle', baseline: 'middle' });
+              }
+              out.anchor(`c${k}`, [cx, cy]);
+              out.anchor(`left${k}`, [bx, cy]);
+              out.anchor(`right${k}`, [bx + W, cy]);
+              out.anchor(`top${k}`, [cx, by]);
+              out.anchor(`bottom${k}`, [cx, by + H]);
+            }
+            const x1 = dir === 'row' ? x0 + total : x0 + W;
+            const y1 = dir === 'row' ? y0 + H : y0 + total;
+            const corners: [number, number][] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+            out.extend(corners, (st.width ?? 0) / 2);
+            out.anchor('center', [(x0 + x1) / 2, (y0 + y1) / 2]);
+            out.anchor('left', [x0, (y0 + y1) / 2]);
+            out.anchor('right', [x1, (y0 + y1) / 2]);
+            out.anchor('top', [(x0 + x1) / 2, y0]);
+            out.anchor('bottom', [(x0 + x1) / 2, y1]);
+            out.anchor('topLeft', corners[0]);
+            out.anchor('topRight', corners[1]);
+            out.anchor('bottomRight', corners[2]);
+            out.anchor('bottomLeft', corners[3]);
+          };
+        break;
+      }
+      case 'matrix': {
+        const at = point(`${path}.at`, o.at, f, deps);
+        if ((o.rows === undefined) === (o.values === undefined)) {
+          err(path, "写 rows（每行一个字符串，一个字符一格，如 '1100'）或 values（二维列表）其中一个");
+          break;
+        }
+        const grid: string[][] = o.rows !== undefined ? (Array.isArray(o.rows) ? o.rows.map((r) => [...String(r)]) : []) : Array.isArray(o.values) ? o.values.map((r) => (Array.isArray(r) ? r.map((x) => String(x)) : [])) : [];
+        if (!grid.length || !grid[0].length) err(path, '至少要有一行一格');
+        else if (grid.some((r) => r.length !== grid[0].length)) err(path, `每行的格数要一样（第 1 行 ${grid[0].length} 格，第 ${grid.findIndex((r) => r.length !== grid[0].length) + 1} 行 ${grid.find((r) => r.length !== grid[0].length)!.length} 格）`);
+        const colors = o.colors && typeof o.colors === 'object' ? o.colors : {};
+        const missing = [...new Set(grid.flat())].filter((k) => !(k in colors));
+        if (missing.length) err(`${path}.colors`, `没有给这些值上色：${missing.map((k) => JSON.stringify(k)).join('、')}`);
+        for (const [k, c] of Object.entries(colors)) if (!isColour(c)) err(`${path}.colors.${k}`, `"${c}" 不是颜色`);
+        const cell = o.cell ?? 3;
+        const [cw, ch] = typeof cell === 'number' ? [cell, cell] : Array.isArray(cell) && cell.length === 2 ? cell : [NaN, NaN];
+        if (!(cw > 0 && ch > 0)) err(`${path}.cell`, 'cell 写格子边长，或 [宽, 高]（mm，正数）');
+        const gap = o.gap ?? 0;
+        if (!(typeof gap === 'number' && gap >= 0)) err(`${path}.gap`, 'gap 写不小于 0 的数（mm）');
+        const origin = o.origin ?? 'topLeft';
+        if (origin !== 'topLeft' && origin !== 'center') err(`${path}.origin`, "origin 写 'topLeft' 或 'center'");
+        const rowLabels = (o.rowLabels ?? []).map((t, k) => textOf(`${path}.rowLabels[${k}]`, t));
+        const colLabels = (o.colLabels ?? []).map((t, k) => textOf(`${path}.colLabels[${k}]`, t));
+        if (o.rowLabels && o.rowLabels.length !== grid.length) err(`${path}.rowLabels`, `要写 ${grid.length} 个（每行一个）`);
+        if (o.colLabels && o.colLabels.length !== (grid[0]?.length ?? 0)) err(`${path}.colLabels`, `要写 ${grid[0]?.length ?? 0} 个（每列一个）`);
+        const cellText = o.text === true ? grid.map((r, i) => r.map((x, j) => textOf(`${path}.values[${i}][${j}]`, x))) : null;
+        // the lines between cells: in the stroke colour (default white) when they touch, none when apart
+        const lineColour = o.stroke !== undefined ? colour(o.stroke) : gap > 0 ? 'none' : '#FFFFFF';
+        const lw = o.width !== undefined ? st.width ?? 0.5 * PT : 0.5 * PT;
+        const luminance = (hexc: string) => {
+          const m = /^#([0-9a-f]{6})$/i.exec(hexc);
+          if (!m) return 1;
+          const c = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255).map((u) => (u <= 0.03928 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        if (at && !missing.length && grid.length && cw > 0 && ch > 0)
+          draw = (v, an, out) => {
+            const R = grid.length;
+            const C = grid[0].length;
+            const GW = C * cw + (C - 1) * gap;
+            const GH = R * ch + (R - 1) * gap;
+            const [ax, ay] = at(v, an);
+            const x0 = origin === 'center' ? ax - GW / 2 : ax;
+            const y0 = origin === 'center' ? ay - GH / 2 : ay;
+            for (let i = 0; i < R; i++)
+              for (let j = 0; j < C; j++) {
+                const bx = x0 + j * (cw + gap);
+                const by = y0 + i * (ch + gap);
+                const fillC = colour(colors[grid[i][j]])!;
+                out.item({ ...st, fill: fillC, stroke: lineColour, width: lw, d: `M${n(bx)} ${n(by)}H${n(bx + cw)}V${n(by + ch)}H${n(bx)}Z` });
+                out.anchor(`r${i}c${j}`, [bx + cw / 2, by + ch / 2]);
+                if (cellText) drawText(cellText[i][j]!, v, [bx + cw / 2, by + ch / 2], { ...o, color: o.color ?? (luminance(fillC) < 0.25 ? '#FFFFFF' : '#000000') }, out, { anchor: 'middle', baseline: 'middle' });
+              }
+            rowLabels.forEach((t, i) => t !== null && drawText(t, v, [x0 - 1, y0 + i * (ch + gap) + ch / 2], o, out, { anchor: 'end', baseline: 'middle' }));
+            colLabels.forEach((t, j) => t !== null && drawText(t, v, [x0 + j * (cw + gap) + cw / 2, y0 - 1], o, out, { anchor: 'middle', baseline: 'bottom' }));
+            const corners: [number, number][] = [[x0, y0], [x0 + GW, y0], [x0 + GW, y0 + GH], [x0, y0 + GH]];
+            out.extend(corners, lw / 2);
+            out.anchor('center', [x0 + GW / 2, y0 + GH / 2]);
+            out.anchor('left', [x0, y0 + GH / 2]);
+            out.anchor('right', [x0 + GW, y0 + GH / 2]);
+            out.anchor('top', [x0 + GW / 2, y0]);
+            out.anchor('bottom', [x0 + GW / 2, y0 + GH]);
+            out.anchor('topLeft', corners[0]);
+            out.anchor('topRight', corners[1]);
+            out.anchor('bottomRight', corners[2]);
+            out.anchor('bottomLeft', corners[3]);
+          };
+        break;
+      }
+      case 'group': {
+        const members = Array.isArray(o.members) ? o.members : [];
+        if (!members.length || !members.every((m) => typeof m === 'string')) {
+          err(`${path}.members`, '写组里的对象名（列表，如 [\'enc\', \'dec\']）');
+          break;
+        }
+        for (const m of members) {
+          if (m === path.replace(/^objects\./, '')) err(`${path}.members`, '组不能包含自己');
+          else if (!(asset.objects ?? {})[m]) err(`${path}.members`, `没有对象 ${m}`);
+          else deps.push(m);
+        }
+        const pad = o.padding ?? 3;
+        const [gx, gy] = typeof pad === 'number' ? [pad, pad] : Array.isArray(pad) && pad.length === 2 ? pad : [NaN, NaN];
+        if (!(gx >= 0 && gy >= 0)) err(`${path}.padding`, 'padding 写一个数或 [左右, 上下]（mm，不小于 0）');
+        const title = o.text === undefined ? null : textOf(`${path}.text`, o.text);
+        const textAt = o.textAt ?? 'topLeft';
+        const PLACES = ['topLeft', 'top', 'topRight', 'bottomLeft', 'bottom', 'bottomRight', 'aboveLeft', 'above'];
+        if (!PLACES.includes(textAt)) err(`${path}.textAt`, `textAt 写 ${PLACES.map((x) => `'${x}'`).join('、')} 之一`);
+        const radius = o.radius ?? 1.5;
+        if (!(typeof radius === 'number' && radius >= 0)) err(`${path}.radius`, 'radius 写不小于 0 的数（mm）');
+        // gray dashed outline, no fill, unless written
+        const gst: Partial<Item> = {
+          ...st,
+          stroke: o.stroke === undefined ? '#8C8C8C' : st.stroke,
+          fill: colour(o.fill) ?? 'none',
+          ...(o.dash === undefined ? { dash: '1.4 0.9' } : {}),
+        };
+        under = members;
+        draw = (v, an, out) => {
+          const boxes = members.map((m) => {
+            const b = liveScene?.boxes[m];
+            if (!b) throw new Error(`${path}：组员 ${m} 没有画出东西`);
+            return b;
+          });
+          let x0 = Math.min(...boxes.map((b) => b.x0)) - gx;
+          let y0 = Math.min(...boxes.map((b) => b.y0)) - gy;
+          let x1 = Math.max(...boxes.map((b) => b.x1)) + gx;
+          let y1 = Math.max(...boxes.map((b) => b.y1)) + gy;
+          // the title: inside on its side (that padding grows to hold it), or outside above
+          const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
+          const lines = title === null ? [] : splitStyledLines(title);
+          const lineGap = (o.size !== undefined ? o.size * PT : textSize) * 1.25;
+          const probes = lines.map((l) => drawText(l, v, [0, 0], o, quiet, { anchor: 'start', baseline: 'baseline' }));
+          const th = probes.length ? probes[probes.length - 1].y1 - probes[0].y0 + (lines.length - 1) * 0 : 0;
+          const inside = !textAt.startsWith('above');
+          const top = textAt.startsWith('top') || !inside;
+          if (lines.length && inside) {
+            if (top) y0 -= th + 1;
+            else y1 += th + 1;
+          }
+          const W = x1 - x0;
+          const H = y1 - y0;
+          const r = Math.min(radius, W / 2, H / 2);
+          const d = r > 0
+            ? `M${n(x0 + r)} ${n(y0)}H${n(x1 - r)}A${n(r)} ${n(r)} 0 0 1 ${n(x1)} ${n(y0 + r)}V${n(y1 - r)}A${n(r)} ${n(r)} 0 0 1 ${n(x1 - r)} ${n(y1)}H${n(x0 + r)}A${n(r)} ${n(r)} 0 0 1 ${n(x0)} ${n(y1 - r)}V${n(y0 + r)}A${n(r)} ${n(r)} 0 0 1 ${n(x0 + r)} ${n(y0)}Z`
+            : `M${n(x0)} ${n(y0)}H${n(x1)}V${n(y1)}H${n(x0)}Z`;
+          out.item({ ...gst, d });
+          const corners: [number, number][] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+          out.extend(corners, (st.width ?? 0) / 2);
+          out.path([...corners, corners[0]]);
+          if (lines.length) {
+            const anchor = /Left$/.test(textAt) ? 'start' : /Right$/.test(textAt) ? 'end' : 'middle';
+            const x = anchor === 'start' ? x0 + Math.max(gx, 1.5) : anchor === 'end' ? x1 - Math.max(gx, 1.5) : (x0 + x1) / 2;
+            // first baseline: from the top of the block
+            let yTop = !inside ? y0 - 1 - th : top ? y0 + gy * 0.5 + 0.5 : y1 - gy * 0.5 - 0.5 - th;
+            if (top && inside) yTop = y0 + Math.min(gy, 1.5);
+            if (!top && inside) yTop = y1 - Math.min(gy, 1.5) - th;
+            let base = yTop - probes[0].y0;
+            lines.forEach((l) => {
+              drawText(l, v, [x, base], o, out, { anchor, baseline: 'baseline' });
+              base += lineGap;
+            });
+          }
+          out.anchor('center', [(x0 + x1) / 2, (y0 + y1) / 2]);
+          out.anchor('left', [x0, (y0 + y1) / 2]);
+          out.anchor('right', [x1, (y0 + y1) / 2]);
+          out.anchor('top', [(x0 + x1) / 2, y0]);
+          out.anchor('bottom', [(x0 + x1) / 2, y1]);
+          out.anchor('topLeft', corners[0]);
+          out.anchor('topRight', corners[1]);
+          out.anchor('bottomRight', corners[2]);
+          out.anchor('bottomLeft', corners[3]);
+        };
+        break;
+      }
       case 'connector': {
         // an end: a node (cut at its outline) or a point
-        const end = (key: 'from' | 'to') => {
-          const e = o[key];
+        const end = (key: 'from' | 'to', e: unknown = o[key]) => {
           if (typeof e === 'string' && !e.includes('.')) {
             const t = asset.objects[e] as DiagramObject | undefined;
-            if (!t || (t.type !== 'node' && t.type !== 'icon')) {
-              err(`${path}.${key}`, `${e} 不是框（node）或图标（icon）；连到一个点请写坐标或锚点（如 'a.right'）`);
+            if (!t || !BOXED.has(t.type)) {
+              err(`${path}.${key}`, `${e} 不是框（node）、图标（icon）或组（group）；连到一个点请写坐标或锚点（如 'a.right'）`);
               return null;
             }
             deps.push(e);
-            return { node: e, shape: t.type === 'icon' ? 'rect' : (t.shape ?? 'round') };
+            return { node: e, shape: t.type === 'icon' || t.type === 'matrix' || (t.type === 'tokens' && (t.shape ?? 'rect') === 'rect') ? 'rect' : t.type === 'group' ? ((t.radius ?? 1.5) > 0 ? 'round' : 'rect') : (({ circle: 'ellipse', trapezoid: 'rect', cylinder: 'rect', arrow: 'rect' } as Record<string, string>)[(t as { shape?: string }).shape ?? ''] ?? (t as { shape?: string }).shape ?? 'round') };
           }
           const p = point(`${path}.${key}`, e as Point, f, deps);
           return p ? { p } : null;
         };
-        const A = end('from');
-        const B = end('to');
+        // one end may be a list: one connector fanning out to several boxes (or in from several)
+        // a list of names (or anchors), not a point [x, y]: every entry a name or an anchor
+        const many = (key: 'from' | 'to') => {
+          const e = o[key] as unknown;
+          return Array.isArray(e) && e.every((x) => typeof x === 'string' && /^[\p{L}_][\p{L}\p{N}_·]*(\.[\p{L}_][\p{L}\p{N}_]*)?$/u.test(x));
+        };
+        const fanOut = many('to');
+        const fanIn = many('from');
+        const endsOf = (key: 'from' | 'to') => {
+          const list = o[key] as unknown as (string | Point)[];
+          if (list.length < 2) err(`${path}.${key}`, '列表里至少写两个对象');
+          return list.map((e) => end(key, e));
+        };
+        if (fanOut && fanIn) err(path, 'from 和 to 不能都是列表（一个对多个，或多个对一个）');
+        const As = fanIn ? endsOf('from') : [end('from')];
+        const Bs = fanOut ? endsOf('to') : [end('to')];
+        const A = As[0];
+        const B = Bs[0];
         const route = o.route ?? 'straight';
+        const ROUTES = ['straight', 'elbow', 'corner', 'curve', 'over', 'under'];
+        const bend = o.bend;
+        if (bend !== undefined && !(typeof bend === 'number' && Number.isFinite(bend))) err(`${path}.bend`, 'bend 写一个数（mm，曲线偏离直线的距离，正数向前进方向的左边）');
+        if (bend !== undefined && route !== 'curve') err(`${path}.bend`, "bend 只和 route: 'curve' 一起用");
+        const clearance = o.clearance ?? 3;
+        if (!(typeof clearance === 'number' && clearance >= 0)) err(`${path}.clearance`, 'clearance 写不小于 0 的数（mm）');
+        if (o.clearance !== undefined && route !== 'over' && route !== 'under') err(`${path}.clearance`, "clearance 只和 route: 'over' / 'under' 一起用");
+        const shift = o.shift ?? 0;
+        if (!(typeof shift === 'number' && Number.isFinite(shift))) err(`${path}.shift`, 'shift 写一个数（mm）');
+        if (o.shift !== undefined && route !== 'straight') err(`${path}.shift`, "shift（平行错开）只和 route: 'straight' 一起用");
+        if ((fanIn || fanOut) && !['straight', 'elbow', 'curve'].includes(route)) err(`${path}.route`, "一对多的连线 route 写 'elbow'（默认）、'straight' 或 'curve'");
         // both ends written as the same side anchor of a box or icon ('a.right', 'b.right'): an elbow goes round
         const sideOf = (e: unknown) => {
           const m = typeof e === 'string' ? /^([^.]+)\.(left|right|top|bottom)$/.exec(e) : null;
           const t = m ? (asset.objects[m[1]] as DiagramObject | undefined) : undefined;
-          return m && t && (t.type === 'node' || t.type === 'icon') ? m[2] : null;
+          return m && t && BOXED.has(t.type) ? m[2] : null;
         };
         const sameSide = sideOf(o.from) && sideOf(o.from) === sideOf(o.to) ? sideOf(o.from) : null;
-        if (route !== 'straight' && route !== 'elbow' && route !== 'corner') err(`${path}.route`, "route 写 'straight'、'elbow' 或 'corner'");
+        if (!ROUTES.includes(route)) err(`${path}.route`, `route 写 ${ROUTES.map((r) => `'${r}'`).join('、')} 之一`);
         const label = o.text === undefined ? null : textOf(`${path}.text`, o.text);
         const arrow = o.arrow ?? 'end';
         const cst = { ...st, fill: 'none' };
-        if (A && B)
+        if (As.every(Boolean) && Bs.every(Boolean))
           draw = (v, an, out) => {
-            type End = NonNullable<typeof A>;
+            type End = NonNullable<(typeof As)[number]>;
             const geo = (e: End) => {
               if ('p' in e) return { c: e.p!(v, an), box: null as Box | null, shape: '' };
               const tl = an[`${e.node}.topLeft`];
@@ -4254,8 +4745,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               if (!tl || !br || !c) throw new Error(`${path}：${e.node} 还没画出来`);
               return { c, box: { x0: tl[0], y0: tl[1], x1: br[0], y1: br[1] } as Box | null, shape: e.shape as string };
             };
-            const a = geo(A);
-            const b = geo(B);
+            const a = geo(A!);
+            const b = geo(B!);
             // where the ray from the centre towards `to` leaves the outline
             const cut = (g: ReturnType<typeof geo>, toward: [number, number]): [number, number] => {
               if (!g.box) return g.c;
@@ -4270,8 +4761,128 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               else t = Math.min(dx !== 0 ? hw / Math.abs(dx) : Infinity, dy !== 0 ? hh / Math.abs(dy) : Infinity);
               return [cx + dx * t, cy + dy * t];
             };
+            /** Where the ray from p (inside g) along d leaves g's outline (box or ellipse). */
+            const exit = (g: ReturnType<typeof geo>, p: [number, number], d: [number, number]): [number, number] => {
+              if (!g.box) return p;
+              if (g.shape === 'ellipse') {
+                const [cx, cy] = g.c;
+                const A2 = ((g.box.x1 - g.box.x0) / 2) ** 2;
+                const B2 = ((g.box.y1 - g.box.y0) / 2) ** 2;
+                const px = p[0] - cx;
+                const py = p[1] - cy;
+                const qa = (d[0] * d[0]) / A2 + (d[1] * d[1]) / B2;
+                const qb = 2 * ((px * d[0]) / A2 + (py * d[1]) / B2);
+                const qc = (px * px) / A2 + (py * py) / B2 - 1;
+                const t = (-qb + Math.sqrt(Math.max(0, qb * qb - 4 * qa * qc))) / (2 * qa);
+                return [p[0] + d[0] * t, p[1] + d[1] * t];
+              }
+              const tx = d[0] > 0 ? (g.box.x1 - p[0]) / d[0] : d[0] < 0 ? (g.box.x0 - p[0]) / d[0] : Infinity;
+              const ty = d[1] > 0 ? (g.box.y1 - p[1]) / d[1] : d[1] < 0 ? (g.box.y0 - p[1]) / d[1] : Infinity;
+              const t = Math.min(tx, ty);
+              return [p[0] + d[0] * t, p[1] + d[1] * t];
+            };
+            /** Which side of g faces direction (dx, dy) most, and where its middle is. */
+            const facing = (g: ReturnType<typeof geo>, dx: number, dy: number): { p: [number, number]; n: [number, number] } => {
+              if (!g.box) return { p: g.c, n: Math.abs(dx) >= Math.abs(dy) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dy) || 1] };
+              if (Math.abs(dx) >= Math.abs(dy)) {
+                const sx = Math.sign(dx) || 1;
+                return { p: [sx > 0 ? g.box.x1 : g.box.x0, g.c[1]], n: [sx, 0] };
+              }
+              const sy = Math.sign(dy) || 1;
+              return { p: [g.c[0], sy > 0 ? g.box.y1 : g.box.y0], n: [0, sy] };
+            };
+            /** A cubic from the side of a facing b to the side of b facing a, leaving and entering square to them. */
+            const sCurve = (a0: ReturnType<typeof geo>, b0: ReturnType<typeof geo>): [number, number][] => {
+              const dx = b0.c[0] - a0.c[0];
+              const dy = b0.c[1] - a0.c[1];
+              const s0 = facing(a0, dx, dy);
+              const e0 = facing(b0, -dx, -dy);
+              const reach = Math.max(2, Math.hypot(e0.p[0] - s0.p[0], e0.p[1] - s0.p[1]) * 0.45);
+              return bezier(s0.p, [s0.p[0] + s0.n[0] * reach, s0.p[1] + s0.n[1] * reach], [e0.p[0] + e0.n[0] * reach, e0.p[1] + e0.n[1] * reach], e0.p);
+            };
+            // one to many (or many to one): a trunk out of the single box, a branch into each of the others
+            if (As.length > 1 || Bs.length > 1) {
+              const one = geo((As.length > 1 ? B : A)!);
+              const others = (As.length > 1 ? As : Bs).map((e) => geo(e!));
+              const mx = others.reduce((sum, g) => sum + g.c[0], 0) / others.length - one.c[0];
+              const my = others.reduce((sum, g) => sum + g.c[1], 0) / others.length - one.c[1];
+              const routes: [number, number][][] = [];
+              if (route === 'straight') for (const g of others) routes.push([cut(one, g.c), cut(g, one.c)]);
+              else if (route === 'curve') for (const g of others) routes.push(sCurve(one, g));
+              else {
+                const horiz = Math.abs(mx) >= Math.abs(my);
+                const s0 = facing(one, mx, my);
+                const ends = others.map((g) => facing(g, -mx, -my).p);
+                // the branch point half way between the box and the nearest of the others
+                const k = horiz ? 0 : 1;
+                const near = ends.reduce((m, e) => (Math.abs(e[k] - s0.p[k]) < Math.abs(m[k] - s0.p[k]) ? e : m), ends[0]);
+                const split = (s0.p[k] + near[k]) / 2;
+                const junction: [number, number] = horiz ? [split, s0.p[1]] : [s0.p[0], split];
+                for (const e of ends) routes.push(horiz ? [s0.p, junction, [split, e[1]], e] : [s0.p, junction, [e[0], split], e]);
+              }
+              // the arrow heads at the many ends (fan out) or at the one end (fan in, drawn once)
+              const w = cst.width ?? 0.5 * PT;
+              routes.forEach((r0, k) => {
+                const r = As.length > 1 ? [...r0].reverse() : r0;
+                const headAtEnd = As.length > 1 ? (arrow === 'end' || arrow === 'both') && k === 0 : arrow === 'end' || arrow === 'both';
+                const headAtStart = As.length > 1 ? arrow === 'start' || arrow === 'both' : (arrow === 'start' || arrow === 'both') && k === 0;
+                strokeRoute(r, headAtStart, headAtEnd, w, out, cst);
+                out.extend(r, w / 2);
+                out.path(r);
+              });
+              out.anchor('start', routes[0][0]);
+              out.anchor('end', routes[0][routes[0].length - 1]);
+              if (label) {
+                // beside the trunk (the shared first stretch), clear of every branch
+                const r = As.length > 1 ? [...routes[0]].reverse() : routes[0];
+                const p0 = r[0];
+                const p1 = r[1];
+                placeLabel(label, v, [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2], [p1[0] - p0[0], p1[1] - p0[1]], routes, o, out);
+              }
+              return;
+            }
             let pts: [number, number][];
-            if (route === 'straight') pts = [cut(a, b.c), cut(b, a.c)];
+            if (route === 'straight' && shift) {
+              // moved sideways by `shift` (two connectors between the same boxes, one each way)
+              const dx = b.c[0] - a.c[0];
+              const dy = b.c[1] - a.c[1];
+              const L = Math.hypot(dx, dy) || 1;
+              const nx = (-dy / L) * shift;
+              const ny = (dx / L) * shift;
+              const pa: [number, number] = [a.c[0] + nx, a.c[1] + ny];
+              const pb: [number, number] = [b.c[0] + nx, b.c[1] + ny];
+              pts = [exit(a, pa, [dx / L, dy / L]), exit(b, pb, [-dx / L, -dy / L])];
+            } else if (route === 'straight') pts = [cut(a, b.c), cut(b, a.c)];
+            else if (route === 'curve') {
+              if (bend === undefined) pts = sCurve(a, b);
+              else {
+                // a single bow `bend` mm off the straight join, cut at the outlines along the tangents
+                const dx = b.c[0] - a.c[0];
+                const dy = b.c[1] - a.c[1];
+                const L = Math.hypot(dx, dy) || 1;
+                const ctrl: [number, number] = [(a.c[0] + b.c[0]) / 2 + (dy / L) * 2 * bend, (a.c[1] + b.c[1]) / 2 - (dx / L) * 2 * bend];
+                const s0 = cut(a, ctrl);
+                const e0 = cut(b, ctrl);
+                pts = bezier(s0, [s0[0] + (ctrl[0] - s0[0]) * (2 / 3), s0[1] + (ctrl[1] - s0[1]) * (2 / 3)], [e0[0] + (ctrl[0] - e0[0]) * (2 / 3), e0[1] + (ctrl[1] - e0[1]) * (2 / 3)], e0);
+              }
+            } else if (route === 'over' || route === 'under') {
+              // a skip connection: up (down) out of a, along above (below) everything between, and down (up) into b
+              const up = route === 'over';
+              const lo = Math.min(a.c[0], b.c[0]);
+              const hi = Math.max(a.c[0], b.c[0]);
+              const own = new Set([(A as { node?: string }).node, (B as { node?: string }).node]);
+              let level = up ? Math.min(a.box?.y0 ?? a.c[1], b.box?.y0 ?? b.c[1]) : Math.max(a.box?.y1 ?? a.c[1], b.box?.y1 ?? b.c[1]);
+              for (const [id, bx] of Object.entries(liveScene?.boxes ?? {})) {
+                const t = asset.objects[id] as DiagramObject | undefined;
+                if (own.has(id) || !t || t.type === 'group' || !(bx.x1 > lo && bx.x0 < hi)) continue;
+                if (!['node', 'icon', 'rect', 'circle', 'polyline', 'label'].includes(t.type)) continue;
+                level = up ? Math.min(level, bx.y0) : Math.max(level, bx.y1);
+              }
+              const y = level + (up ? -clearance : clearance);
+              const sa: [number, number] = [a.c[0], up ? (a.box?.y0 ?? a.c[1]) : (a.box?.y1 ?? a.c[1])];
+              const eb: [number, number] = [b.c[0], up ? (b.box?.y0 ?? b.c[1]) : (b.box?.y1 ?? b.c[1])];
+              pts = [sa, [sa[0], y], [eb[0], y], eb];
+            }
             else if (route === 'corner') {
               // one bend: out of the source's side facing the target, into the target's top or bottom
               const dx = b.c[0] - a.c[0];
@@ -4348,30 +4959,28 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             }
             const w = cst.width ?? 0.5 * PT;
             // arrow heads on the first/last segment, the line stopping at their base
-            const line = pts.map((p) => [...p] as [number, number]);
-            if (arrow === 'end' || arrow === 'both') line[line.length - 1] = arrowHead(pts[pts.length - 1], pts[pts.length - 2], w, out, cst.stroke!);
-            if (arrow === 'start' || arrow === 'both') line[0] = arrowHead(pts[0], pts[1], w, out, cst.stroke!);
-            out.item({ ...cst, d: polyline(line) });
+            strokeRoute(pts, arrow === 'start' || arrow === 'both', arrow === 'end' || arrow === 'both', w, out, cst);
             out.extend(pts, w / 2);
             out.path(pts);
             out.anchor('start', pts[0]);
             out.anchor('end', pts[pts.length - 1]);
             // the label beside the middle of the longest segment
-            let best = 0;
-            for (let i = 1; i < pts.length - 1; i++) if (Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) > Math.hypot(pts[best + 1][0] - pts[best][0], pts[best + 1][1] - pts[best][1])) best = i;
+            let best = route === 'curve' ? Math.floor((pts.length - 1) / 2) : 0;
+            if (route !== 'curve') for (let i = 1; i < pts.length - 1; i++) if (Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) > Math.hypot(pts[best + 1][0] - pts[best][0], pts[best + 1][1] - pts[best][1])) best = i;
             const p = pts[best];
             const q = pts[best + 1];
             const mid: [number, number] = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
             out.anchor('middle', mid);
-            if (label) {
+            if (label && route === 'curve') placeLabel(label, v, mid, [q[0] - p[0], q[1] - p[1]], [pts], o, out);
+            else if (label) {
               const horizontal = Math.abs(q[0] - p[0]) >= Math.abs(q[1] - p[1]);
               if (horizontal) {
                 // the ink (descenders included) 0.8 mm clear of the line
                 const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
-                const probe = drawText(label, v, [0, 0], o, quiet, { anchor: 'middle', baseline: 'bottom' });
-                drawText(label, v, [mid[0], mid[1] - 0.8 - probe.y1], o, out, { anchor: 'middle', baseline: 'bottom' });
+                const probe = drawLines(label, v, [0, 0], o, quiet, { anchor: 'middle', baseline: 'bottom' });
+                drawLines(label, v, [mid[0], mid[1] - 0.8 - probe.y1], o, out, { anchor: 'middle', baseline: 'bottom' });
               }
-              else drawText(label, v, [mid[0] + 1, mid[1]], o, out, { anchor: 'start', baseline: 'middle' });
+              else drawLines(label, v, [mid[0] + 1, mid[1]], o, out, { anchor: 'start', baseline: 'middle' });
             }
           };
         break;
@@ -5034,6 +5643,10 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         }
         // 8 pt by default (Nature's rule), larger with large text
         const size = o.size ?? Math.max(8, (style.textSize ?? 9) + 1);
+        // a title after each letter on the same line ("(a) Pretraining"), regular weight at the text size
+        const titles = o.titles === undefined ? null : Array.isArray(o.titles) ? o.titles.map((t, i) => (t === null || t === '' ? null : textOf(`${path}.titles[${i}]`, t))) : null;
+        if (o.titles !== undefined && (!Array.isArray(o.titles) || o.titles.length !== ids.length)) err(`${path}.titles`, `titles 是每个面板的标题，和 of 一样多（${ids.length} 个；不要标题的写 ''）`);
+        const titleSize = o.titleSize ?? style.textSize ?? 9;
         if (m && ids.length)
           draw = (v, an, out) => {
             const at = ids.map((id) => {
@@ -5055,8 +5668,15 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               const weight = o.weight ?? 700;
               // the size is recorded as a panel letter, not as text (journals set them apart)
               const quiet: Out = { ...out, textSize: () => {} };
-              drawText(letter, v, [x, y], { ...o, size, weight }, quiet, { anchor: 'start', baseline: 'bottom' });
+              const lb = drawText(letter, v, [x, y], { ...o, size, weight }, quiet, { anchor: 'start', baseline: 'bottom' });
               out.panelLabel?.({ text: `${m[1]}${own}${m[3]}`, size, weight });
+              const title = titles?.[i];
+              if (title) {
+                // on the letter's baseline, one word space after it
+                const probe = drawText(letter, v, [0, 0], { ...o, size, weight }, { ...quiet, item: () => {}, box: () => {}, text: () => {} }, { anchor: 'start', baseline: 'baseline' });
+                const base = lb.y1 - probe.y1;
+                drawText(title, v, [lb.x1 + size * PT * 0.3, base], { ...o, size: titleSize, weight: o.titleWeight ?? 400 }, out, { anchor: 'start', baseline: 'baseline' });
+              }
               out.anchor(`p${i + 1}`, [x, y]);
             });
           };
@@ -5116,7 +5736,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             const colX = colW.map((_, c) => x0 + colW.slice(0, c).reduce((p, w) => p + w + gapCol, 0));
             // a title takes the first row, flush with the samples
             // (a title of several lines, '\n', takes a row per line)
-            const headLines = heading === null ? [] : heading.split('\n');
+            const headLines = heading === null ? [] : splitStyledLines(heading);
             const first = headLines.length;
             if (o.background !== undefined || o.border !== undefined) {
               // the box behind the key: every row and column, `padding` mm round them
@@ -5599,6 +6219,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     onMap = !!f?.map;
     if (!f) continue;
     const deps: string[] = [];
+    under = undefined;
     const before = errors.length;
     const reads = new Set<string>();
     collect = reads;
@@ -5632,7 +6253,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       if (!q || q.kind !== 'param') err(`${path}.drag`, `拖动提示 ${JSON.stringify(o.drag)} 不是参数`);
       else if (q.fixed) err(`${path}.drag`, `${o.drag} 是固定参数，不能拖动`);
     }
-    if (draw && errors.length === before) objects.push({ id, deps, aux: !!o.aux, draw, reads: [...reads] });
+    if (draw && errors.length === before) objects.push({ id, deps, aux: !!o.aux, draw, reads: [...reads], ...(under ? { under } : {}) });
   }
 
   // anchor references: only to objects that exist, drawn before; no cycles
@@ -5861,7 +6482,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       });
     // arrows of hand-placed lines stopping just short of what they point at; at the figure's own values only
     // (not in the scans over ranges and time: an arrow growing towards its target is short of it on the way)
-    if (Object.values(input.objects ?? {}).some((o) => o && (o as { type?: string }).type === 'line' && (o as { arrow?: string }).arrow))
+    if (Object.values(input.objects ?? {}).some((o) => o && ['line', 'polyline'].includes((o as { type?: string }).type ?? '') && (o as { arrow?: string }).arrow))
       checks.push((_v, scene) => {
         if (scene.partial) return { index: -5, kind: 'arrowHang', ok: true, message: '（只画了部分对象，未检查）' };
         const found = danglingArrows(scene, input, exempt);
@@ -6016,17 +6637,74 @@ export function scriptRuns(text: string): { script: 'base' | 'sup' | 'sub'; text
   return runs;
 }
 
-/** Plain text in upright and italic runs: "<i>E. coli</i> K-12" → [{italic, "E. coli"}, {upright, " K-12"}]. */
+/** Inline style tags of plain text: <i>…</i> italic, <b>…</b> bold, <color red>…</color> a colour. */
+export const STYLE_TAG = /(<\/?[ib]>|<color [^<>]+>|<\/color>)/;
+const STYLE_TAGS = new RegExp(STYLE_TAG.source, 'g');
+/** Text without its style tags. */
+export const untagged = (t: string) => t.replace(STYLE_TAGS, '');
+
+/**
+ * Whether the style tags of a text pair up and nest ("<b>x <i>y</i></b>"); null when they do, else what is wrong.
+ * `isColour` checks the colours of <color …>.
+ */
+export function styleTagProblem(text: string, isColourName: (c: string) => boolean): string | null {
+  const open: string[] = [];
+  for (const t of text.match(STYLE_TAGS) ?? []) {
+    if (t.startsWith('</')) {
+      const name = t.slice(2, -1);
+      if (open.pop() !== name) return `${t} 前面没有对应的 <${name}>（<i>、<b>、<color 颜色> 要成对并且一层套一层）`;
+    } else {
+      const name = t.startsWith('<color') ? 'color' : t.slice(1, -1);
+      if (name === 'color') {
+        const c = t.slice(7, -1).trim();
+        if (!isColourName(c)) return `<color ${c}> 不是颜色（写调色板名，如 red、blue，或 #rrggbb）`;
+      }
+      if (open.includes(name)) return `<${name}> 里面又写了 <${name}>`;
+      open.push(name);
+    }
+  }
+  return open.length ? `<${open[open.length - 1]}> 没有写结束标记 </${open[open.length - 1]}>` : null;
+}
+
+/**
+ * Lines of a text ('\n'), each carrying the style tags still open from the lines before it (closed again
+ * at its end), so "<b>two\nlines</b>" is bold on both. Formulas ($…$) are left as they are.
+ */
+export function splitStyledLines(text: string): string[] {
+  const open: string[] = [];
+  return text.split('\n').map((line) => {
+    const prefix = open.join('');
+    // tags outside formulas
+    for (const t of line.split(/(?<!\\)\$/).filter((_, i) => i % 2 === 0).join('').match(STYLE_TAGS) ?? []) {
+      if (t.startsWith('</')) open.pop();
+      else open.push(t);
+    }
+    const suffix = open.map((t) => (t.startsWith('<color') ? '</color>' : `</${t.slice(1)}`)).reverse().join('');
+    return prefix + line + suffix;
+  });
+}
+
+/** Plain text in styled runs: "<b>Ours</b> <i>E. coli</i>" → [{bold, "Ours"}, {" "}, {italic, "E. coli"}]. */
+export function styleRuns(text: string): { italic: boolean; bold: boolean; color?: string; text: string }[] {
+  let italic = false;
+  let bold = false;
+  const colors: string[] = [];
+  const runs: { italic: boolean; bold: boolean; color?: string; text: string }[] = [];
+  for (const part of text.split(STYLE_TAG)) {
+    if (part === '<i>') italic = true;
+    else if (part === '</i>') italic = false;
+    else if (part === '<b>') bold = true;
+    else if (part === '</b>') bold = false;
+    else if (part.startsWith('<color ') && part.endsWith('>')) colors.push(part.slice(7, -1).trim());
+    else if (part === '</color>') colors.pop();
+    else if (part) runs.push({ italic, bold, ...(colors.length ? { color: colors[colors.length - 1] } : {}), text: part });
+  }
+  return runs;
+}
+
+/** Plain text in upright and italic runs (other style tags dropped): "<i>E. coli</i> K-12" → [{italic, "E. coli"}, {upright, " K-12"}]. */
 export function italicRuns(text: string): { italic: boolean; text: string }[] {
-  return text.split(/(<\/?i>)/).reduce<{ on: boolean; runs: { italic: boolean; text: string }[] }>(
-    (acc, part) => {
-      if (part === '<i>') acc.on = true;
-      else if (part === '</i>') acc.on = false;
-      else if (part) acc.runs.push({ italic: acc.on, text: part });
-      return acc;
-    },
-    { on: false, runs: [] },
-  ).runs;
+  return styleRuns(text).map((r) => ({ italic: r.italic, text: r.text }));
 }
 
 /** Text and formulas, alternating: "a $x$ b" → ["a ", "x", " b"]. A literal dollar is written \$. */
@@ -6085,6 +6763,23 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
   c.bindScene(scene);
   const only = options.forChecks ? (c.checkObjects ??= new Set(c.checkInfo.flatMap((i) => i.objects))) : options.only;
   const cache = (c.drawCache ??= new Map() as NonNullable<CompiledDiagram['drawCache']>);
+  /** Where each object's items start (a group's moved beneath its members). */
+  const startOf = new Map<string, number>();
+  /** Moves the items an object just drew (from `first`) beneath the first item of its members, and the texts' draw order with them. */
+  const sink = (o: CompiledObject, first: number, firstText: number) => {
+    const starts = (o.under ?? []).map((m) => startOf.get(m)).filter((x): x is number => x !== undefined);
+    const at = starts.length ? Math.min(...starts) : first;
+    startOf.set(o.id, at);
+    if (at >= first) return;
+    const moved = scene.items.splice(first);
+    scene.items.splice(at, 0, ...moved);
+    const k = moved.length;
+    scene.texts!.forEach((tx, i) => {
+      if (i >= firstText) tx.order = tx.order! - (first - at);
+      else if (tx.order! >= at) tx.order = tx.order! + k;
+    });
+    for (const [id, s0] of startOf) if (id !== o.id && s0 >= at) startOf.set(id, s0 + k);
+  };
   for (const o of c.objects) {
     if (only && !only.has(o.id)) continue;
     // an object that does not change with time is drawn once per set of parameter values
@@ -6093,10 +6788,14 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
     const key = inf && !inf.usesTime ? inf.params.map((p) => values[p]) : null;
     const hit = key && cache.get(o.id);
     if (key && hit && hit.key.length === key.length && hit.key.every((x, i) => Object.is(x, key[i]))) {
+      const first0 = scene.items.length;
+      const firstText0 = scene.texts!.length;
       scene.items.push(...hit.items);
       scene.textSizes.push(...hit.textSizes);
       scene.panelLabels!.push(...hit.panelLabels);
-      scene.texts!.push(...hit.texts);
+      // the cached texts' draw order counts from the object's own first item
+      scene.texts!.push(...hit.texts.map((tx) => ({ ...tx, order: tx.order! + first0 })));
+      sink(o, first0, firstText0);
       for (const [k, pt] of hit.anchors) scene.anchors[k] = pt;
       if (hit.paths) scene.paths[o.id] = hit.paths;
       if (hit.box) scene.boxes[o.id] = hit.box;
@@ -6156,11 +6855,12 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
         items: scene.items.slice(firstItem),
         textSizes: scene.textSizes.slice(firstSize),
         panelLabels: scene.panelLabels!.slice(firstLetter),
-        texts: scene.texts!.slice(firstText),
+        texts: scene.texts!.slice(firstText).map((tx) => ({ ...tx, order: tx.order! - firstItem })),
         anchors: anchorsSet,
         paths: scene.paths[o.id],
         box,
       });
+    sink(o, firstItem, firstText);
   }
   if (options.only && !options.forChecks) return scene;
   for (const check of c.checks) {
@@ -6171,6 +6871,21 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
     }
   }
   return scene;
+}
+
+/**
+ * Points along a cubic Bézier, close enough that the chords stay within 0.005 mm of the curve: n chords with
+ * n² ≥ max |B''| / (8 × 0.005), |B''| bounded by 6 × the largest second difference of the control points.
+ */
+function bezier(p0: [number, number], p1: [number, number], p2: [number, number], p3: [number, number]): [number, number][] {
+  const dd = (a: [number, number], b: [number, number], c: [number, number]) => Math.hypot(a[0] - 2 * b[0] + c[0], a[1] - 2 * b[1] + c[1]);
+  const m = 6 * Math.max(dd(p0, p1, p2), dd(p1, p2, p3));
+  const k = Math.min(400, Math.max(8, Math.ceil(Math.sqrt(m / (8 * 0.005)))));
+  return Array.from({ length: k + 1 }, (_, i) => {
+    const t = i / k;
+    const u = 1 - t;
+    return [u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0], u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]];
+  });
 }
 
 /** Points on an arc from angle a to b (radians, frame convention), at most 2° apart. */

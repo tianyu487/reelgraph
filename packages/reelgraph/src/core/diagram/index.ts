@@ -104,6 +104,14 @@ export const connector = make('connector');
 export const icon = make('icon');
 export const events = make('events');
 export const intervals = make('intervals');
+/** A box around other objects, drawn beneath them: group({ members: ['enc', 'dec'], text: 'Model' }). */
+export const group = make('group');
+/** Boxes or icons in a row or column, evenly apart: arrange({ items: ['a', 'b', 'c'], at: ['10 mm', '20 mm'], gap: 6 }). */
+export const arrange = make('arrange');
+/** A row (or column) of token boxes: tokens({ at: [...], items: ['[CLS]', 'The', 'cat'] }). */
+export const tokens = make('tokens');
+/** A grid of cells coloured by category (an attention mask): matrix({ at: [...], rows: ['1000', '1100', '1110'], colors: { 1: 'blue', 0: '#eeeeee' } }). */
+export const matrix = make('matrix');
 
 /** A raster image for `images`: image(pic, { pixelSize: '0.325 um', source: '…' }), pic from import pic from './x.tif?inline'. */
 /**

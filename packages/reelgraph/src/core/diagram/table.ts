@@ -123,7 +123,7 @@ export interface TableContext {
 }
 
 /** Placeholders and literal braces removed, and italic tags: what a template writes itself. */
-const literalPart = (t: string) => t.replace(/\{\{|\}\}|\{[^{}]*\}/g, '').replace(/<\/?i>/g, '');
+const literalPart = (t: string) => t.replace(/\{\{|\}\}|\{[^{}]*\}/g, '').replace(/<\/?[ib]>|<color [^<>]+>|<\/color>/g, '');
 /** A filled text as a template that draws exactly it. */
 const escape = (s: string) => s.replace(/[{}]/g, (c) => c + c);
 
@@ -150,7 +150,7 @@ export function widthBefore(s: string, k: number, width: (t: string) => number):
   let j = k;
   let between = '';
   for (;;) {
-    const m = /^<\/?i>/.exec(s.slice(j));
+    const m = /^(<\/?[ib]>|<color [^<>]+>|<\/color>)/.exec(s.slice(j));
     if (!m) break;
     between += m[0];
     j += m[0].length;

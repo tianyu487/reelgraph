@@ -1,5 +1,5 @@
 /**
- * Journal page presets, checked when a figure is exported.
+ * Journal and conference page presets, checked when a figure is exported.
  *
  * Every number comes from the journal's own author guidelines, linked below and
  * checked on the date given. Journals change these; a preset that no longer
@@ -106,7 +106,39 @@ const elsevier = { text: { min: 6 }, line: { min: 0.1 }, sources: ELSEVIER };
 // IEEE: type about 9–10 pt; graphics no larger than 182 × 220 mm
 const ieee = { maxHeight: 220, text: { min: 9, max: 10 }, sources: IEEE };
 
+// AI conferences: the page layout of each one's author kit (text width, column width, text height). None of
+// them gives a minimum text size or line width for figures, so only the size is checked.
+const CHECKED_3 = '2026-12-17';
+const IN = 25.4;
+const NEURIPS: Source[] = [{ title: 'NeurIPS 2026: Formatting Instructions (neurips_2026.pdf from the style files at neurips.cc, §2)', url: 'https://neurips.cc', checked: CHECKED_3 }];
+const ICML: Source[] = [{ title: 'ICML 2025: Submission and Formatting Instructions (example_paper.pdf, §2.1)', url: 'https://media.icml.cc/Conferences/ICML2025/Styles/example_paper.pdf', checked: CHECKED_3 }];
+const CVPR: Source[] = [{ title: 'CVPR/ICCV author kit: LaTeX Author Guidelines (Formatting your paper: margins and page numbering)', url: 'https://github.com/cvpr-org/author-kit', checked: CHECKED_3 }];
+const ACL: Source[] = [
+  { title: '*ACL proceedings template: layout (column width 7.7 cm, height 24.7 cm, gap 0.6 cm)', url: 'https://www.overleaf.com/latex/templates/clear-text-workshop-research-article-submission-clib-2026-and-acl-based-overleaf-template/hwvnvxyywgjc', checked: CHECKED_3 },
+  { title: 'Instructions for ACL 2015 Proceedings (§3.3 Layout)', url: 'https://mirror.aclweb.org/acl2015/files/acl2015.pdf', checked: CHECKED_3 },
+];
+const AAAI: Source[] = [
+  { title: 'AAAI-26 Submission Instructions (US Letter, AAAI two-column style)', url: 'https://aaai.org/conference/aaai/aaai-26/submission-instructions/', checked: CHECKED_3 },
+  { title: 'AAAI Press: Formatting Instructions for Authors Using Microsoft Word (2025: columns 3.3 in, gutter 0.375 in)', url: 'https://rose-hulman.edu/class/cs/csse490-ai-impact/formatting-instructions-word-2025.docx', checked: CHECKED_3 },
+  { title: 'AAAI Press: Formatting Instructions (2021: margins 0.75 in, bottom 1.25 in)', url: 'https://courses.cs.umbc.edu/graduate/678/fall20/AuthorKit21/Word/formatting-instructions-word-2021.pdf', checked: CHECKED_3 },
+];
+
 export const PRESETS: Record<string, Preset> = {
+  // NeurIPS: one column, the text in a rectangle 5.5 in (33 picas) wide and 9 in (54 picas) long
+  'neurips': { name: 'NeurIPS 通栏', width: 5.5 * IN, maxHeight: 9 * IN, sources: NEURIPS },
+  // ICML: two columns, 6.75 in overall, 0.25 in between them (each 3.25 in), 9.0 in high
+  'icml-single': { name: 'ICML 单栏', width: 3.25 * IN, maxHeight: 9 * IN, sources: ICML },
+  'icml-double': { name: 'ICML 双栏', width: 6.75 * IN, maxHeight: 9 * IN, sources: ICML },
+  // CVPR (and the CVF kit): text area 6 7/8 in (17.46 cm) by 8 7/8 in (22.54 cm), columns 3 1/4 in (8.25 cm), 5/16 in apart
+  'cvpr-single': { name: 'CVPR 单栏', width: 3.25 * IN, maxHeight: 8.875 * IN, sources: CVPR },
+  'cvpr-double': { name: 'CVPR 双栏', width: 6.875 * IN, maxHeight: 8.875 * IN, sources: CVPR },
+  // *ACL (ACL, EMNLP, NAACL): A4, columns 7.7 cm, 0.6 cm apart, 24.7 cm high
+  'acl-single': { name: 'ACL 单栏', width: 77, maxHeight: 247, sources: ACL },
+  'acl-double': { name: 'ACL 双栏', width: 160, maxHeight: 247, sources: ACL },
+  // AAAI: US letter, margins 0.75 in left/right/top and 1.25 in bottom (9 in of height); columns 3.3 in with a
+  // 0.375 in gutter (6.975 in), the margins leaving 7 in
+  'aaai-single': { name: 'AAAI 单栏', width: 3.3 * IN, maxHeight: 9 * IN, sources: AAAI },
+  'aaai-double': { name: 'AAAI 双栏', width: [6.975 * IN, 7 * IN], maxHeight: 9 * IN, sources: AAAI },
   'nature-single': { name: 'Nature 单栏', width: 89, ...nature },
   'nature-1.5': { name: 'Nature 一栏半', width: [120, 136], ...nature },
   'nature-double': { name: 'Nature 双栏', width: 183, ...nature },
@@ -129,13 +161,14 @@ export const PRESETS: Record<string, Preset> = {
 /** What does not meet the preset, in words. Empty when everything fits. */
 export function checkPreset(key: string, scene: Scene, textMode: 'outline' | 'font'): string[] {
   const p = PRESETS[key];
-  if (!p) return [`没有名为 ${key} 的期刊预设。可用：${Object.keys(PRESETS).join('、')}`];
+  if (!p) return [`没有名为 ${key} 的期刊或会议预设。可用：${Object.keys(PRESETS).join('、')}`];
   const out: string[] = [];
   const [lo, hi] = typeof p.width === 'number' ? [p.width, p.width] : p.width;
   if (scene.width < lo - 0.01 || scene.width > hi + 0.01) {
-    out.push(`${p.name}：宽度应为 ${lo === hi ? `${lo}` : `${lo}–${hi}`} mm，现在是 ${scene.width} mm`);
+    const mm = (x: number) => Math.round(x * 100) / 100;
+    out.push(`${p.name}：宽度应为 ${lo === hi ? `${mm(lo)}` : `${mm(lo)}–${mm(hi)}`} mm，现在是 ${scene.width} mm`);
   }
-  if (p.maxHeight && scene.height > p.maxHeight + 0.01) out.push(`${p.name}：高度不超过 ${p.maxHeight} mm，现在是 ${scene.height} mm`);
+  if (p.maxHeight && scene.height > p.maxHeight + 0.01) out.push(`${p.name}：高度不超过 ${Math.round(p.maxHeight * 100) / 100} mm，现在是 ${scene.height} mm`);
   const letters = scene.panelLabels ?? [];
   const sizes = p.panelLabels?.size !== undefined ? scene.textSizes : [...scene.textSizes, ...letters.map((l) => l.size)];
   if (p.panelLabels) {

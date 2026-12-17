@@ -49,10 +49,13 @@ Pick the layout from the kind:
 | CVPR, ICCV, WACV (IEEE CS) | 174.6 mm (6⅞ in) | 82.55 mm (3¼ in) |
 | ICML | 171.45 mm (6.75 in) | 82.55 mm (3¼ in) |
 | NeurIPS, ICLR (single column) | 139.7 mm (5.5 in) | — |
+| ACL, EMNLP, NAACL | 160 mm | 77 mm |
+| AAAI | 177.2–177.8 mm (6.975–7 in) | 83.82 mm (3.3 in) |
 
-Sources: the CVPR author kit and ICML/ICLR/NeurIPS formatting instructions. For other venues read
-the template's `\textwidth`. There is no conference `preset` yet, so the export does not check the
-size or the text sizes: check them yourself.
+Sources: the CVPR author kit and ICML/ICLR/NeurIPS, *ACL and AAAI formatting instructions. Set the
+matching `preset` (`cvpr-double`, `cvpr-single`, `icml-double`, `icml-single`, `neurips`, `acl-double`,
+`acl-single`, `aaai-double`, `aaai-single`): the export then checks width and height. No conference
+gives figure text sizes, so keep to the sizes below yourself.
 
 - Height: the targets are wide, median width:height 2.1 (10–90 %: 1.15–2.9). A full-width overview
   is usually 55–90 mm tall.
@@ -73,13 +76,14 @@ frames: { s: frame({ box: [0, 0, 174, 56], x: { range: [0, 174] }, y: { range: [
 In frame `s` every position and every size is a bare number in mm from the top left
 (`center: [44, 26]`, `size: [86, 44]`, `radius: 2`, `r: 2.2`, `step: [3.2, 0]`); writing `'86 mm'`
 there is an error. A node's `width`/`height` and a line's `width` are always bare mm / pt.
-Chain nodes with `after`/`below` and `gap` so a row stays aligned when one box changes; type
-coordinates only for the first box of a row and for shapes that are not nodes.
+Chain nodes with `after`/`below` and `gap` (or `arrange`) so a row stays aligned when one box changes;
+type coordinates only for the first box of a row and for shapes that are not nodes. Place a label
+by a box with a moved anchor ('enc.bottom + 1.5 mm'), not by coordinates.
 
 For a figure of separate panels that need letters, use a `layout` with one such frame per cell
 and `panelLabels({ of: ['a', 'b'], format: '(a)' })`: it names schematic frames directly. The
 letter sits above the panel, the panel's title goes on its own line below it (an "(a) Title" on one
-line is not possible yet; never type the letter into a `label`). A single comparison figure needs
+line: `titles: ['Pretraining', 'Fine-tuning']`; never type the letter into a `label`). A single comparison figure needs
 no letters: titles alone ("Retrieve once", "Ours: retrieve, check, retry").
 
 ## 4. Colour
@@ -114,31 +118,40 @@ All of these pass `check`; the full code is in `main-figure-examples.md`.
 
 - **Module**: `node({ frame: 's', at, text, shape: 'round', width, height, fill, stroke, lineWidth: 0.6 })`;
   `weight: 700` for the contribution. Text in two lines with `'\n'`.
-- **Encoder / decoder trapezoid**: `polygon({ frame: 's', points: [[23, 23], [35, 26], [35, 34], [23, 37]], … })`
-  plus a centred `label`. Connect to its edge midpoints with coordinates (a polygon has no node
-  anchors).
-- **× N stack**: two `rect` copies offset by 1 mm up-right, declared before the node, and a `label` '×N'.
-- **Token or feature row**: `repeat({ of: rect({ frame: 's', center: [40, 30], size: [2.6, 4], … }), count: 4, step: [3.2, 0] })`.
-  Work out its ends (first centre − half width, last centre + half width) before drawing arrows to it.
+- **Encoder / decoder trapezoid**: `node({ shape: 'trapezoid', taper: 'right', text: 'Encoder' })` (narrowing to
+  the right; `'left'` for a decoder). Connectors reach it like any node. `shape: 'cylinder'` is a database or
+  memory, `shape: 'arrow'` a block arrow.
+- **× N stack**: `node({ …, stack: 3 })` draws two copies behind it; a `label({ at: 'k.right + 2 mm', text: '×N' })`.
+- **Token or feature row**: `tokens({ at, items: ['[CLS]', 'The', 'cat'] })`, or `tokens({ at, count: 6, text: 'x_{#}',
+  ellipsis: 4, box: [3, 4] })` for numbered boxes with a '⋯'; arrows reach the row (`connector({ from: 'tk', … })`)
+  or one box ('tk.top2').
+- **Attention or causal mask, patch grid**: `matrix({ at, rows: ['1000', '1100', '1110', '1111'], colors: { 1: …, 0: … },
+  cell: 3, rowLabels, colLabels })`.
+- **A row or column of modules**: `arrange({ items: ['a', 'b', 'c'], at, origin: 'left', gap: 6 })` (or `step` for
+  equal centre distances, `align: 'top'`); one changed box keeps the rest in line.
 - **Stage panel**: a light `rect` with `radius: 2`, then a title strip `rect` and a bold `label`
   on it (`anchor: 'middle', baseline: 'middle'`).
-- **Dashed group with its title on the border**: `rect({ …, fill: 'none', dash: '1.6 1' })`, then a white
-  `rect` about 2 mm wider than the title over the top edge, then the `label`. Shapes drawn later
-  hide the line under them, so the check passes.
+- **Dashed group**: `group({ members: ['enc', 'proj'], text: 'Vision encoder', padding: 3 })` sizes itself to its
+  members, draws beneath them (gray dashed; `dash: false`, `fill`, `stroke` to change) and can hold other groups;
+  connectors and `after`/`below` reach it. A title on the border: `textAt: 'aboveLeft'` puts it over the box.
 - **Step badge**: a dark `circle` (`r: 2.2`) and a white bold `label` centred on it.
-- **Operator (⊕, ×, ⊙)**: a small `node({ shape: 'ellipse', text: '+' … })` that the arrows end on
+- **Operator (⊕, ×, ⊙)**: a small `node({ shape: 'circle', text: '⊕' … })` that the arrows end on
   with `connector`. When a straight wire passes through it, write the node after the wire: its fill
   hides the wire there, and the check does not count it as crossing the text (no `overlap: true`).
 - **Back edge / loop**: `connector({ from: 'c2.right', to: 'd2.right', route: 'elbow' })` between two
   boxes in one column goes out 3 mm to the right and back. A straight connector or a hand-drawn line
   along an outline in a like colour fails the check (`自动的连线贴边检查`); move it off the outline.
+- **Skip / residual connection**: `connector({ from: 'x', to: 'add', route: 'over' })` goes up out of x, 3 mm
+  (`clearance`) above every box between, and down into the target. `route: 'curve'` for a curved link (`bend` mm
+  for one bow); `to: ['e1', 'e2', 'e3']` fans one connector out to several boxes; `shift: 1.2` separates a pair
+  running both ways. `polyline({ points, arrow: 'end' })` for any other path.
 - **Link between panels** (weights reused, features passed on): a dashed `polyline` above the boxes
   and a short `connector` into the target, with a small gray `label` on the horizontal part, inside
   one panel (text across a panel edge fails the collision check).
-- **Outcome marks**: `✓` and `×` are in the font, with coloured bold text ("✓ grounded answer").
-  `✗ ✕ ✘ ✔ ❄ 🔥 ⋮ ⊖ ↻` are not (the export stops on them); ✓ ⊕ ⊗ ⊙ × ★ ◆ ① ② ③ → ⇒ ↑ ⋯ ∑ are.
-- **Frozen / trainable**: no snowflake or flame glyph exists. Show the state by the box's colour and
-  edge (frozen: cool fill, dashed edge; trainable: warm fill, solid edge) and explain both in the key.
+- **Outcome marks**: ✓ ✗ ✔ ✘ ❌ ✅ ★ ① ② ③ → ⇒ ⋯ ⋮ all draw; colour and weight inline: `'<color green><b>✓</b>
+  grounded</color> answer'`. `⊖ ↻` and emoji other than ❄ 🔥 ⚡ 🔒 are not available (the export stops on them).
+- **Frozen / trainable**: '❄' and '🔥' in the module's text (`'Encoder ❄'`, `'<color #D55E00>LoRA 🔥</color>'`),
+  or the colour and edge of the box; explain them in the key either way.
 - **Formulas**: `$L_{\mathrm{rec}}$`, `$\hat{y}$`, `$\sum_i x_i$`, `$\boldsymbol{\theta}$`, `⊕ ⊗ ∀ ⇒`,
   `$\|x\|$` and `\left(x\right)` are set in the text font. `\mathcal`, `\mathbb`, `\mathfrak`, `\mathtt`,
   `\succ`, `\exists`, `\mapsto`, `\Big` and `\left` around a fraction work, but switch the whole formula
@@ -147,8 +160,10 @@ All of these pass `check`; the full code is in `main-figure-examples.md`.
 - **Images and samples** (photos, generated samples, point clouds): the author's own files through
   `images` + `imageFrame` + `picture`. Never draw a fake sample; a gray `node` saying "image" is only
   for a draft and must be named in your reply.
-- **Icons**: Bioicons only (`npx reelgraph icons search database` finds `database`, `Document`, both
-  CC0). No company logos (they are trademarks), no drawn icons.
+- **Icons**: the built-in line icons by name, no declaration (`icon({ icon: 'database', width: 6, stroke: … })`:
+  database, document, image, text, chat, user, robot, model, layers, network, brain, search, globe, cloud, server,
+  chart, code, camera, video, audio, table, … — the list is in AGENTS.md), or Bioicons (`npx reelgraph icons search`).
+  No company logos (they are trademarks), no icons drawn by hand.
 
 ## 6. The key
 

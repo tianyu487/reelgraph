@@ -110,7 +110,7 @@ export type Shape =
    * off quietly); `clip: true` cuts the line to the box instead (a reference line across the panel).
    */
   | (StrokeGradient & { type: 'line'; from: Point; to: Point; arrow?: 'start' | 'end' | 'both'; clip?: boolean })
-  | (Omit<Base, 'fill' | 'stroke'> & { fill?: string | GradientFill; stroke?: string | GradientFill; type: 'polyline'; points: Point[]; closed?: boolean })
+  | (Omit<Base, 'fill' | 'stroke'> & { fill?: string | GradientFill; stroke?: string | GradientFill; type: 'polyline'; points: Point[]; closed?: boolean; /** Arrow heads of an open polyline. */ arrow?: 'start' | 'end' | 'both' })
   | (FillGradient & { type: 'rect'; center: Point; size: readonly [Expr, Expr]; rotate?: Expr; radius?: Expr })
   | (FillGradient & { type: 'circle'; center: Point; r: Expr })
   | (StrokeGradient & { type: 'arc'; center: Point; r: Expr; from: Expr; to: Expr; arrow?: 'start' | 'end' | 'both' })
@@ -526,6 +526,11 @@ export type Shape =
        * panels are elsewhere (['a', 'b', 'c', 'f', 'g']) or that continues another (['e', 'f']). `format` still applies.
        */
       letters?: string[];
+      /** A title after each letter on the same line ('(a) Pretraining'), in the order of `of` ('' for none). */
+      titles?: string[];
+      /** The titles' size (pt; default the figure's text size) and weight (default 400). */
+      titleSize?: number;
+      titleWeight?: number;
     } & TextStyle)
   /** A function of `var` (default x) over `range`; or, with `fit`, a fit's curve (default range: its data). */
   | (Base & { type: 'plot'; fn?: string; fit?: string; var?: string; range?: readonly [Expr, Expr] })
@@ -642,10 +647,29 @@ export type Shape =
       width?: number;
       height?: number;
       padding?: readonly [number, number];
-      shape?: 'rect' | 'round' | 'ellipse' | 'pill';
+      /**
+       * 'circle': round, sized to the text (an operator node ⊕, ×); 'trapezoid': narrowing towards `taper`
+       * ('right' default, 'left', 'up', 'down') to `narrow` × its width (default 0.6) — an encoder or decoder;
+       * 'cylinder': a database or memory; 'arrow': a block arrow pointing right.
+       */
+      shape?: 'rect' | 'round' | 'ellipse' | 'pill' | 'circle' | 'trapezoid' | 'cylinder' | 'arrow';
+      taper?: 'right' | 'left' | 'up' | 'down';
+      narrow?: number;
+      /** Layers drawn behind it, each 1.2 mm up and right (a stack of N copies: N layers, documents, heads). */
+      stack?: number;
+      /** Which point of the box goes to `at` (default its centre). */
+      origin?: 'center' | 'left' | 'right' | 'top' | 'bottom' | 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
+      /** With after/before: line up tops or bottoms instead of centres (with below/above: left or right edges). */
+      align?: 'center' | 'top' | 'bottom' | 'left' | 'right';
+      /** With after/before/below/above: centres `step` mm apart (instead of `gap` between the boxes). */
+      step?: number;
     } & TextStyle)
   /**
-   * A vector icon from `icons`, `width` or `height` mm (the other side follows its proportions). `at` is
+   * A vector icon from `icons`, or a built-in line icon by name when `icons` has none of that name (database,
+   * document, image, text, chat, user, users, robot, model, layers, network, brain, gear, search, lightbulb, globe,
+   * cloud, server, chart, code, camera, video, audio, microphone, table, folder, check, cross, warning, star,
+   * snowflake, fire, lock, filter, clock, tag, link, eye, play, target, tool, web, phone, car, arm, molecule, dna;
+   * `stroke` is its colour, default dark gray). `width` or `height` mm (the other side follows its proportions). `at` is
    * where its `origin` point goes (default the centre); or `after`/`before`/`below`/`above` another node or
    * icon with `gap` mm, centred on it. Anchors: center, left, right, top, bottom and the four corners.
    */
@@ -664,6 +688,8 @@ export type Shape =
       gap?: number;
       /** With after/before: line up the icons' bottoms or tops instead of centres (with below/above: left or right edges). */
       align?: 'center' | 'top' | 'bottom' | 'left' | 'right';
+      /** With after/before/below/above: centres `step` mm apart (instead of `gap`). */
+      step?: number;
       /** Mirror left–right. */
       flip?: boolean;
       /** A name under the icon (lines separated by '\n'), 1.2 mm below its box; `textAt: 'above'` puts it over. */
@@ -678,11 +704,22 @@ export type Shape =
    */
   | (Base & {
       type: 'connector';
-      from: string | Point;
-      to: string | Point;
-      route?: 'straight' | 'elbow' | 'corner';
+      /** A list of names on one side (`to: ['a', 'b', 'c']`): one connector fanning out to each (or in from each). */
+      from: string | Point | string[];
+      to: string | Point | string[];
+      /**
+       * 'curve': an S-curve out of the facing sides (or with `bend` mm, a single bow off the straight join, positive to
+       * the left going from → to); 'over' / 'under': a skip connection out of the tops (bottoms), `clearance` mm
+       * (default 3) above (below) every box between, and into the other's top (bottom).
+       */
+      route?: 'straight' | 'elbow' | 'corner' | 'curve' | 'over' | 'under';
       arrow?: 'end' | 'start' | 'both' | 'none';
+      /** Several lines with '\n'. */
       text?: string;
+      bend?: number;
+      clearance?: number;
+      /** A straight connector moved sideways by `shift` mm (two between the same boxes, one each way). */
+      shift?: number;
     } & TextStyle)
   /**
    * Moments on a time axis (a timeline: dosing, sampling, surgery): a marker at each `at` (in the frame's x
@@ -711,6 +748,74 @@ export type Shape =
       height?: number;
       rowGap?: number;
       textAt?: 'auto' | 'inside' | 'right' | 'above';
+    } & TextStyle)
+  /**
+   * A box around other objects (a stage of a pipeline, a module, "Training" / "Inference"): sized to the boxes of
+   * its `members` (any drawn objects, other groups too) plus `padding` mm (default 3, or [x, y]), drawn beneath
+   * them. `text` is its title inside the box (`textAt`: 'topLeft' default, 'top', 'topRight', 'bottomLeft',
+   * 'bottom', 'bottomRight'), the padding on that side growing to hold it; 'aboveLeft' / 'above' put it outside,
+   * over the box. Default: no fill, a gray dashed outline (`dash: false` for a solid one), corners `radius` 1.5 mm.
+   * Anchors as a node's (center, left, right, top, bottom, corners): connectors and `after`/`below` reach it.
+   */
+  | (Base & {
+      type: 'group';
+      members: string[];
+      padding?: number | readonly [number, number];
+      text?: string;
+      textAt?: 'topLeft' | 'top' | 'topRight' | 'bottomLeft' | 'bottom' | 'bottomRight' | 'aboveLeft' | 'above';
+      radius?: number;
+    } & TextStyle)
+  /**
+   * Boxes and icons in a row (`dir: 'row'`, default) or a column, evenly apart: the first at `at` (with
+   * `origin`) or where it is placed itself, each next one `gap` mm after (below) the one before (default 6),
+   * or centres `step` mm apart, lined up by `align` (a row: 'center', 'top', 'bottom'; a column: 'center',
+   * 'left', 'right'). The items must not be placed otherwise. The arrangement has a box's anchors (left,
+   * right, top, bottom, center, corners) around all of them, for connectors and placement.
+   */
+  | (Base & { type: 'arrange'; items: string[]; dir?: 'row' | 'column'; at?: Point; origin?: string; gap?: number; step?: number; align?: 'center' | 'top' | 'bottom' | 'left' | 'right' })
+  /**
+   * A row (`dir: 'row'`, default) or column of token boxes: `items` are texts or { text, fill } ('{#}' in a text is
+   * its number from 1, '{#0}' from 0); or `count` boxes with one `text` ('x_{#}' → x₁, x₂, …). `at` with `origin`
+   * (default 'left': the first box's left middle; 'center': the row's middle) places the row. Boxes are `box`
+   * [w, h] mm (default: as wide as the widest text plus 1.6 mm, 5 mm tall), `gap` mm apart (default 1), `shape`
+   * 'rect' (default) or 'round'; `fill` for all, `fills` { k: colour } by index. Anchors: left, right, top,
+   * bottom, center and corners of the row, and of box k: `c0`, `top0`, `bottom0`, `left0`, `right0`, … .
+   * `ellipsis: k` draws a '⋯' instead of box k (a long sequence shortened).
+   */
+  | (Base & {
+      type: 'tokens';
+      at: Point;
+      items?: (string | { text: string; fill?: string })[];
+      count?: number;
+      text?: string;
+      dir?: 'row' | 'column';
+      origin?: 'left' | 'center' | 'right' | 'top' | 'bottom';
+      box?: readonly [number, number];
+      gap?: number;
+      shape?: 'rect' | 'round';
+      fills?: Record<string, string>;
+      ellipsis?: number;
+    } & TextStyle)
+  /**
+   * A grid of cells coloured by category (an attention or causal mask, a confusion pattern, a grid of patches):
+   * `rows` as strings, one character per cell ('1100'), or `values` as lists; `colors` gives each category's
+   * colour (every one used must be there). `cell` mm (a size or [w, h], default 3), `gap` mm between cells
+   * (default 0; with 0 the grid lines are drawn in `stroke`, default white). `at` is the top left (`origin`
+   * 'center' for the middle). `text: true` writes each value in its cell; `rowLabels` / `colLabels` name rows
+   * (left) and columns (above). Anchors: the grid's sides and corners, and cell r, c's centre `r{r}c{c}`.
+   */
+  | (Base & {
+      type: 'matrix';
+      at: Point;
+      rows?: string[];
+      values?: (string | number)[][];
+      colors: Record<string, string>;
+      cell?: number | readonly [number, number];
+      gap?: number;
+      origin?: 'topLeft' | 'center';
+      text?: boolean;
+      rowLabels?: string[];
+      colLabels?: string[];
     } & TextStyle)
   | (Base & { type: 'zoom'; to: string | string[]; /** Connecting lines: 'auto' (default) or 'none'. */ lines?: 'auto' | 'none' });
 

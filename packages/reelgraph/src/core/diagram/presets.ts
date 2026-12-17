@@ -110,17 +110,16 @@ const ieee = { maxHeight: 220, text: { min: 9, max: 10 }, sources: IEEE };
 // them gives a minimum text size or line width for figures, so only the size is checked.
 const CHECKED_3 = '2026-12-17';
 const IN = 25.4;
-const NEURIPS: Source[] = [{ title: 'NeurIPS 2026: Formatting Instructions (neurips_2026.pdf from the style files at neurips.cc, §2)', url: 'https://neurips.cc', checked: CHECKED_3 }];
-const ICML: Source[] = [{ title: 'ICML 2025: Submission and Formatting Instructions (example_paper.pdf, §2.1)', url: 'https://media.icml.cc/Conferences/ICML2025/Styles/example_paper.pdf', checked: CHECKED_3 }];
-const CVPR: Source[] = [{ title: 'CVPR/ICCV author kit: LaTeX Author Guidelines (Formatting your paper: margins and page numbering)', url: 'https://github.com/cvpr-org/author-kit', checked: CHECKED_3 }];
-const ACL: Source[] = [
-  { title: '*ACL proceedings template: layout (column width 7.7 cm, height 24.7 cm, gap 0.6 cm)', url: 'https://www.overleaf.com/latex/templates/clear-text-workshop-research-article-submission-clib-2026-and-acl-based-overleaf-template/hwvnvxyywgjc', checked: CHECKED_3 },
-  { title: 'Instructions for ACL 2015 Proceedings (§3.3 Layout)', url: 'https://mirror.aclweb.org/acl2015/files/acl2015.pdf', checked: CHECKED_3 },
+const NEURIPS: Source[] = [
+  { title: 'NeurIPS 2026: Formatting Instructions for NeurIPS 2026 (§2: text 5.5 in (33 picas) wide, 9 in (54 picas) long)', url: 'https://www.overleaf.com/latex/templates/formatting-instructions-for-neurips-2026/bjdwqfdkyftc', checked: CHECKED_3 },
+  { title: 'NeurIPS style files (neurips_2026.sty), distributed at neurips.cc', url: 'https://neurips.cc', checked: CHECKED_3 },
 ];
+const ICML: Source[] = [{ title: 'ICML 2025: Submission and Formatting Instructions (example_paper.pdf, §2.1)', url: 'https://media.icml.cc/Conferences/ICML2025/Styles/example_paper.pdf', checked: CHECKED_3 }];
+const CVPR: Source[] = [{ title: 'CVPR/ICCV/3DV official LaTeX template, sec/2_formatting.tex (text area 6 7/8 × 8 7/8 in, columns 3 1/4 in, 5/16 in apart)', url: 'https://github.com/cvpr-org/author-kit/blob/main/sec/2_formatting.tex', checked: CHECKED_3 }];
+const ACL: Source[] = [{ title: 'ACL Publication Chairs: paper formatting guidelines (A4; column width 7.7 cm, height 24.7 cm, gap 0.6 cm)', url: 'https://acl-org.github.io/ACLPUB/formatting.html', checked: CHECKED_3 }];
 const AAAI: Source[] = [
-  { title: 'AAAI-26 Submission Instructions (US Letter, AAAI two-column style)', url: 'https://aaai.org/conference/aaai/aaai-26/submission-instructions/', checked: CHECKED_3 },
-  { title: 'AAAI Press: Formatting Instructions for Authors Using Microsoft Word (2025: columns 3.3 in, gutter 0.375 in)', url: 'https://rose-hulman.edu/class/cs/csse490-ai-impact/formatting-instructions-word-2025.docx', checked: CHECKED_3 },
-  { title: 'AAAI Press: Formatting Instructions (2021: margins 0.75 in, bottom 1.25 in)', url: 'https://courses.cs.umbc.edu/graduate/678/fall20/AuthorKit21/Word/formatting-instructions-word-2021.pdf', checked: CHECKED_3 },
+  { title: 'AAAI-26 Submission Instructions (AAAI two-column style, US Letter, see the author kit)', url: 'https://aaai.org/conference/aaai/aaai-26/submission-instructions/', checked: CHECKED_3 },
+  { title: 'AAAI 2026 Press Formatting Instructions for Authors Using LaTeX (columns 3.3 in with a 0.375 in gutter; margins 0.75 in, bottom 1.25 in)', url: 'https://www.overleaf.com/latex/templates/aaai-2026-press-formatting-instructions-for-authors-using-latex/qnpmwrzmddjj', checked: CHECKED_3 },
 ];
 
 export const PRESETS: Record<string, Preset> = {
@@ -129,7 +128,7 @@ export const PRESETS: Record<string, Preset> = {
   // ICML: two columns, 6.75 in overall, 0.25 in between them (each 3.25 in), 9.0 in high
   'icml-single': { name: 'ICML 单栏', width: 3.25 * IN, maxHeight: 9 * IN, sources: ICML },
   'icml-double': { name: 'ICML 双栏', width: 6.75 * IN, maxHeight: 9 * IN, sources: ICML },
-  // CVPR (and the CVF kit): text area 6 7/8 in (17.46 cm) by 8 7/8 in (22.54 cm), columns 3 1/4 in (8.25 cm), 5/16 in apart
+  // CVPR, ICCV (the CVF kit): text area 6 7/8 in (17.46 cm) by 8 7/8 in (22.54 cm), columns 3 1/4 in (8.25 cm), 5/16 in apart
   'cvpr-single': { name: 'CVPR 单栏', width: 3.25 * IN, maxHeight: 8.875 * IN, sources: CVPR },
   'cvpr-double': { name: 'CVPR 双栏', width: 6.875 * IN, maxHeight: 8.875 * IN, sources: CVPR },
   // *ACL (ACL, EMNLP, NAACL): A4, columns 7.7 cm, 0.6 cm apart, 24.7 cm high

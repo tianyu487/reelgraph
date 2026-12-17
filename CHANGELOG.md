@@ -39,7 +39,7 @@
 - 通用图标与字符：48 个内置线条图标（database、document、image、robot、model、brain、chart、code 等，`stroke` 改颜色，不需要署名）；字体缺的 ✗ ✘ ✕ ❌ ✔ ✅ ❄ 🔥 ⚙ ⚡ 🔒 🔓 ⋮ ► ⏵ ⏸ ☐ ☑ ☒ ⟶ 用自绘轮廓排进文字。
 - 节点形状：`circle`（运算符节点 ⊕）、`trapezoid`（编码器/解码器，`taper`、`narrow`）、`cylinder`（数据库）、`arrow`（块状箭头）。
 - 富文本：`<b>…</b>` 粗体、`<color red>…</color>` 彩色，可与 `<i>` 嵌套，跨行有效；不成对、不嵌套或颜色写错会报错。
-- 会议版式预设：`neurips`、`icml-single/double`、`cvpr-single/double`、`acl-single/double`、`aaai-single/double`，按各会议作者模板检查宽度和高度（这些会议都没有规定图中字号，所以不检查字号）。`panelLabels` 加 `titles`，在字母后同一行写面板标题（"(a) Pretraining"）。
+- 会议版式预设：`neurips`、`icml-single/double`、`cvpr-single/double`、`acl-single/double`、`aaai-single/double`，按各会议作者模板检查宽度和高度（这些会议都没有规定图中字号，所以不检查字号）。每个预设的出处是会议官方的模板或说明页（CVPR 官方模板仓库、ACL 出版主席的格式页、ICML 官方 example_paper、NeurIPS 2026 与 AAAI 2026 的格式说明）。`panelLabels` 加 `titles`，在字母后同一行写面板标题（"(a) Pretraining"）。
 - 修正：连线贴边检查把开口折线首尾当成闭合，曾误报一段“贴边”；现在只对封闭路径补闭合边。
 
 ### 做 26 张 AI 顶会主图发现的问题

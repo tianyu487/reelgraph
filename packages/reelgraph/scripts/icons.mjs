@@ -134,7 +134,8 @@ export async function inkBounds(icons, svg) {
     const Y0 = Math.max(vy, down(vy + (y0 - 1) / s));
     const X1 = Math.min(vx + vw, up(vx + (x1 + 2) / s));
     const Y1 = Math.min(vy + vh, up(vy + (y1 + 2) / s));
-    return [X0, Y0, Number((X1 - X0).toFixed(4)), Number((Y1 - Y0).toFixed(4))];
+    // width and height rounded down, so the crop never ends past the viewBox (212.79026 must not print as 212.7903)
+    return [X0, Y0, down(X1 - X0), down(Y1 - Y0)];
   } finally {
     await browser.close();
   }

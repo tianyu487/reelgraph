@@ -9,7 +9,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   arc, axes, brace, buildFigure, circle, compileDiagram, connector, diagram, ellipse, frame, group, label, markFaceSourcesSet, matrix,
-  neurons, node, polyline, prepareDiagram, setFaceSources, sparkline, table, tokens, type DiagramAsset,
+  neurons, node, polyline, prepareDiagram, rect, setFaceSources, sparkline, table, tokens, type DiagramAsset,
 } from '../src/core/diagram';
 import { PT } from '../src/core/diagram/build';
 import { layoutNotes } from '../src/core/diagram/audit';
@@ -278,5 +278,96 @@ describe('ACM presets', () => {
     close(PRESETS['acm-single'].width as number, 241.14749 * pt, 0.006);
     close(PRESETS['acm-double'].maxHeight as number, 626 * pt, 0.006);
     close(PRESETS['acm-single'].maxHeight as number, 626 * pt, 0.006);
+  });
+});
+
+describe('second round (t2) bugs', () => {
+  it("to: ['b.left', 'a.center'] is one point (b's x, a's y), not a fan to two", async () => {
+    const s = await build({ objects: { ...nodes, k: connector({ frame: 's', from: 'a', to: ['b.left', 'a.center'] }) } });
+    expect(s.items.filter((i) => i.id === 'k' && i.fill && i.fill !== 'none').length).toBe(1);
+    expect(A(s, 'k.end')).toEqual([A(s, 'b.left')[0], A(s, 'a.center')[1]]);
+  });
+  it('a straight fan in: every branch has its head', async () => {
+    const s = await build({
+      objects: {
+        s1: node({ frame: 's', at: [20, 10], text: 'a', width: 8, height: 5 }),
+        s2: node({ frame: 's', at: [20, 50], text: 'b', width: 8, height: 5 }),
+        t: node({ frame: 's', at: [80, 30], text: 't', width: 8, height: 5 }),
+        k: connector({ frame: 's', from: ['s1', 's2'], to: 't', route: 'straight' }),
+      },
+    });
+    expect(s.items.filter((i) => i.id === 'k' && i.fill && i.fill !== 'none').length).toBe(2);
+  });
+  it('a fan from under its rightmost target runs its trunk up, not across the targets', async () => {
+    const s = await build({
+      objects: {
+        d0: node({ frame: 's', at: [20, 10], text: 'd0', width: 8, height: 5 }),
+        d1: node({ frame: 's', at: [50, 10], text: 'd1', width: 8, height: 5 }),
+        d2: node({ frame: 's', at: [80, 10], text: 'd2', width: 8, height: 5 }),
+        src: node({ frame: 's', at: [80, 40], text: 'src', width: 8, height: 5 }),
+        k: connector({ frame: 's', from: 'src', to: ['d0', 'd1', 'd2'] }),
+      },
+    });
+    const [p0, p1] = pathPoints(s, 'k');
+    expect(p0[0]).toBeCloseTo(80, 6);
+    expect(p1[0]).toBeCloseTo(80, 6);
+    expect(p1[1]).toBeLessThan(p0[1]);
+  });
+  it('elbows with the same shift, one each way, run side by side', async () => {
+    const s = await build({ objects: { ...nodes, f: connector({ frame: 's', from: 'a', to: 'b', route: 'elbow', shift: 1 }), r: connector({ frame: 's', from: 'b', to: 'a', route: 'elbow', shift: 1 }) } });
+    close(pathPoints(s, 'f')[0][1], 41, 1e-4);
+    close(pathPoints(s, 'r')[0][1], 39, 1e-4);
+  });
+  it("'over' does not climb over a panel holding both ends", async () => {
+    const s = await build({
+      objects: {
+        panel: rect({ frame: 's', center: [55, 40], size: [100, 30], fill: '#F4F4F4', stroke: 'none' }),
+        ...nodes,
+        k: connector({ frame: 's', from: 'a', to: 'b', route: 'over', clearance: 2 }),
+      },
+    });
+    // the ends' tops less the clearance: the panel behind them is not in the way
+    expect(pathPoints(s, 'k')[1][1]).toBeCloseTo(37 - 2, 4);
+  });
+  it('a two-line group title: the box grows by both lines', async () => {
+    const s = await build({ objects: { a: nodes.a, g: group({ members: ['a'], text: 'Line one\nline two', textAt: 'top' }) } });
+    const t = s.texts!.filter((x) => x.id === 'g');
+    expect(Math.max(...t.map((x) => x.box.y1))).toBeLessThan(A(s, 'a.top')[1]);
+  });
+  it('text across an ellipse’s outline (dashed or not) is a collision', async () => {
+    const s = await build({
+      objects: {
+        e: ellipse({ frame: 's', center: [30, 30], rx: '7 mm', ry: '6 mm', fill: '#EEF4FB', stroke: 'blue', dash: '1.2 0.8' }),
+        t: label({ frame: 's', at: 'e.top - 0.6 mm', text: 'N(y, r)', anchor: 'middle', baseline: 'bottom' }),
+      },
+    });
+    expect(s.checks.find((c) => c.index === -2)?.ok).toBe(false);
+  });
+  it('a group over part of a box that is not in it fails the group check', async () => {
+    const s = await build({ objects: { a: nodes.a, m: node({ frame: 's', at: [32, 40], text: 'm', width: 8, height: 6 }), g: group({ members: ['a'], padding: 3 }) } });
+    expect(s.checks.find((c) => c.index === -6)?.ok).toBe(false);
+  });
+  it('an arrow tip inside a box and two boxes over each other are reported', async () => {
+    const c = compile({
+      objects: {
+        a: nodes.a,
+        b: node({ frame: 's', at: [60, 40], text: 'b', width: 10, height: 6 }),
+        k: polyline({ frame: 's', points: ['a.right', [60, 40]], arrow: 'end' }),
+        t: tokens({ frame: 's', at: [20, 43], count: 3, text: 'x', box: [4, 4] }),
+      },
+    });
+    await prepareDiagram(c);
+    const s = buildFigure(c);
+    const notes = layoutNotes(s, c.asset).join('\n');
+    expect(notes).toMatch(/k 的箭头尖落在 b 的框里面/);
+    expect(notes).toMatch(/a 和 t 的框互相压住|t 和 a 的框互相压住/);
+  });
+  it('\\widehat over one bold letter stays in the text font; the first failure leads the errors', async () => {
+    const s = await build({ objects: { l: label({ frame: 's', at: [10, 10], text: '$\\widehat{\\boldsymbol{v}}$' }) } });
+    expect(s.items.some((i) => i.id === 'l' && i.body)).toBe(false);
+    const c = compile({ objects: { a: node({ frame: 's', at: [20, 20], text: 'far too long a text', width: 4, height: 4 }), b: node({ frame: 's', after: 'a', text: 'b' }) } });
+    await prepareDiagram(c);
+    const errs = buildFigure(c).errors;
+    expect(errs[0]).not.toMatch(/还没画出来/);
   });
 });

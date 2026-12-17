@@ -785,9 +785,9 @@ export type Shape =
       bend?: number;
       clearance?: number;
       /**
-       * Moved sideways by `shift` mm (two between the same boxes, one each way): a straight connector to the
-       * right of its direction for a positive shift (as seen on the page, y down); an elbow's level (upright) line
-       * down (right).
+       * Moved sideways by `shift` mm, to the right of its direction for a positive shift (as seen on the page): two
+       * connectors between the same boxes, one each way, with the same shift run side by side. For a straight
+       * connector, or an elbow's level (upright) line.
        */
       shift?: number;
       /** 'elbow': where it turns (or a fan splits), as a fraction of the way from the source (default 0.5). */

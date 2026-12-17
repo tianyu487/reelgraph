@@ -160,7 +160,12 @@ clearing only the boxes in the way, `textAt`/`textSide` (a label on its own rout
 suggestions (`layoutNotes`: text under 5 pt, lines through boxes) in `audit.ts`, ACM presets. Maths symbols and
 \mathcal/\mathbb/\mathfrak letters neither Arimo nor Noto Sans SC has come from `src/fonts/noto-sans-math-symbols.woff2`
 (a subset of Noto Sans Math registered as one more Arimo file, `MATH_SYMBOLS` in `fonts-node.ts`; its metrics are
-`NOTO_MATH` in `sansmath.ts`, checked by `tests/sansmath.test.ts`); Roman numerals are set as letters (`fontText` in `text.ts`).
+`NOTO_MATH` in `sansmath.ts`, checked by `tests/sansmath.test.ts`); Roman numerals are set as letters (`fontText` in `text.ts`). The second test-set round fixed: two-entry connector ends with an
+anchor are a point (`many`), heads on every straight/curved fan branch, the fan trunk towards where the targets lie,
+`shift` to the right of travel for elbows too, `over`/`under` ignoring boxes that hold an end, multi-line group titles,
+arc-walked strokes in `textCollisions` (`segsOf` uses `outlineOf(d, true, true)`), groups over non-member boxes and plot
+frames (`groupOverlaps` with frame boxes), arrow tips inside shapes and boxes over each other (`layoutNotes`), crops
+rounded down (`scripts/icons.mjs`), follow-on errors last (`buildScene`).
 
 
 ## Final round (0.7.0) pieces

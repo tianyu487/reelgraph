@@ -363,13 +363,16 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   `connector({ from: 'a', to: 'b', route, arrow, text, dash })` joins outline to outline (an end may also be any
   object drawn before it — a label, rect, brace, table — or a plot frame's name; `from` and `to` the same box draw a
   loop on its `side`):
-  `route` 'straight' (default; `shift: 1.2` moves it sideways, for a pair one each way), 'elbow' (level where the
-  boxes share some height — `shift` moves that line —, else turns twice, `via: 0.3` of the way; 'c.right' to 'd.right'
-  loops out), 'corner' (one bend into
+  `route` 'straight' (default; `shift: 1.2` moves it to the right of its direction, so a pair one each way with the
+  same shift runs side by side), 'elbow' (level where the boxes share some height — `shift` moves that line the same
+  way —, else turns twice, `via: 0.3` of the way; 'c.right' to 'd.right' loops out), 'corner' (one bend into
   the target's top or bottom), 'curve' (an S-curve out of the facing sides, or `bend: 5` mm for one bow), 'over' /
   'under' (a skip or residual connection out of the tops, `clearance` mm above every box in its way, into the other's
-  top). `to: ['e1', 'e2', 'e3']` fans out from one trunk, elbowed by default, splitting `via` of the way (or `from:
-  [...]` fans in); `text` may have '\n', `textAt: 0.3` (of the length) and `textSide: 'below'` place it.
+  top; a panel holding both ends is not in the way). `to: ['e1', 'e2', 'e3']` fans out from one trunk, elbowed by
+  default, splitting `via` of the way, towards where the targets all lie (or `from: [...]` fans in); entries may be
+  anchors (`'tk.top2'`), but two entries one of which is an anchor (`to: ['b.left', 'a.center']`) are one point, not a
+  fan: for two anchors write two connectors. `text` may have '\n', `textAt: 0.3` (of the length) and `textSide:
+  'below'` place it.
   `polyline({ points, arrow: 'end' })` takes arrow heads. Any anchor can be moved: 'a.right + 2 mm' (out of that
   side; '- 2 mm' in), 'a.topRight + (1 mm, -2 mm)' (page mm, y down). A point can take its x from one anchor and its
   y from another: `['b.left', 'a.center']` (or mix an anchor with a coordinate: `['a.right', 30]`), so a line stays
@@ -472,8 +475,9 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   where it cannot be seen (`自动的连线贴边检查`, also over the ranges and time), and a `line` fixed to
   something at one end whose arrow stops 0.3–3 mm short of a shape or line (`自动的箭头悬空检查`, at the
   figure's own values). Use `connector` between objects, or end the line on
-  the edge. Groups whose boxes overlap without one holding the other fail (`自动的分组重叠检查`); a connection
-  running through the middle of a box it does not join is a suggestion. A key written twice in one object literal (`objects: { c1: …, c1: … }`, easy to do in generated
+  the edge. A group whose box overlaps another group, a box or a plot without holding it fails (`自动的分组重叠检查`);
+  a connection running through the middle of a box it does not join, an arrow tip inside a shape, two boxes drawn
+  over each other and text under 5 pt are suggestions. A key written twice in one object literal (`objects: { c1: …, c1: … }`, easy to do in generated
   code) fails `check`: JavaScript silently keeps only the last one.
   Colour is a suggestion (`（建议）` warnings): text contrast below 4.5:1, and data series that differ only
   by colour but look alike in grayscale or for red–green colour-blind readers (give one a dash or marker).

@@ -647,7 +647,15 @@ class Parser {
       if (name in SANS_ACCENTS) {
         const base = this.argument(level, font);
         // \widehat, \widetilde, \overline over more than one letter: drawn wider than any glyph here
-        const single = base.length === 1 && 'atom' in base[0] && !base[0].atom.sub && !base[0].atom.sup && base[0].atom.nucleus.kind === 'char';
+        // one letter, maybe inside a group (\widehat{\boldsymbol{v}})
+        const letters = (ns: Node[]): number =>
+          ns.reduce((k, nd) => {
+            if (!('atom' in nd)) return k;
+            const a = nd.atom;
+            if (a.sub || a.sup || a.marks) return k + 99;
+            return k + (a.nucleus.kind === 'char' ? 1 : a.nucleus.kind === 'list' ? letters(a.nucleus.atoms) : 99);
+          }, 0);
+        const single = letters(base) === 1;
         if ((name.startsWith('wide') || name === 'overline') && !single) unsupported();
         return { atom: { type: 'ord', nucleus: { kind: 'accent', base, mark: name } } };
       }

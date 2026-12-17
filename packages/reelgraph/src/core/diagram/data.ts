@@ -86,6 +86,8 @@ export function csv(
       columns[name] = { unit, values: [], text: rows.slice(1).map((r) => r.cells[col].trim()) };
       continue;
     }
+    if (typeof unit !== 'string')
+      throw new DataError(`"${name}" 列的单位要写成字符串，例如 'cm'、'mV'；没有单位写 '1'，文字列写 'text'（现在写的是 ${JSON.stringify(unit)}）`);
     try {
       parseUnit(unit, { affine: true });
     } catch (err) {

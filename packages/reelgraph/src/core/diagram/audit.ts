@@ -139,9 +139,12 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
     const m = /^translate\((-?[\d.]+) (-?[\d.]+)\)$/.exec(t);
     return m ? [Number(m[1]), Number(m[2])] : null;
   };
+  // lines as drawn: arcs walked (a circle's or ellipse's outline, not its chords), a subpath closed only by Z
   const segsOf = (i: Item) => {
     const [tx, ty] = shiftOf(i.transform)!;
-    return segmentsOf(i.d!).map(([a, b, c, d]) => [a + tx, b + ty, c + tx, d + ty] as Seg);
+    return outlineOf(i.d!, true, true)
+      .flat()
+      .map(([a, b, c, d]) => [a + tx, b + ty, c + tx, d + ty] as Seg);
   };
   const strokes = scene.items
     .map((i: Item, order) => ({ i, order }))
@@ -1074,15 +1077,87 @@ export function layoutNotes(scene: Scene, written: DiagramAsset): string[] {
       }
     }
   }
+  // arrow tips inside a box (the line runs on into the shape instead of stopping at its edge)
+  const tipSeen = new Set<string>();
+  for (const [id, o] of Object.entries(objects)) {
+    if (!['connector', 'line', 'polyline', 'arrow', 'arc'].includes(o.type ?? '') || o.overlap === true) continue;
+    const arrow = (o.arrow as string | undefined) ?? (o.type === 'connector' || o.type === 'arrow' ? 'end' : undefined);
+    if (!arrow || arrow === 'none') continue;
+    const tips = [arrow === 'end' || arrow === 'both' ? scene.anchors[`${id}.end`] : null, arrow === 'start' || arrow === 'both' ? scene.anchors[`${id}.start`] : null];
+    for (const tip of tips) {
+      if (!tip) continue;
+      for (const [bid, b] of boxes) {
+        // icons have ink of any shape: an arrow may point into their box
+        if (baseOf(bid) === id || objectOf(bid)?.type === 'icon') continue;
+        if (Math.min(tip[0] - b.x0, b.x1 - tip[0], tip[1] - b.y0, b.y1 - tip[1]) <= 0.5) continue;
+        // inside the shape as drawn (a circle node's outline, not its box), more than 0.5 mm from its edge
+        const outline = scene.items
+          .filter((i) => baseOf(i.id) === baseOf(bid) && i.d && !i.text && !i.aux && (isOpaque(i.fill) || (i.stroke && i.stroke !== 'none')))
+          .flatMap((i) => outlineOf(i.d!, true));
+        const inShape = outline.some((sub) => {
+          let odd = false;
+          for (const [x0, y0, x1, y1] of sub) if (y0 > tip[1] !== y1 > tip[1] && tip[0] < x0 + ((tip[1] - y0) * (x1 - x0)) / (y1 - y0)) odd = !odd;
+          return odd;
+        });
+        if (!inShape) continue;
+        const depth = Math.min(
+          ...outline.flat().map(([x0, y0, x1, y1]) => {
+            const dx = x1 - x0;
+            const dy = y1 - y0;
+            const L = dx * dx + dy * dy;
+            const t = L ? Math.max(0, Math.min(1, ((tip[0] - x0) * dx + (tip[1] - y0) * dy) / L)) : 0;
+            return Math.hypot(tip[0] - x0 - t * dx, tip[1] - y0 - t * dy);
+          }),
+        );
+        if (depth > 0.5 && !tipSeen.has(`${id}|${bid}`)) {
+          tipSeen.add(`${id}|${bid}`);
+          out.push(`${id} 的箭头尖落在 ${baseOf(bid)} 的框里面 ${depth.toFixed(1)} mm：让它停在框的边上（connector 连到对象本身，或用 'x.left' 这样的锚点）`);
+        }
+      }
+    }
+  }
+  // solid boxes drawn over each other in part (a token row pressed into a node), neither holding the other
+  const solid = boxes.filter(([id]) => !['table', 'neurons'].includes(objectOf(id)?.type ?? ''));
+  const contains = (a: Box, b: Box) => a.x0 <= b.x0 + 0.05 && a.y0 <= b.y0 + 0.05 && a.x1 >= b.x1 - 0.05 && a.y1 >= b.y1 - 0.05;
+  for (let i = 0; i < solid.length; i++)
+    for (let j = i + 1; j < solid.length; j++) {
+      const [an, a] = solid[i];
+      const [bn, b] = solid[j];
+      if (baseOf(an) === baseOf(bn) || objectOf(an)?.overlap === true || objectOf(bn)?.overlap === true) continue;
+      const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+      const h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+      if (w > 0.3 && h > 0.3 && !contains(a, b) && !contains(b, a)) out.push(`${baseOf(an)} 和 ${baseOf(bn)} 的框互相压住（重叠 ${w.toFixed(1)} × ${h.toFixed(1)} mm）`);
+    }
   return out;
 }
 
 /** Groups whose boxes overlap without one holding the other (two stages drawn over each other). */
-export function groupOverlaps(scene: Scene, written: DiagramAsset): string[] {
-  const objects = (written.objects ?? {}) as Record<string, { type?: string; overlap?: boolean }>;
+export function groupOverlaps(scene: Scene, written: DiagramAsset, frameBoxes: Record<string, Box> = {}): string[] {
+  const objects = (written.objects ?? {}) as Record<string, { type?: string; overlap?: boolean; members?: string[] }>;
   const groups = Object.entries(scene.boxes ?? {}).filter(([id]) => objects[id]?.type === 'group' && objects[id]?.overlap !== true);
   const out: string[] = [];
   const holds = (a: Box, b: Box) => a.x0 <= b.x0 + 0.05 && a.y0 <= b.y0 + 0.05 && a.x1 >= b.x1 - 0.05 && a.y1 >= b.y1 - 0.05;
+  // a group's box over part of a box (or a plot frame) that is not in it: the stage cuts through something else
+  const members = (g: string, seen = new Set<string>()): Set<string> => {
+    for (const m of objects[g]?.members ?? []) if (!seen.has(m)) {
+      seen.add(m);
+      if (objects[m]?.type === 'group') members(m, seen);
+    }
+    return seen;
+  };
+  const others: [string, Box][] = [
+    ...Object.entries(scene.boxes ?? {}).filter(([id]) => SOLID_BOXES.has(objects[baseOf(id)]?.type ?? '') && objects[baseOf(id)]?.overlap !== true),
+    ...Object.entries(frameBoxes),
+  ];
+  for (const [gn, g] of groups) {
+    const mine = members(gn);
+    for (const [on, b] of others) {
+      if (mine.has(baseOf(on))) continue;
+      const w = Math.min(g.x1, b.x1) - Math.max(g.x0, b.x0);
+      const h = Math.min(g.y1, b.y1) - Math.max(g.y0, b.y0);
+      if (w > 0.2 && h > 0.2 && !holds(g, b) && !holds(b, g)) out.push(`组 ${gn} 的框压在 ${baseOf(on)} 上（重叠 ${w.toFixed(1)} × ${h.toFixed(1)} mm，它不是组员）`);
+    }
+  }
   for (let i = 0; i < groups.length; i++)
     for (let j = i + 1; j < groups.length; j++) {
       const [an, a] = groups[i];

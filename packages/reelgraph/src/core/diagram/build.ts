@@ -2072,12 +2072,15 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         if (spec.crop !== undefined) {
           const c = spec.crop;
           const [vx, vy, vw, vh] = r.viewBox;
-          const tol = 1e-9 * Math.max(vw, vh);
+          // crops are printed to 4 decimals: one that ends a rounding past the viewBox is held to it
+          const tol = Math.max(1e-9 * Math.max(vw, vh), 1.5e-4);
           if (!Array.isArray(c) || c.length !== 4 || !c.every((x) => typeof x === 'number' && Number.isFinite(x)) || !(c[2] > 0 && c[3] > 0))
             throw new IconError('crop 写 [x, y, 宽, 高]（图标自己的单位）');
           if (c[0] < vx - tol || c[1] < vy - tol || c[0] + c[2] > vx + vw + tol || c[1] + c[3] > vy + vh + tol)
             throw new IconError(`crop ${c.join(' ')} 超出了图标的 viewBox ${r.viewBox.join(' ')}`);
-          r = { ...r, view: [c[0], c[1], c[2], c[3]] };
+          const cx0 = Math.max(c[0], vx);
+          const cy0 = Math.max(c[1], vy);
+          r = { ...r, view: [cx0, cy0, Math.min(c[0] + c[2], vx + vw) - cx0, Math.min(c[1] + c[3], vy + vh) - cy0] };
         }
         usedIcons.push({ name, title: spec.title ?? name, license: spec.license, author: spec.author, authorUrl: spec.authorUrl });
       } catch (e) {
@@ -2556,7 +2559,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             const sn = Math.sin(t);
             const at = (u: number): [number, number] => [cx + a * Math.cos(u) * ct - b * Math.sin(u) * sn, cy + a * Math.cos(u) * sn + b * Math.sin(u) * ct];
             const pts = Array.from({ length: 97 }, (_, k) => at((2 * Math.PI * k) / 96));
-            out.item({ ...st, d: `M${n(at(0)[0])} ${n(at(0)[1])}A${n(a)} ${n(b)} ${n(-rot)} 1 0 ${n(at(Math.PI)[0])} ${n(at(Math.PI)[1])}A${n(a)} ${n(b)} ${n(-rot)} 1 0 ${n(at(0)[0])} ${n(at(0)[1])}Z` });
+            // 96 chords: at most r (1 − cos(π / 96)) ≈ 0.0005 r inside the ellipse (0.005 mm at r = 10 mm)
+            out.item({ ...st, d: `${polyline(pts.slice(0, 96))}Z` });
             out.extend(pts, st.width! / 2);
             out.path(pts);
             out.anchor('center', [cx, cy]);
@@ -4976,7 +4980,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           const lines = title === null ? [] : splitStyledLines(title);
           const lineGap = (o.size !== undefined ? o.size * PT : textSize) * 1.25;
           const probes = lines.map((l) => drawText(l, v, [0, 0], o, quiet, { anchor: 'start', baseline: 'baseline' }));
-          const th = probes.length ? probes[probes.length - 1].y1 - probes[0].y0 + (lines.length - 1) * 0 : 0;
+          // the block's height: every line is probed at the same baseline, so the later ones are lineGap lower each
+          const th = probes.length ? probes[probes.length - 1].y1 + (lines.length - 1) * lineGap - probes[0].y0 : 0;
           const inside = !textAt.startsWith('above');
           const top = textAt.startsWith('top') || !inside;
           if (lines.length && inside) {
@@ -5051,11 +5056,13 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           const p = point(`${path}.${key}`, e as Point, f, deps);
           return p ? { p } : null;
         };
-        // one end may be a list: one connector fanning out to several boxes (or in from several)
-        // a list of names (or anchors), not a point [x, y]: every entry a name or an anchor
+        // one end may be a list: one connector fanning out to several boxes (or in from several): a list of names (or
+        // anchors), not a point. Two entries one of which is an anchor ['b.left', 'a.center'] are a point (b's x, a's y),
+        // as everywhere else; a fan to two anchors is two connectors
         const many = (key: 'from' | 'to') => {
           const e = o[key] as unknown;
-          return Array.isArray(e) && e.every((x) => typeof x === 'string' && /^[\p{L}_][\p{L}\p{N}_·]*(\.[\p{L}_][\p{L}\p{N}_]*)?$/u.test(x));
+          if (!Array.isArray(e) || !e.every((x) => typeof x === 'string' && /^[\p{L}_][\p{L}\p{N}_·]*(\.[\p{L}_][\p{L}\p{N}_]*)?$/u.test(x))) return false;
+          return !(e.length === 2 && e.some((x) => (x as string).includes('.')));
         };
         const fanOut = many('to');
         const fanIn = many('from');
@@ -5186,9 +5193,15 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               if (route === 'straight') for (const g of others) routes.push([cut(one, g.c), cut(g, one.c)]);
               else if (route === 'curve') for (const g of others) routes.push(sCurve(one, g));
               else {
-                const horiz = Math.abs(mx) >= Math.abs(my);
-                const s0 = facing(one, mx, my);
-                const ends = others.map((g) => facing(g, -mx, -my).p);
+                // the trunk leaves towards where the others all are: all of them above or below (left or right) of the
+                // box decides it; else the larger mean offset
+                const bx = (g: { c: [number, number]; box: Box | null }) => g.box ?? { x0: g.c[0], y0: g.c[1], x1: g.c[0], y1: g.c[1] };
+                const ob = bx(one);
+                const vertical = others.every((g) => bx(g).y0 >= ob.y1) || others.every((g) => bx(g).y1 <= ob.y0);
+                const sideways = others.every((g) => bx(g).x0 >= ob.x1) || others.every((g) => bx(g).x1 <= ob.x0);
+                const horiz = vertical !== sideways ? sideways : Math.abs(mx) >= Math.abs(my);
+                const s0 = facing(one, horiz ? mx : 0, horiz ? 0 : my);
+                const ends = others.map((g) => facing(g, horiz ? -mx : 0, horiz ? 0 : -my).p);
                 // the branch point half way between the box and the nearest of the others
                 const k = horiz ? 0 : 1;
                 const near = ends.reduce((m, e) => (Math.abs(e[k] - s0.p[k]) < Math.abs(m[k] - s0.p[k]) ? e : m), ends[0]);
@@ -5200,8 +5213,11 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               const w = cst.width ?? 0.5 * PT;
               routes.forEach((r0, k) => {
                 const r = As.length > 1 ? [...r0].reverse() : r0;
-                const headAtEnd = As.length > 1 ? (arrow === 'end' || arrow === 'both') && k === 0 : arrow === 'end' || arrow === 'both';
-                const headAtStart = As.length > 1 ? arrow === 'start' || arrow === 'both' : (arrow === 'start' || arrow === 'both') && k === 0;
+                // an elbow's branches share the trunk, whose head is drawn once; straight and curved branches each
+                // meet the one box at their own point and each get a head
+                const once = route === 'elbow' ? k === 0 : true;
+                const headAtEnd = As.length > 1 ? (arrow === 'end' || arrow === 'both') && once : arrow === 'end' || arrow === 'both';
+                const headAtStart = As.length > 1 ? arrow === 'start' || arrow === 'both' : (arrow === 'start' || arrow === 'both') && once;
                 strokeRoute(r, headAtStart, headAtEnd, w, out, cst);
                 out.extend(r, w / 2);
                 out.path(r);
@@ -5268,6 +5284,9 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               const blocks = Object.entries(liveScene?.boxes ?? {})
                 .filter(([id, bx]) => {
                   const t = asset.objects[id] as DiagramObject | undefined;
+                  // a panel or background holding either end is behind them, not in the way
+                  const holds = (q: [number, number]) => q[0] >= bx.x0 && q[0] <= bx.x1 && q[1] >= bx.y0 && q[1] <= bx.y1;
+                  if (holds(a.c) || holds(b.c)) return false;
                   return !own.has(id) && !!t && t.type !== 'group' && t.type !== 'connector' && bx.x1 > lo && bx.x0 < hi;
                 })
                 .map(([, bx]) => bx);
@@ -5326,12 +5345,13 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               };
               if (sideBySide) {
                 // boxes beside each other: one level line across the middle of the height they share
-                const y = (Math.max(ay0, by0) + Math.min(ay1, by1)) / 2 + shift;
+                // shift: to the right of the direction of travel, as a straight connector's (y down: going right, down)
+                const y = (Math.max(ay0, by0) + Math.min(ay1, by1)) / 2 + shift * (ax1 <= bx0 ? 1 : -1);
                 if (shift && !(y > Math.max(ay0, by0) && y < Math.min(ay1, by1))) throw new Error(`${path}：shift ${shift} mm 让连线移出了两个框共同的高度范围`);
                 const right = ax1 <= bx0 ? 1 : -1;
                 pts = [[edge(a, 0, y, right), y], [edge(b, 0, y, right === 1 ? -1 : 1), y]];
               } else if (stacked) {
-                const x = (Math.max(ax0, bx0) + Math.min(ax1, bx1)) / 2 + shift;
+                const x = (Math.max(ax0, bx0) + Math.min(ax1, bx1)) / 2 + shift * (ay1 <= by0 ? -1 : 1);
                 if (shift && !(x > Math.max(ax0, bx0) && x < Math.min(ax1, bx1))) throw new Error(`${path}：shift ${shift} mm 让连线移出了两个框共同的宽度范围`);
                 const down = ay1 <= by0 ? 1 : -1;
                 pts = [[x, edge(a, 1, x, down)], [x, edge(b, 1, x, down === 1 ? -1 : 1)]];
@@ -6938,15 +6958,19 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   }
 
   // ---- automatic: groups drawn over each other -------------------------------------------------
-  if (Object.values(input.objects ?? {}).filter((o) => o && (o as { type?: string }).type === 'group').length >= 2)
+  if (Object.values(input.objects ?? {}).some((o) => o && (o as { type?: string }).type === 'group'))
     checks.push((_v, scene) => {
       if (scene.partial) return { index: -6, kind: 'groupOverlap', ok: true, message: '（只画了部分对象，未检查）' };
-      const found = groupOverlaps(scene, input);
+      // plot frames (with axes) are boxes a group must hold whole or stay off
+      const plotBoxes = Object.fromEntries(
+        [...frames.entries()].filter(([name, f]) => name !== 'page' && f.box && f.xRange && f.yRange && Object.values(input.objects ?? {}).some((o) => (o as { type?: string; frame?: string }).type === 'axes' && (o as { frame?: string }).frame === name)).map(([name, f]) => [name, f.box as Box]),
+      );
+      const found = groupOverlaps(scene, input, plotBoxes);
       return {
         index: -6,
         kind: 'groupOverlap',
         ok: !found.length,
-        message: found.length ? `分组框重叠：${found.slice(0, 4).join('；')}：拉开两组，或让一组整个套住另一组` : '分组框没有互相压住',
+        message: found.length ? `分组框重叠：${found.slice(0, 4).join('；')}：拉开，或让组整个套住它（写进 members）` : '分组框没有压住别的东西',
       };
     });
 
@@ -7327,6 +7351,9 @@ export function buildScene(c: CompiledDiagram, t = c.asset.at ?? 0, overrides: R
       });
     sink(o, firstItem, firstText);
   }
+  // what failed first leads: an object that could not be drawn because another failed comes after it
+  const followOn = (m: string) => /还没画出来|没有画出东西/.test(m);
+  scene.errors = [...scene.errors.filter((m) => !followOn(m)), ...scene.errors.filter(followOn)];
   if (options.only && !options.forChecks) return scene;
   for (const check of c.checks) {
     try {

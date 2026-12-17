@@ -55,7 +55,7 @@ export const track = diagram({
     }),
     spacing: dimension({ frame: 'lab', from: 'gates.end', to: 'gates.end_1', offset: '3 mm', text: '{gap in cm:.0f}', size: 7 }),
     ballLabel: label({ frame: 'lab', at: ['0.62 m', '0.3 m'], text: '小球位置 $s$ = {s:.2f}', size: 8 }),
-    angleText: label({ frame: 'lab', at: ['0.86 m', '0.05 m'], text: '倾角 {theta in deg:.1f}', size: 8 }),
+    angleText: label({ frame: 'lab', at: ['0.62 m', '0.24 m'], text: '倾角 {theta in deg:.1f}', size: 8 }),
   },
   checks: [
     holds('first + (n - 1) * gap < L', '光电门都在轨道上'),

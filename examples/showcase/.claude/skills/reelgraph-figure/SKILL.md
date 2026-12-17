@@ -32,7 +32,8 @@ panels). Read it first. This skill is the workflow around it.
    `directLabels` (curves named at their ends; better than a legend when they end apart) or `legend`,
    `callout` for arrows to features, `where`/`by` to select rows and draw one series per group from a single table (never split a CSV by hand),
    `significance` for P values between groups (computed from the
-   data, or read with `p` from the table another program exported, with `method`; never typed), `node` + `connector` for flowcharts and `intervals` + `events` on a time
+   data, or read with `p` from the table another program exported, with `method`; never typed), `node` + `connector` for flowcharts (for a paper's method overview or intro teaser read
+   `references/main-figures.md` first) and `intervals` + `events` on a time
    frame for experimental timelines, `icon` for drawings of animals, organs and equipment (added from
    Bioicons with `npx reelgraph icons add`, credited with `{icons:credit}`; never drawn by hand), `panelLabels` (never panel letters with `label`; `letters` when panels are skipped), `<i>…</i>` for species names, `format: ','` for thousands, axis `rotate`/`groups` for long or grouped categories, `inset` frames for a plot or photo inside a panel, `colorbar({ frame, of })` beside a heat map. Use `xerr`, `summary` (state the statistic), `span`, `step` lines, legend `with`, units as journals write them (`mA cm^-2`, `%`, `degC` for absolute temperatures only) and `{k:ci}` for confidence intervals rather than typing numbers. Repeated panels: one `facet`, not a TypeScript loop. Tables of values: `table` with placeholders. Bar charts of group means: `summary` with `bars: true` (computed from the rows); stacked, dodged and horizontal bars with `stack`, `dodge`, `horizontal`; legends in rows or columns (`direction: 'row'`, `columns`). Derived integrals: `integral(…)` or `integrals`; maxima, minima, means and counts: `stats` (never typed by hand). Survival: `survival` (Kaplan–Meier with the log-rank `{id:p}`); compact letters: `letters`; per-group n: `groupText`; proportions: `pie`, or `pies` at map or plot points; heat-map cell values: `labels`. Maps: a map frame with `geo` (Natural Earth, credited) and an equal-area projection for choropleths; `graticule` with `labels`, `mapScale` (say in the caption where the scale holds) and `{map:projection}` in the caption. Instrument drawings: `scene3d` with its checks, never hand-drawn 3-D. Gradients only on schematic shapes. Write objects out; use `repeat`
    instead of loops. Add `checks` for every physical assumption the drawing makes.
@@ -84,6 +85,8 @@ numbers and import Manim's MP4 as a video layer: `references/manim.md`.
   official sources and which preset checks what.
 - `references/fixing-checks.md` — every kind of check message and how to fix it properly.
 - `references/manim.md` — Manim clips that share ReelGraph's numbers.
+- `references/main-figures.md` — method overviews, pipelines and intro teasers (layout, size,
+  colour, element recipes, a review list); `references/main-figure-examples.md` has checked code.
 
 Parts of the planning and audit guidance are adapted from nature-figure (Apache-2.0) and
 scientific-visualization (MIT); see `NOTICE.md`.

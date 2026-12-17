@@ -293,8 +293,8 @@ export function* scanText(
     for (const t of times) {
       const scene = buildScene(c, t, { ...overrides, ...points[k].values, ...options.overridesAt?.(t) });
       if (scene.errors.length) continue; // reported by the other checks
-      // the checks that need the whole picture: text collisions (-2), insets covering data (-3)
-      const r = scene.checks.find((x) => (x.index === -2 || x.index === -3) && !x.ok && !(options.skip ?? []).includes(x.index));
+      // the checks that need the whole picture: text collisions (-2), insets covering data (-3), lines along outlines (-4)
+      const r = scene.checks.find((x) => (x.index === -2 || x.index === -3 || x.index === -4) && !x.ok && !(options.skip ?? []).includes(x.index));
       if (r) return { message: r.message, where: points[k].where, t, index: r.index };
     }
     yield (k + 1) / points.length;

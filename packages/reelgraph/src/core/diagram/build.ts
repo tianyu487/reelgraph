@@ -51,7 +51,7 @@ import { layoutSansMath, sansMath, type SansRun } from './sansmath';
 import { expandFacets } from './facet';
 import { applyLayout, guessMargins, resolveInsets, withTitles, type Margins, type TitleOffsets } from './layout';
 import { decodeImage, fullScale, pngDataUri, renderWindow, type ChannelPlan, type DecodedImage } from './raster';
-import { contrast, insetCoverMessage, insetCovers, shapeCovers, segmentHitsBox, segmentsCross, segmentsOf, textCollisions, type TextRecord } from './audit';
+import { contrast, danglingArrows, insetCoverMessage, insetCovers, linesAlongOutlines, shapeCovers, segmentHitsBox, segmentsCross, segmentsOf, textCollisions, type TextRecord } from './audit';
 import { normalQuantile, studentQuantile } from '../numeric/stats';
 import { brent } from '../numeric/roots';
 import type { FitResult } from '../numeric/fit';
@@ -60,6 +60,8 @@ import { familyName, shapeText } from './text';
 import type { AxisSpec, Check, DataTable, DiagramAsset, DiagramObject, Expr, Point, Shape, Style, TextStyle } from './types';
 
 export const PT = 25.4 / 72;
+/** mm an elbow connector between two same-side anchors goes out before it turns back. */
+export const LOOP_OUT = 3;
 const LENGTH: Dims = [1, 0, 0, 0, 0, 0, 0];
 const NONE: Dims = [0, 0, 0, 0, 0, 0, 0];
 const TIME: Dims = [0, 0, 1, 0, 0, 0, 0];
@@ -143,7 +145,8 @@ export function clipPieces(pieces: [number, number][][], box: { x0: number; y0: 
 }
 
 /** How a check is named in messages: checks[2], or the automatic accuracy check. */
-export const checkName = (index: number) => (index === -2 ? '自动的文字碰撞检查' : index === -3 ? '自动的插图遮挡检查' : index < 0 ? '自动的微分方程精度自检' : `checks[${index}]`);
+export const checkName = (index: number) =>
+  index === -2 ? '自动的文字碰撞检查' : index === -3 ? '自动的插图遮挡检查' : index === -4 ? '自动的连线贴边检查' : index === -5 ? '自动的箭头悬空检查' : index < 0 ? '自动的微分方程精度自检' : `checks[${index}]`;
 
 /** Largest distance from a point of polyline a to polyline b (one direction of the Hausdorff distance). */
 function polylineDistance(a: [number, number][], b: [number, number][]): number {
@@ -269,7 +272,7 @@ export interface Box {
 export interface CheckResult {
   /** Index in the diagram's `checks`; negative for checks added automatically (see `odeAccuracy`). */
   index: number;
-  kind: Check['kind'] | 'odeAccuracy' | 'textCollision' | 'insetCover';
+  kind: Check['kind'] | 'odeAccuracy' | 'textCollision' | 'insetCover' | 'lineAlong' | 'arrowHang';
   /** Objects the result is about, when the check does not name them itself. */
   objects?: string[];
   ok: boolean;
@@ -4229,6 +4232,13 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const A = end('from');
         const B = end('to');
         const route = o.route ?? 'straight';
+        // both ends written as the same side anchor of a box or icon ('a.right', 'b.right'): an elbow goes round
+        const sideOf = (e: unknown) => {
+          const m = typeof e === 'string' ? /^([^.]+)\.(left|right|top|bottom)$/.exec(e) : null;
+          const t = m ? (asset.objects[m[1]] as DiagramObject | undefined) : undefined;
+          return m && t && (t.type === 'node' || t.type === 'icon') ? m[2] : null;
+        };
+        const sameSide = sideOf(o.from) && sideOf(o.from) === sideOf(o.to) ? sideOf(o.from) : null;
         if (route !== 'straight' && route !== 'elbow' && route !== 'corner') err(`${path}.route`, "route 写 'straight'、'elbow' 或 'corner'");
         const label = o.text === undefined ? null : textOf(`${path}.text`, o.text);
         const arrow = o.arrow ?? 'end';
@@ -4311,6 +4321,18 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                 const x = (Math.max(ax0, bx0) + Math.min(ax1, bx1)) / 2;
                 const down = ay1 <= by0 ? 1 : -1;
                 pts = [[x, edge(a, 1, x, down)], [x, edge(b, 1, x, down === 1 ? -1 : 1)]];
+              } else if (sameSide) {
+                // both ends on the same side of their boxes ('c.right' to 'd.right'): out of that side by LOOP_OUT mm,
+                // along, and back in; a straight join would run along both outlines, where it cannot be seen
+                const [ax, ay] = a.c;
+                const [bx, by] = b.c;
+                if (sameSide === 'right' || sameSide === 'left') {
+                  const x = sameSide === 'right' ? Math.max(ax, bx) + LOOP_OUT : Math.min(ax, bx) - LOOP_OUT;
+                  pts = [a.c, [x, ay], [x, by], b.c];
+                } else {
+                  const y = sameSide === 'bottom' ? Math.max(ay, by) + LOOP_OUT : Math.min(ay, by) - LOOP_OUT;
+                  pts = [a.c, [ax, y], [bx, y], b.c];
+                }
               } else if (Math.abs(dx) >= Math.abs(dy)) {
                 // out of the facing sides, horizontally; turn at the middle
                 const s = cut(a, [a.c[0] + Math.sign(dx || 1), a.c[1]]);
@@ -5819,6 +5841,36 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       checks.push((_v, scene) => {
         if (scene.partial) return { index: -3, kind: 'insetCover', ok: true, message: '（只画了部分对象，未检查）' };
         return { index: -3, kind: 'insetCover', ...insetCoverMessage([...(hasInsets ? insetCovers(scene, input, asset, exempt) : []), ...shapeCovers(scene, input, exempt)]) };
+      });
+  }
+
+  // ---- automatic: connections running along an outline (a connector down the edge of a box) -----------
+  {
+    const exempt = new Set(Object.entries(asset.objects ?? {}).filter(([, o]) => (o as { overlap?: boolean }).overlap === true).map(([id]) => id));
+    const hasLinks = Object.values(input.objects ?? {}).some((o) => o && ['connector', 'line', 'polyline'].includes((o as { type?: string }).type ?? ''));
+    if (hasLinks)
+      checks.push((_v, scene) => {
+        if (scene.partial) return { index: -4, kind: 'lineAlong', ok: true, message: '（只画了部分对象，未检查）' };
+        const found = linesAlongOutlines(scene, input, exempt);
+        return {
+          index: -4,
+          kind: 'lineAlong',
+          ok: !found.length,
+          message: found.length ? `连线贴着轮廓：${found.slice(0, 4).join('；')}${found.length > 4 ? `；另有 ${found.length - 4} 处` : ''}` : '连线都没有贴着其他对象的轮廓走',
+        };
+      });
+    // arrows of hand-placed lines stopping just short of what they point at; at the figure's own values only
+    // (not in the scans over ranges and time: an arrow growing towards its target is short of it on the way)
+    if (Object.values(input.objects ?? {}).some((o) => o && (o as { type?: string }).type === 'line' && (o as { arrow?: string }).arrow))
+      checks.push((_v, scene) => {
+        if (scene.partial) return { index: -5, kind: 'arrowHang', ok: true, message: '（只画了部分对象，未检查）' };
+        const found = danglingArrows(scene, input, exempt);
+        return {
+          index: -5,
+          kind: 'arrowHang',
+          ok: !found.length,
+          message: found.length ? `箭头悬空：${found.slice(0, 4).join('；')}${found.length > 4 ? `；另有 ${found.length - 4} 处` : ''}` : '箭头都接在对象上，或离开得足够远',
+        };
       });
   }
 

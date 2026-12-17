@@ -43,16 +43,34 @@ for a discontinuity. Never replace the equation with an approximation to silence
 | `"text"（a） 被 b 的线条穿过` | a curve, axis or shape crosses the text | move the label, use a plot frame (tick labels sit outside the box), move a legend to empty space, shorten the curve's range |
 | `"x"（a） 与 "y"（b） 重叠` | two texts overlap | move one; for crowded axis numbers use fewer `ticks` |
 | `"text"（a） 超出画幅` | text leaves the page | move it in or enlarge `size` |
+| `"text"（a） 有一部分被后画的 b 盖住` | a shape or arrow head drawn after the text covers part of it | write the text after it, move it, end the arrow before the text, or give the shape `fill: 'none'` |
 
 The project check runs it at the figure's time, with each parameter alone at both ends of its range,
 and at 60 moments of every video layer that shows the figure, so a label that is clear now but crossed
 when `A = 0` or halfway through the animation is reported with that value or time. A line drawn
-*before* an opaque filled shape (a dashed rest line under a block) is hidden where the shape covers it
-and does not count: put such guide lines before the shapes in `objects`. A vector of zero length (no
+*before* an opaque filled shape (a dashed rest line under a block, a wire under a round ⊕ node) is hidden
+where the shape covers it and does not count: put such guide lines before the shapes in `objects`. A vector of zero length (no
 friction at μ = 0) draws no label.
 
 `overlap: true` on an object exempts it. Use it only where text on a line is the intended design
 (a label written along a dimension line), never to silence a real collision.
+
+## Automatic connection checks — `自动的连线贴边检查`, `自动的箭头悬空检查`
+
+| Message | Meaning | Fix |
+|---|---|---|
+| `a 有 N mm 贴着 b 的边线走` | a connector, arrow or open polyline runs along the outline of a box in a like colour, where it cannot be seen | another `route`, other anchors (`'c.right'` to `'d.right'` with `route: 'elbow'` loops outside), or move the line off the outline |
+| `箭头悬空：a 的箭头（终点）离 b 还差 N mm` | a `line` fixed at its other end stops 0.3–3 mm short of b | `connector` to b, or end the line on b's edge |
+
+Two clearly different colours (a red arrow on a gray dashed edge) count as visible. Arrows that end at
+text, float between two objects, or point more than 3 mm into open space are not reported; the
+hanging-arrow check runs at the figure's own values only, so an arrow growing towards its target in an
+animation is fine.
+
+## Keys written twice — `…：第 N 行的 c1 在同一个对象里第 M 行已经写过`
+
+Two objects (or frames, data tables) with one name in the same object literal: JavaScript keeps only
+the last, so the first disappears from the figure. Common in generated code. Rename one.
 
 ## Colour suggestions — `图示 id（建议）：…`
 

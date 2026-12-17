@@ -66,8 +66,8 @@ async function checkDiagrams(doc: VideoDoc, errors: string[], warnings: string[]
     // text collisions need the whole picture; each parameter alone at the ends of its range
     // and insets over data: the whole-picture checks that already fail at the current values are not repeated
     {
-      const failed = figure.checks.filter((r) => (r.index === -2 || r.index === -3) && !r.ok).map((r) => r.index);
-      if (failed.length < 2) {
+      const failed = figure.checks.filter((r) => (r.index === -2 || r.index === -3 || r.index === -4) && !r.ok).map((r) => r.index);
+      if (failed.length < 3) {
         const text = run(scanText(c, { times: [asset.at ?? 0], skip: failed }));
         if (text) errors.push(`图示 ${id}：在取值范围内检查未通过（${checkName(text.index)}）：${text.where} 时，${text.message}。请修改图，或缩小这个参数的取值范围。`);
       }

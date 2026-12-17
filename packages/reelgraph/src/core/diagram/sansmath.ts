@@ -21,11 +21,18 @@
  * - Italic correction (TeX's δ): after an italic letter whose ink runs past its advance, that overhang is added
  *   (the superscript is shifted by it; with a subscript alone it is not, and between two italic letters it is
  *   not either, as TeX does for a text font: the pair is shaped together, with the font's kerning).
- * - ≤ ≥ ≈ ≠ ≡ ∞ ∂ ∆ ∑ ∏ √ ∫ → ← ↔ are Arimo's own (src/fonts/arimo-math-*.woff2, the characters the fontsource
- *   subsets leave out). The few Arimo has not (∝ ∇ ∈ ⊥ ∥ ≪ ≫ ⋯) come from Noto Sans SC, whose advances are a
- *   full em: their side bearings are set to Arimo's '=' and the symmetric ones are centred on Arimo's maths
- *   axis (the middle of its minus sign).
- *   ∓, ∘, ∼, ≃, ∗, ℏ, ⟨⟩, ‖ are in no bundled file: such formulas fall back.
+ * - ≤ ≥ ≈ ≠ ≡ ∞ ∂ ∆ ∑ ∏ √ ∫ → ← ↔ † ¬ are Arimo's own (src/fonts/arimo-math-*.woff2, the characters the fontsource
+ *   subsets leave out). The few Arimo has not (∝ ∇ ∈ ⊥ ∥ ≪ ≫ ⋯ ⊙ ⊕ ⊗ ∧ ∨ ⊂ ⊃ ⇒ ⇔ ⇐ ∀ ∅ ‖) come from Noto Sans SC,
+ *   whose advances are a full em: their side bearings are set to Arimo's '=' and the symmetric ones are centred on
+ *   Arimo's maths axis (the middle of its minus sign).
+ *   ∓, ∘, ∼, ≃, ∗, ℏ, ⟨⟩, ≻ ≺, ⊤, ∃, ⊆, ↦, ≜, ⌊⌋ ⌈⌉ are in no bundled file (∋ and ≅ are in Noto's files but in none
+ *   of its declared unicode ranges, so never loaded): such formulas fall back, as \mathcal, \mathbb do.
+ * - \sum, \prod, \int: Arimo's text-size operators, centred on the axis (TeX's Rule 13), their limits set as
+ *   scripts (a text-style formula), measured from the shifted glyph's ink (Rule 18a).
+ * - \left … \right: the text font's own brackets around a body of one line's height (no scripts, fractions,
+ *   radicals, accents or operators inside), an Inner atom as in TeX (so f\left(x\right) has a thin space that
+ *   f(x) has not); a taller body, and \big, \Big …, fall back. \boldsymbol and \bm: bold, letters italic as
+ *   without them.
  *
  * Every number about a glyph below was read from the font files with fontkit; tests/sansmath.test.ts reads
  * them again and fails if a font changes.
@@ -166,6 +173,8 @@ interface WeightMetrics {
   ic: Record<string, number>;
   /** Noto Sans SC symbols: [left bearing, right bearing, ink bottom, ink top]; advance 1 em. */
   noto: Record<string, [number, number, number, number]>;
+  /** Arimo's large operators (∑ ∏ ∫): [ink bottom, ink top], to centre them on the axis (TeX's Rule 13). */
+  ops: Record<string, [number, number]>;
   /** Thickness of Arimo's minus sign: the fraction rule (TeX's θ, here the text font's own stroke). */
   rule: number;
   /** Arimo's √. */
@@ -187,7 +196,12 @@ export const SANS_METRICS: Record<400 | 700, WeightMetrics> = {
       '∇': [0.151, 0.153, -0.016, 0.717],
       '∈': [0.124, 0.128, 0.053, 0.698], '⊥': [0.105, 0.105, 0.036, 0.739], '∥': [0.205, 0.205, -0.012, 0.77], '≪': [0.054, 0.055, -0.012, 0.763],
       '≫': [0.055, 0.054, -0.012, 0.763], '⋯': [0.101, 0.101, 0.314, 0.446],
+      '⊙': [0.13, 0.13, 0.01, 0.75], '⊕': [0.13, 0.13, 0.01, 0.75], '⊗': [0.13, 0.13, 0.01, 0.75], '∧': [0.113, 0.113, -0.009, 0.77], '∨': [0.113, 0.113, -0.019, 0.76],
+      '⊂': [0.124, 0.128, 0.053, 0.698], '⊃': [0.128, 0.124, 0.053, 0.698],
+      '⇒': [0.04, 0.024, 0.044, 0.707], '⇔': [0.024, 0.024, 0.044, 0.707], '⇐': [0.024, 0.04, 0.045, 0.708],
+      '∀': [0.113, 0.113, -0.015, 0.764], '∅': [0.13, 0.13, 0.01, 0.75], '‖': [0.404, 0.404, -0.12, 0.88],
     },
+    ops: { '∑': [-0.212, 0.688], '∏': [-0.212, 0.688], '∫': [-0.212, 0.736] },
     rule: 0.0713,
     radical: {
       pts: [[0.5479, 0.791], [0.3037, -0.0068], [0.252, -0.0068], [0.1138, 0.3799], [0.0249, 0.3799], [0.0249, 0.437], [0.1567, 0.437], [0.2749, 0.1001], [0.4849, 0.791]],
@@ -209,7 +223,12 @@ export const SANS_METRICS: Record<400 | 700, WeightMetrics> = {
       '∇': [0.14, 0.14, -0.013, 0.727],
       '∈': [0.121, 0.129, 0.058, 0.7], '⊥': [0.095, 0.095, 0.03, 0.737], '∥': [0.19, 0.19, -0.013, 0.773], '≪': [0.032, 0.033, -0.011, 0.769],
       '≫': [0.033, 0.032, -0.011, 0.769], '⋯': [0.086, 0.086, 0.299, 0.461],
+      '⊙': [0.13, 0.13, 0.01, 0.75], '⊕': [0.13, 0.13, 0.01, 0.75], '⊗': [0.13, 0.13, 0.01, 0.75], '∧': [0.11, 0.11, -0.01, 0.778], '∨': [0.11, 0.11, -0.02, 0.768],
+      '⊂': [0.121, 0.129, 0.058, 0.7], '⊃': [0.129, 0.121, 0.058, 0.7],
+      '⇒': [0.04, 0.022, 0.033, 0.725], '⇔': [0.022, 0.022, 0.033, 0.725], '⇐': [0.022, 0.04, 0.033, 0.725],
+      '∀': [0.11, 0.11, -0.016, 0.772], '∅': [0.13, 0.13, 0.01, 0.75], '‖': [0.398, 0.398, -0.12, 0.88],
     },
+    ops: { '∑': [-0.222, 0.688], '∏': [-0.222, 0.688], '∫': [-0.222, 0.726] },
     rule: 0.1094,
     radical: {
       pts: [[0.5518, 0.791], [0.3047, -0.0122], [0.2227, -0.0122], [0.0908, 0.356], [0.001, 0.356], [0.001, 0.437], [0.1528, 0.437], [0.2598, 0.127], [0.4609, 0.791]],
@@ -222,7 +241,9 @@ export const SANS_METRICS: Record<400 | 700, WeightMetrics> = {
 /** How a Noto symbol is set vertically: centred on Arimo's axis (symmetric about it in Noto too), or left on the baseline. */
 const NOTO_ALIGN: Record<string, 'centre' | 'axis' | 'baseline'> = {
   '∝': 'centre', '∈': 'centre', '≪': 'centre', '≫': 'centre', '⋯': 'centre',
-  '∇': 'baseline', '⊥': 'baseline', '∥': 'baseline',
+  '⊙': 'centre', '⊕': 'centre', '⊗': 'centre', '∧': 'centre', '∨': 'centre', '⊂': 'centre', '⊃': 'centre',
+  '⇒': 'centre', '⇔': 'centre', '⇐': 'centre', '‖': 'centre',
+  '∇': 'baseline', '⊥': 'baseline', '∥': 'baseline', '∀': 'baseline', '∅': 'baseline',
 };
 
 // ---- symbol tables -------------------------------------------------------------------------------
@@ -268,7 +289,9 @@ const CHARS: Record<string, Sym> = {
   '′': sym('′', 'ord'),
   '…': sym('…', 'inner'),
 };
-for (const [ch, type] of [['≈', 'rel'], ['≠', 'rel'], ['≤', 'rel'], ['≥', 'rel'], ['≡', 'rel'], ['∝', 'rel'], ['→', 'rel'], ['←', 'rel'], ['↔', 'rel'], ['∈', 'rel'], ['⊥', 'rel'], ['∥', 'rel'], ['≪', 'rel'], ['≫', 'rel'], ['∞', 'ord'], ['∂', 'ord'], ['∇', 'ord'], ['⋯', 'inner']] as const)
+for (const [ch, type] of [['≈', 'rel'], ['≠', 'rel'], ['≤', 'rel'], ['≥', 'rel'], ['≡', 'rel'], ['∝', 'rel'], ['→', 'rel'], ['←', 'rel'], ['↔', 'rel'], ['∈', 'rel'], ['⊥', 'rel'], ['∥', 'rel'], ['≪', 'rel'], ['≫', 'rel'], ['∞', 'ord'], ['∂', 'ord'], ['∇', 'ord'], ['⋯', 'inner'],
+  ['⊙', 'bin'], ['⊕', 'bin'], ['⊗', 'bin'], ['∧', 'bin'], ['∨', 'bin'], ['⊂', 'rel'], ['⊃', 'rel'], ['⇒', 'rel'], ['⇔', 'rel'], ['⇐', 'rel'],
+  ['∀', 'ord'], ['∅', 'ord'], ['‖', 'ord'], ['†', 'ord'], ['¬', 'ord'], ['∑', 'op'], ['∏', 'op'], ['∫', 'op']] as const)
   CHARS[ch] = sym(ch, type);
 
 /** Symbol commands. */
@@ -279,7 +302,17 @@ const COMMANDS: Record<string, Sym> = {
   ll: CHARS['≪'], gg: CHARS['≫'], mid: sym('|', 'rel'), vert: CHARS['|'], colon: sym(':', 'punct'),
   infty: CHARS['∞'], partial: CHARS['∂'], nabla: CHARS['∇'], ell: sym('ℓ', 'ord', true), prime: CHARS['′'], degree: CHARS['°'], AA: CHARS['Å'],
   ldots: CHARS['…'], dots: CHARS['…'], cdots: CHARS['⋯'],
+  odot: CHARS['⊙'], oplus: CHARS['⊕'], otimes: CHARS['⊗'], wedge: CHARS['∧'], land: CHARS['∧'], vee: CHARS['∨'], lor: CHARS['∨'],
+  subset: CHARS['⊂'], supset: CHARS['⊃'], Rightarrow: CHARS['⇒'], Leftarrow: CHARS['⇐'], Leftrightarrow: CHARS['⇔'],
+  forall: CHARS['∀'], emptyset: CHARS['∅'], '|': CHARS['‖'], Vert: CHARS['‖'], lVert: sym('‖', 'open'), rVert: sym('‖', 'close'), lvert: sym('|', 'open'), rvert: sym('|', 'close'),
+  dagger: CHARS['†'], neg: CHARS['¬'], lnot: CHARS['¬'], sum: CHARS['∑'], prod: CHARS['∏'], int: CHARS['∫'],
   '%': sym('%', 'ord'), '$': CHARS['$'], '#': sym('#', 'ord'), '&': sym('&', 'ord'), _: sym('_', 'ord'), '{': sym('{', 'open'), '}': sym('}', 'close'),
+};
+
+/** Delimiters after \left and \right ('' is TeX's null delimiter '.'). */
+const DELIMITERS: Record<string, string> = {
+  '(': '(', ')': ')', '[': '[', ']': ']', '|': '|', '.': '', '\\{': '{', '\\}': '}', '\\|': '‖', '\\vert': '|', '\\Vert': '‖',
+  '\\lvert': '|', '\\rvert': '|', '\\lVert': '‖', '\\rVert': '‖', '\\lbrace': '{', '\\rbrace': '}', '\\lbrack': '[', '\\rbrack': ']',
 };
 
 /** Greek letters: TeX name → character (\epsilon is the lunate ϵ and \phi the stroked ϕ, as in TeX and MathJax). */
@@ -334,7 +367,8 @@ const unsupported = (): never => {
   throw new Unsupported();
 };
 
-type Font = 'normal' | 'rm' | 'it' | 'bf';
+/** bs: \boldsymbol and \bm (bold, letters keep their italic). */
+type Font = 'normal' | 'rm' | 'it' | 'bf' | 'bs';
 
 interface CharNucleus {
   kind: 'char';
@@ -412,7 +446,7 @@ class Parser {
     for (;;) {
       this.skipSpaces();
       const c = this.peek();
-      if (c === undefined || c === '}') return out;
+      if (c === undefined || c === '}' || this.atRight()) return out;
       if (c === '^' || c === '_' || c === "'") {
         // scripts on the previous atom, or on an empty one
         let last = out.length ? out[out.length - 1] : undefined;
@@ -426,6 +460,23 @@ class Parser {
       const node = this.item(level, font);
       if (node) out.push(node);
     }
+  }
+
+  /** At a \right (which ends the list of its \left). */
+  atRight(): boolean {
+    return this.s.startsWith('\\right', this.i) && !/[A-Za-z]/.test(this.s[this.i + 6] ?? '');
+  }
+
+  /** The delimiter after \left or \right: a character from DELIMITERS, or '' for the null delimiter '.'. */
+  delimiter(): string {
+    this.skipSpaces();
+    const c = this.peek();
+    if (c === '\\') {
+      const name = this.command();
+      return DELIMITERS[`\\${name}`] ?? unsupported();
+    }
+    this.i++;
+    return DELIMITERS[c] ?? unsupported();
   }
 
   /** ^…, _… and primes after an atom. */
@@ -488,14 +539,29 @@ class Parser {
     if (c === '\\') {
       const name = this.command();
       if (name in SPACES) return { space: SPACES[name].em, mu: SPACES[name].mu };
+      // \left( … \right): only around a body of one line's height (no scripts, fractions, radicals, accents or
+      // large operators), where TeX's delimiters are the text font's own; a taller body falls back to MathJax
+      if (name === 'left') {
+        const open = this.delimiter();
+        const inner = this.list(level, font);
+        if (!this.atRight()) unsupported();
+        this.command();
+        const close = this.delimiter();
+        if (!oneLine(inner)) unsupported();
+        const atoms: Node[] = [];
+        if (open) atoms.push({ atom: { type: 'open', nucleus: { kind: 'char', ch: open, italic: false, bold: false } } });
+        atoms.push(...inner);
+        if (close) atoms.push({ atom: { type: 'close', nucleus: { kind: 'char', ch: close, italic: false, bold: false } } });
+        return { atom: { type: 'inner', nucleus: { kind: 'list', atoms } } };
+      }
       // ^\circ, ^{\circ}: the degree sign (marksOf); \circ anywhere else is the ring operator, which no bundled font has
       if (name === 'circ' && level > 0) return { atom: { type: 'ord', nucleus: { kind: 'char', ch: '°', italic: false, bold: false, circ: true } } };
       if (name in GREEK) return { atom: { type: 'ord', nucleus: letter(GREEK[name], font) } };
       if (name.startsWith('up') && name.slice(2) in GREEK && !isUpperGreek(GREEK[name.slice(2)]))
-        return { atom: { type: 'ord', nucleus: { kind: 'char', ch: GREEK[name.slice(2)], italic: false, bold: font === 'bf' } } };
+        return { atom: { type: 'ord', nucleus: { kind: 'char', ch: GREEK[name.slice(2)], italic: false, bold: font === 'bf' || font === 'bs' } } };
       if (name in COMMANDS) return { atom: symbolAtom(COMMANDS[name]) };
       if (OPERATORS.has(name)) return { atom: { type: 'op', nucleus: { kind: 'op', text: name } } };
-      const fonts: Record<string, Font> = { mathrm: 'rm', mathsf: 'rm', mathup: 'rm', mathit: 'it', mathbf: 'bf' };
+      const fonts: Record<string, Font> = { mathrm: 'rm', mathsf: 'rm', mathup: 'rm', mathit: 'it', mathbf: 'bf', boldsymbol: 'bs', bm: 'bs' };
       if (name in fonts) {
         this.skipSpaces();
         if (this.peek() === '{') {
@@ -540,7 +606,7 @@ class Parser {
     }
     this.i += c.length;
     if (/[A-Za-z]/.test(c) || isGreek(c)) return { atom: { type: 'ord', nucleus: letter(c, font) } };
-    if (/[0-9]/.test(c)) return { atom: { type: 'ord', nucleus: { kind: 'char', ch: c, italic: font === 'it', bold: font === 'bf' } } };
+    if (/[0-9]/.test(c)) return { atom: { type: 'ord', nucleus: { kind: 'char', ch: c, italic: font === 'it', bold: font === 'bf' || font === 'bs' } } };
     if (c in CHARS) return { atom: symbolAtom(CHARS[c]) };
     return unsupported(); // %, &, #, *, ", @, \\, Chinese and other characters MathJax treats otherwise
   }
@@ -574,8 +640,22 @@ function symbolAtom(s: Sym): Atom {
 /** A letter in a font context. */
 function letter(ch: string, font: Font): CharNucleus {
   if (font === 'bf' && isGreek(ch) && !isUpperGreek(ch)) unsupported(); // TeX leaves lower-case Greek alone in \mathbf; MathJax does not
-  const italic = font === 'it' || (font === 'normal' && !isUpperGreek(ch));
-  return { kind: 'char', ch, italic, bold: font === 'bf' };
+  // \boldsymbol: the letter as it would be without it (italic Latin and lower-case Greek), in bold
+  const italic = font === 'it' || ((font === 'normal' || font === 'bs') && !isUpperGreek(ch));
+  return { kind: 'char', ch, italic, bold: font === 'bf' || font === 'bs' };
+}
+
+/** A \left … \right body of one line: no scripts, fractions, radicals, accents or large operators, at any depth. */
+function oneLine(nodes: Node[]): boolean {
+  return nodes.every((n) => {
+    if (!('atom' in n)) return true;
+    const a = n.atom;
+    if (a.sub || a.sup) return false;
+    const u = a.nucleus;
+    if (u.kind === 'list') return oneLine(u.atoms);
+    if (u.kind === 'char') return !(u.ch in SANS_METRICS[400].ops);
+    return u.kind === 'text' || u.kind === 'op' || u.kind === 'none';
+  });
 }
 
 /** \text{…}: literal, with TeX's escapes; no maths inside. */
@@ -598,6 +678,7 @@ function metricsAt(weight: number) {
     sb: lerp(a.sb, b.sb),
     ic: (ch: string) => lerp(a.ic[ch] ?? 0, b.ic[ch] ?? 0),
     noto: (ch: string): [number, number, number, number] | undefined => (a.noto[ch] ? (a.noto[ch].map((v, k) => lerp(v, b.noto[ch][k])) as [number, number, number, number]) : undefined),
+    op: (ch: string): [number, number] | undefined => (a.ops[ch] ? [lerp(a.ops[ch][0], b.ops[ch][0]), lerp(a.ops[ch][1], b.ops[ch][1])] : undefined),
     rule: lerp(a.rule, b.rule),
     radical: {
       pts: a.radical.pts.map(([x, y], k) => [lerp(x, b.radical.pts[k][0]), lerp(y, b.radical.pts[k][1])] as [number, number]),
@@ -676,9 +757,14 @@ function setAtom(a: Atom, ctx: Ctx, out: SansItem[], next: Atom | undefined) {
         out.push({ kind: 'kern', em: -(lsb - ctx.m.sb) * scale });
         out.push(run(n.ch, false, false, ctx, shift * scale));
         out.push({ kind: 'kern', em: -(rsb - ctx.m.sb) * scale });
+      } else if (ctx.m.op(n.ch)) {
+        // a large operator in a text-style formula: its own size, centred on the axis (TeX's Rule 13)
+        const [y0, y1] = ctx.m.op(n.ch)!;
+        out.push(run(n.ch, false, false, ctx, (ctx.m.axis - (y0 + y1) / 2) * scale));
       } else {
         out.push(run(n.ch, n.italic, n.bold, ctx));
-        if (n.italic && !n.bold) ic = ctx.m.ic(n.ch) * scale;
+        // bold italic (\boldsymbol): the italic correction of the bold instance
+        if (n.italic) ic = (n.bold && ctx.weight < 700 ? metricsAt(700) : ctx.m).ic(n.ch) * scale;
       }
       break;
     }
@@ -719,7 +805,8 @@ function setAtom(a: Atom, ctx: Ctx, out: SansItem[], next: Atom | undefined) {
       break;
   }
   // Rule 18a: scripts on a group, fraction or radical go by its ink, not by the fixed raise alone
-  const tall = (n.kind === 'list' || n.kind === 'frac' || n.kind === 'sqrt' || n.kind === 'accent') && (a.sub || a.sup);
+  // (and on a large operator: Rule 13 makes its shifted character a box, so 18a measures it too)
+  const tall = (n.kind === 'list' || n.kind === 'frac' || n.kind === 'sqrt' || n.kind === 'accent' || (n.kind === 'char' && !!ctx.m.op(n.ch))) && (a.sub || a.sup);
   if (tall) {
     let k = out.length;
     // the nucleus's items: everything this atom added

@@ -67,16 +67,20 @@ const weights = (w: readonly number[] | undefined, what: string) => {
  */
 function tracks(total: number, lead: number, trail: number, gap: number, w: readonly number[], before: number[], after: number[], what: string, size: (number | undefined)[] = []) {
   const fixed = lead + trail + gap * (w.length - 1) + before.reduce((s, v) => s + v, 0) + after.reduce((s, v) => s + v, 0);
-  const sized = size.reduce<number>((s, v) => s + (v ?? 0), 0);
-  const avail = total - fixed - sized;
+  if (!(total - fixed > 0)) throw new LayoutError(`${what === 'cols' ? '宽度' : '高度'}不够：刻度、标题、面板字母和间距一共要 ${fixed.toFixed(1)} mm，画幅只有 ${total} mm`);
+  let sized = size.reduce<number>((s, v) => s + (v ?? 0), 0);
   const flexible = w.some((_, k) => size[k] === undefined);
-  if (!(avail > 0) && (flexible || avail < 0)) {
-    throw new LayoutError(
-      sized > 0
-        ? `宽度不够：图像按行高要 ${sized.toFixed(1)} mm 宽，加上刻度、标题、字母和间距 ${fixed.toFixed(1)} mm，超过了画幅的 ${total} mm：把画幅高度改小`
-        : `${what === 'cols' ? '宽度' : '高度'}不够：刻度、标题、面板字母和间距一共要 ${fixed.toFixed(1)} mm，画幅只有 ${total} mm`,
-    );
+  // image columns wider than the page allows (at their rows' full height): they all narrow by the same factor,
+  // and their images fit the width instead, with room left above and below (applyLayout says which height fills
+  // them); the other columns keep a share by weight, as if the images were flexible too
+  if (sized > 0 && total - fixed - sized <= (flexible ? 1e-9 : -1e-9)) {
+    const sum = w.reduce((s, v) => s + v, 0);
+    const room = flexible ? ((total - fixed) * w.reduce((s, v, k) => s + (size[k] === undefined ? 0 : v), 0)) / sum : total - fixed;
+    const k = Math.min(1, room / sized);
+    size = size.map((v) => (v === undefined ? v : v * k));
+    sized = room;
   }
+  const avail = total - fixed - sized;
   const sum = w.reduce((s, v, k) => s + (size[k] === undefined ? v : 0), 0);
   const start: number[] = [];
   const end: number[] = [];
@@ -237,9 +241,28 @@ export function applyLayout(
 /** How far each cell's drawing reaches outside its data area. */
 export function measureMargins(
   asset: DiagramAsset,
-  boxes: Record<string, Box>,
+  cellBoxes: Record<string, Box>,
   scene: { boxes: Record<string, Box>; texts?: { id: string; box: Box }[] },
+  placed: DiagramAsset['frames'] = {},
 ): Record<string, Margins> {
+  // a cell holding only `fit: 'contain'` images: what is drawn around them is measured from the images'
+  // own boxes (they sit top left and may not fill the cell), so labels under an image that does not reach
+  // the cell's bottom still count, and the height the layout suggests leaves room for them
+  const boxes: Record<string, Box> = { ...cellBoxes };
+  const fitted: Record<string, Box | null> = {};
+  for (const [name, f] of Object.entries(asset.frames ?? {})) {
+    if (!f || !('cell' in f) || !f.cell || !boxes[f.cell]) continue;
+    const p = placed?.[name] as { box?: readonly number[] } | undefined;
+    if (isMap(f) || f.fit !== 'contain' || !p?.box) {
+      fitted[f.cell] = null;
+      continue;
+    }
+    if (fitted[f.cell] === null) continue;
+    const [x, y, w, h] = p.box;
+    const r = fitted[f.cell];
+    fitted[f.cell] = r ? { x0: Math.min(r.x0, x), y0: Math.min(r.y0, y), x1: Math.max(r.x1, x + w), y1: Math.max(r.y1, y + h) } : { x0: x, y0: y, x1: x + w, y1: y + h };
+  }
+  for (const [cell, b] of Object.entries(fitted)) if (b) boxes[cell] = b;
   const cellOfFrame: Record<string, string> = {};
   for (const [name, f] of Object.entries(asset.frames ?? {})) if (f && 'cell' in f && f.cell) cellOfFrame[name] = f.cell;
   // an inset belongs to the cell of the frame it is in (what it draws past that cell's box counts there)

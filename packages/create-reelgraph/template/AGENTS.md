@@ -289,8 +289,10 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
 - Automatic checks also fail when an inset covers data of the frame it is in; colour warnings only compare series
   in the same plot area or legend.
 - Formulas `$…$` are set in the text font by default (italic symbols, upright digits and `\mathrm{}`, Greek lower
-  case italic, TeX spacing, `\frac` in text style and `\sqrt` with Arimo's radical, ≤ ≈ ∞ from Arimo); sums,
-  `\left`, accents and the like fall back to TeX; `style: { math: 'tex' }` always uses TeX. `brace({ from, to, side: 'left', text: 'dorsal' })` draws a curly (or `shape: 'bracket'`) brace beside a
+  case italic, TeX spacing, `\frac` in text style and `\sqrt` with Arimo's radical, ≤ ≈ ∞ ⊕ ⊗ ⊙ ∀ ⇒ ‖·‖ from
+  Arimo and Noto, `\sum`/`\prod`/`\int`, `\boldsymbol`/`\bm`, and `\left…\right` around a single line); `\mathcal`,
+  `\mathbb`, `\left` around a fraction, `\Big`, accents and the like fall back to TeX (`\mathcal`, `\mathbb`,
+  `\mathfrak`, `\mathtt` all work there); `style: { math: 'tex' }` always uses TeX. `brace({ from, to, side: 'left', text: 'dorsal' })` draws a curly (or `shape: 'bracket'`) brace beside a
   vertical or horizontal stretch with its text. `panelLabels({ of: ['timeline', 'axB'] })` may name a frame
   (a schematic or timeline panel needs no hidden axes for its letter).
   `vector({ …, textAt: 'left' | 'right' })` puts its text beside the shaft instead of beyond the tip.
@@ -419,8 +421,15 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
 - Every figure also gets two automatic audits. Text collisions are a check (`自动的文字碰撞检查`): text
   crossed by another object's lines, overlapping other text, or leaving the page fails. Move the text or
   use a plot frame; `overlap: true` on an object exempts it only where text on a line is intended. It runs
-  over the parameter ranges and the time a layer shows too. Lines drawn before an opaque filled shape are
-  hidden under it and do not count.
+  over the parameter ranges and the time a layer shows too. Lines drawn before an opaque filled shape
+  (rectangle, rounded box, ellipse) are hidden under it and do not count; text that a shape or an arrow head
+  drawn after it covers in part fails too.
+  Connections are checked too: a connector or arrow running along the outline of a box in a like colour,
+  where it cannot be seen (`自动的连线贴边检查`, also over the ranges and time), and a `line` fixed to
+  something at one end whose arrow stops 0.3–3 mm short of a shape or line (`自动的箭头悬空检查`, at the
+  figure's own values). Use `connector` between objects, or end the line on
+  the edge. A key written twice in one object literal (`objects: { c1: …, c1: … }`, easy to do in generated
+  code) fails `check`: JavaScript silently keeps only the last one.
   Colour is a suggestion (`（建议）` warnings): text contrast below 4.5:1, and data series that differ only
   by colour but look alike in grayscale or for red–green colour-blind readers (give one a dash or marker).
 - Figure text is Arimo (Arial's metrics) with Noto Sans SC for Chinese; the PDF embeds both and keeps text as text.

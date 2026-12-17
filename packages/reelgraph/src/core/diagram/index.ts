@@ -5,10 +5,10 @@
  */
 import { type BoxFrameSpec, type CellFrameSpec, type InsetFrameSpec, FIT_METHOD_TEXT, constantQuantity, dimsEqual, describeDims, parseUnit, toSI, param, type DerivedSpec, type FitSpec, type FrameSpec, type MapFrameSpec, type OdeSpec, type ParamSpec } from '../expr';
 import { buildFigure, compileDiagram, italicRuns, scriptRuns, type CompiledDiagram } from './build';
-import { sansMathNeeds } from './sansmath';
+import { formulasOf, sansMath, sansMathNeeds } from './sansmath';
 import { loadNaturalEarth, naturalEarthReady, parseNaturalEarthName } from './geo';
 import { measureMargins, measureTitles, sameMargins, sameTitles } from './layout';
-import { loadMath, mathReady } from './math';
+import { loadMath, mathReady, prepareFormulas } from './math';
 import { browserFaceSources } from './fonts-browser';
 import { loadText, setFaceSources, textReady } from './text';
 import type { AxisSpec, Check, DataTable, DiagramAsset, DiagramObject, Expr, IconSpec, ImageSpec, PictureChannel, Point, PointOn, Shape, Style, TextStyle } from './types';
@@ -260,6 +260,11 @@ export async function prepareDiagram(c: CompiledDiagram): Promise<void> {
   }
   const { chars, italic, families } = needs(c);
   await Promise.all([...families.map((f) => loadText(f, chars)), ...families.map((f) => loadText(f, italic, true)), c.hasMath ? loadMath() : Promise.resolve()]);
+  // formulas MathJax sets: typeset once here, so the glyph ranges it loads on demand are there when drawing
+  if (c.hasMath) {
+    const tex = (c.asset.style?.math ?? 'sans') === 'tex';
+    await prepareFormulas(c.texts.flatMap((t) => formulasOf(t)).filter((f) => tex || !sansMath(f)));
+  }
   settleLayout(c);
 }
 
@@ -273,7 +278,7 @@ function settleLayout(c: CompiledDiagram) {
   const source = c.source;
   for (let round = 0; round < 6; round++) {
     const scene = buildFigure(c);
-    const margins = measureMargins(source, c.layout!.boxes, scene);
+    const margins = measureMargins(source, c.layout!.boxes, scene, c.asset.frames);
     // axis titles of a column (row) at one distance from their boxes, so they line up
     const titles = measureTitles(source, c.asset, scene.anchors);
     if (sameMargins(margins, c.layout!.margins) && sameTitles(titles, c.layout!.titles)) break;

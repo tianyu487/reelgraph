@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { corePatch, createProjectServer, packageDir } from './vite-config.mjs';
 import { staleVoiceover } from './voiceover.mjs';
+import { duplicateKeys, projectSources } from './duplicate-keys.mjs';
 
 const stripAnsi = (s) => String(s).replace(/\u001b\[[0-9;]*m/g, '');
 
@@ -32,6 +33,8 @@ export async function checkFolder(projectDir) {
     }
     const { checkProject } = await server.ssrLoadModule(path.join(packageDir, 'src/server/check.tsx'));
     const result = await checkProject(project, patch);
+    // a key written twice in one object: the first is dropped without a word (generated figure code)
+    for (const f of projectSources(server, projectDir)) result.errors.push(...duplicateKeys(f, path.relative(projectDir, f)));
     // A voice-over is made for one set of subtitle times; say so when they have moved since.
     let manifest = null;
     try {

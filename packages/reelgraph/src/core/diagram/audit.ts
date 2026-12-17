@@ -124,8 +124,9 @@ const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 &
 /**
  * Text collisions on the page. `exempt`: objects allowed to overlap (their text and their lines).
  * Text boxes are shrunk by 0.1 mm before testing, so text that only touches a line does not count.
- * A line drawn under an opaque filled shape (a block over a dashed guide) does not cross text lying
- * wholly inside that shape: on the page it is hidden there.
+ * A line drawn under an opaque filled shape (a block over a dashed guide, a round node over a wire) does
+ * not cross text lying wholly inside that shape: on the page it is hidden there. Text with an opaque shape
+ * drawn after it over all or part of it is reported (an arrow head into a title, a box over a label).
  */
 export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): string[] {
   const texts = (scene.texts ?? []).filter((t) => !exempt.has(t.id) && t.content.trim());
@@ -152,22 +153,37 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
       return { id: i.id, order, segs, box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } };
     })
     .filter((s) => s.segs.length);
-  // Opaque filled shapes made of straight edges (rects, polygons): a line drawn before one of them is
-  // hidden where the shape covers it, so text lying wholly inside the shape is not crossed by it.
-  const covers = scene.items
-    .map((i: Item, order) => ({ i, order }))
-    .filter(({ i }) => i.d && !i.text && !i.aux && shiftOf(i.transform) && isOpaque(i.fill) && (i.opacity ?? 1) >= 1 && !/[ACQS]/i.test(i.d))
-    .map(({ i, order }) => ({ id: i.id, order, segs: segsOf(i) }))
-    .filter((c) => c.segs.length >= 3);
   const inside = (x: number, y: number, segs: Seg[]) => {
     let odd = false;
     for (const [x0, y0, x1, y1] of segs) if (y0 > y !== y1 > y && x < x0 + ((y - y0) * (x1 - x0)) / (y1 - y0)) odd = !odd;
     return odd;
   };
+  // Every opaque filled shape, straight or curved (arcs walked, curves as chords: a polygon inside the
+  // shape's real outline, so a corner it misses is never reported as covered), each closed subpath apart.
+  // A line drawn before one of them is hidden where it covers it (text lying wholly inside the shape is not
+  // crossed by it: a rounded box or an ellipse over a line), and text drawn before one is hidden by it.
+  const layers = scene.items
+    .map((i: Item, order) => ({ i, order }))
+    .filter(({ i }) => i.d && !i.text && !i.aux && shiftOf(i.transform) && isOpaque(i.fill) && (i.opacity ?? 1) >= 1)
+    .flatMap(({ i, order }) => {
+      const [tx, ty] = shiftOf(i.transform)!;
+      return outlineOf(i.d!, true)
+        .filter((sp) => sp.length >= 3)
+        .map((sp) => {
+          const segs = sp.map(([a, b, c, d]) => [a + tx, b + ty, c + tx, d + ty] as Seg);
+          const xs = segs.flatMap((g) => [g[0], g[2]]);
+          const ys = segs.flatMap((g) => [g[1], g[3]]);
+          // its bounding box: most shapes are nowhere near a given text, and this rules them out at once
+          return { id: i.id, order, segs, box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } };
+        });
+    });
+  /** A filled outline and the text box share some area: a corner of the box is inside, or an edge crosses it. */
+  const meets = (segs: Seg[], b: Box) => [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].some(([x, y]) => inside(x, y, segs)) || segs.some((g) => segmentHitsBox(g, b));
   const hiddenUnder = (order: number, b: Box) =>
-    covers.some(
+    layers.some(
       (c) =>
         c.order > order &&
+        overlaps(c.box, b) &&
         [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].every(([x, y]) => inside(x, y, c.segs)) &&
         !c.segs.some((g) => segmentHitsBox(g, b)),
     );
@@ -205,11 +221,17 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
     }
     // an opaque shape drawn after the text, over all of it: the text is not seen at all
     if (t.order !== undefined) {
-      const over = covers.find(
-        (c) => c.id !== t.id && !exempt.has(c.id) && c.order >= t.order! && [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].every(([x, y]) => inside(x, y, c.segs)) && !c.segs.some((g) => segmentHitsBox(g, b)),
+      const over = layers.find(
+        (c) => c.id !== t.id && c.order >= t.order! && overlaps(c.box, b) && !exempt.has(c.id) && [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].every(([x, y]) => inside(x, y, c.segs)) && !c.segs.some((g) => segmentHitsBox(g, b)),
       );
       if (over) {
         found.push(`${name(t)} 被后画的 ${over.id} 盖住，看不见（把文字写在它后面，或给它写透明的 fill）`);
+        continue;
+      }
+      // … or over part of it: some of the letters are hidden
+      const part = layers.find((c) => c.id !== t.id && c.order >= t.order! && overlaps(c.box, b) && !exempt.has(c.id) && meets(c.segs, b));
+      if (part) {
+        found.push(`${name(t)} 有一部分被后画的 ${part.id} 盖住（把文字写在它后面、移开，或给它写透明的 fill）`);
         continue;
       }
     }
@@ -261,7 +283,18 @@ export function textCollisions(scene: Scene, exempt: Set<string> = new Set()): s
  * arcs and curves are replaced by their chords (a circle marker's two half arcs become its diameter,
  * through its centre), and every subpath is closed (a fill closes it).
  */
+/** outlineOf's results by path: the scans draw the same shapes again and again (cleared when it grows large). */
+const outlineCache = new Map<string, Seg[][]>();
 function outlineOf(d: string, arcs = false): Seg[][] {
+  const key = (arcs ? 'a' : 'l') + d;
+  const hit = outlineCache.get(key);
+  if (hit) return hit;
+  if (outlineCache.size > 50_000) outlineCache.clear();
+  const out = parseOutline(d, arcs);
+  outlineCache.set(key, out);
+  return out;
+}
+function parseOutline(d: string, arcs: boolean): Seg[][] {
   const out: Seg[][] = [];
   let cur: Seg[] = [];
   let x = 0;
@@ -304,20 +337,23 @@ function outlineOf(d: string, arcs = false): Seg[][] {
         break;
       case 'A':
         for (let i = 0; i + 6 < a.length; i += 7) {
-          const [rx, ry, , large, sweep, ex, ey] = a.slice(i, i + 7);
-          const dist = Math.hypot(ex - x, ey - y);
-          if (arcs && rx === ry && rx > 0 && dist > 0) {
-            // a circular arc, walked in 15° steps (endpoint form to centre form, as SVG defines it)
+          const [rx, ry, rot, large, sweep, ex, ey] = a.slice(i, i + 7);
+          // an unrotated elliptical arc is a circular one with y scaled by rx/ry
+          const q = rx / ry;
+          const dist = Math.hypot(ex - x, (ey - y) * q);
+          if (arcs && rx > 0 && ry > 0 && !rot && dist > 0) {
+            // walked in 15° steps (endpoint form to centre form, as SVG defines it)
+            const [y0, y1] = [y * q, ey * q];
             const r = Math.max(rx, dist / 2);
             const h = Math.sqrt(Math.max(0, r * r - (dist / 2) ** 2)) * (large !== sweep ? 1 : -1);
-            const cx = (x + ex) / 2 + (h * (y - ey)) / dist;
-            const cy = (y + ey) / 2 + (h * (ex - x)) / dist;
-            const a0 = Math.atan2(y - cy, x - cx);
-            let da = Math.atan2(ey - cy, ex - cx) - a0;
+            const cx = (x + ex) / 2 + (h * (y0 - y1)) / dist;
+            const cy = (y0 + y1) / 2 + (h * (ex - x)) / dist;
+            const a0 = Math.atan2(y0 - cy, x - cx);
+            let da = Math.atan2(y1 - cy, ex - cx) - a0;
             if (sweep && da < 0) da += 2 * Math.PI;
             if (!sweep && da > 0) da -= 2 * Math.PI;
             const n = Math.max(2, Math.ceil(Math.abs(da) / (Math.PI / 12)));
-            for (let k = 1; k < n; k++) to(cx + r * Math.cos(a0 + (da * k) / n), cy + r * Math.sin(a0 + (da * k) / n));
+            for (let k = 1; k < n; k++) to(cx + r * Math.cos(a0 + (da * k) / n), (cy + r * Math.sin(a0 + (da * k) / n)) / q);
           }
           to(ex, ey);
         }
@@ -410,6 +446,169 @@ export function insetCovers(scene: Scene, written: DiagramAsset, placed: Diagram
 }
 
 const COVERING = new Set(['rect', 'polyline', 'node', 'span', 'circle']);
+
+/** Objects whose drawn lines carry meaning as connections. */
+const LINKS = new Set(['connector', 'line', 'polyline']);
+/** Objects whose outlines a connection must not run along. */
+const OUTLINED = new Set(['node', 'rect', 'polyline', 'circle', 'icon']);
+/** mm: closer than this to an outline, a line runs along it (half a line width or so). */
+const ALONG_GAP = 0.15;
+/** mm: shorter stretches along an outline are ends meeting it, not lines hidden on it. */
+const ALONG_MIN = 0.5;
+/** CIELAB chroma below which a colour is a grey (black and white included). */
+const ALONG_NEUTRAL = 20;
+/** CIELAB ΔE (1976) from which a line and an outline read as different colours. */
+const ALONG_APART = 40;
+
+/**
+ * Connections (connectors, arrows, open polylines) that run along the outline of a box, shape or icon: on the
+ * page the line merges with the edge and cannot be seen (a back edge from 'c.right' to 'd.right' drawn
+ * straight down both right edges). One finding per connection, with the longest such stretch.
+ */
+export function linesAlongOutlines(scene: Scene, written: DiagramAsset, exempt: Set<string> = new Set()): string[] {
+  const objects = (written.objects ?? {}) as Record<string, { type?: string; aux?: boolean; overlap?: boolean; arrow?: string; closed?: boolean }>;
+  const objectOf = (id: string) => objects[id] ?? objects[baseOf(id)];
+  const skip = (id: string) => exempt.has(id) || exempt.has(baseOf(id)) || objectOf(id)?.overlap === true || objectOf(id)?.aux === true;
+  const placed = (i: Item): Seg[] => {
+    const m = i.transform ? /^translate\((-?[\d.]+) (-?[\d.]+)\)$/.exec(i.transform) : null;
+    if (!i.d || i.text || i.aux || (i.transform && !m)) return [];
+    const [tx, ty] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
+    return outlineOf(i.d, true)
+      .flat()
+      .map(([a, b, c, d]) => [a + tx, b + ty, c + tx, d + ty] as Seg);
+  };
+  const isLink = (id: string) => {
+    const o = objectOf(id);
+    if (!o || !LINKS.has(o.type ?? '')) return false;
+    // a line or polyline is a connection when it has an arrow; a closed polyline is a shape
+    return o.type === 'connector' || (o.type === 'line' && !!o.arrow) || (o.type === 'polyline' && !o.closed);
+  };
+  const isOutlined = (id: string) => {
+    const o = objectOf(id);
+    return !!o && OUTLINED.has(o.type ?? '') && !(o.type === 'polyline' && !o.closed);
+  };
+  /**
+   * A line stays visible on an outline of a clearly different colour (a red arrow on a grey dashed edge); on one
+   * of its own colour, or where both are greys and black, it merges with the edge. Colours that are not
+   * #rrggbb count as alike.
+   */
+  const apart = (a: string, b: string) => {
+    const ca = hex(a);
+    const cb = hex(b);
+    if (!ca || !cb) return false;
+    const la = lab(ca);
+    const lb = lab(cb);
+    const chroma = (c: number[]) => Math.hypot(c[1], c[2]);
+    if (chroma(la) < ALONG_NEUTRAL && chroma(lb) < ALONG_NEUTRAL) return false;
+    return dE(la, lb) >= ALONG_APART;
+  };
+  // the line of a connection: its stroked, unfilled items (arrow heads are filled)
+  const links = scene.items.filter((i) => isLink(i.id) && !skip(i.id) && i.stroke && i.stroke !== 'none' && !isOpaque(i.fill));
+  // only drawn outlines: the edge of a fill without one is where two colours meet, and a line on it shows
+  const outlines = scene.items.filter((i) => isOutlined(i.id) && !skip(i.id) && i.stroke && i.stroke !== 'none' && (i.width ?? 1) > 0 && !i.text);
+  if (!links.length || !outlines.length) return [];
+  const edges = outlines.map((i) => ({ id: i.id, segs: placed(i), stroke: i.stroke! }));
+  const found = new Map<string, { other: string; length: number }>();
+  for (const l of links)
+    for (const [x0, y0, x1, y1] of placed(l)) {
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      if (len < ALONG_MIN) continue;
+      const ux = (x1 - x0) / len;
+      const uy = (y1 - y0) / len;
+      for (const e of edges) {
+        if (e.id === l.id || apart(l.stroke!, e.stroke)) continue;
+        for (const [a, b, c, d] of e.segs) {
+          // both ends of the edge within ALONG_GAP of the line's own line, then the length both cover
+          const off = (px: number, py: number) => Math.abs((px - x0) * uy - (py - y0) * ux);
+          if (off(a, b) > ALONG_GAP || off(c, d) > ALONG_GAP) continue;
+          const t0 = (a - x0) * ux + (b - y0) * uy;
+          const t1 = (c - x0) * ux + (d - y0) * uy;
+          const shared = Math.min(len, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1));
+          if (shared >= ALONG_MIN && shared > (found.get(l.id)?.length ?? 0)) found.set(l.id, { other: e.id, length: shared });
+        }
+      }
+    }
+  return [...found].map(([id, f]) => `${id} 有 ${f.length.toFixed(1)} mm 贴着 ${f.other} 的边线走，看不出来（改 route、换锚点，或让线离开轮廓）`);
+}
+
+/** Visible gap (mm, between the arrow tip and the stroke's edge) from which an arrow looks short of its target. */
+const DANGLE_MIN = 0.3;
+/** Beyond this gap an arrow points into open space on purpose (an output, a direction): not reported. */
+const DANGLE_MAX = 3;
+/** What an arrow is not drawn to: frames, guides, keys and scales (everything else drawn is a target). */
+const NOT_TARGETS = new Set(['axes', 'guide', 'graticule', 'legend', 'colorbar', 'scaleBar', 'mapScale', 'dimension', 'zoom', 'ground', 'panelLabels', 'label']);
+
+/**
+ * Arrows of `line` objects fixed to something at one end whose tip stops just short of a shape, icon or line
+ * (DANGLE_MIN to DANGLE_MAX mm from the nearest one, nothing touched): drawn by hand to a box and left
+ * hanging. An arrow ending at text (a label it points to), further from everything, or floating between two
+ * objects is not reported; connectors are attached by construction. `exempt`, `overlap: true` and `aux` objects are skipped.
+ */
+export function danglingArrows(scene: Scene, written: DiagramAsset, exempt: Set<string> = new Set()): string[] {
+  const objects = (written.objects ?? {}) as Record<string, { type?: string; aux?: boolean; overlap?: boolean; arrow?: string }>;
+  const objectOf = (id: string) => objects[id] ?? objects[baseOf(id)];
+  const skip = (id: string) => exempt.has(id) || exempt.has(baseOf(id)) || objectOf(id)?.overlap === true || objectOf(id)?.aux === true;
+  const anchors = (scene as unknown as { anchors?: Record<string, [number, number]> }).anchors ?? {};
+  const placed = (i: Item): Seg[][] => {
+    const m = i.transform ? /^translate\((-?[\d.]+) (-?[\d.]+)\)$/.exec(i.transform) : null;
+    if (!i.d || i.text || i.aux || (i.transform && !m)) return [];
+    const [tx, ty] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
+    return outlineOf(i.d, true).map((sp) => sp.map(([a, b, c, d]) => [a + tx, b + ty, c + tx, d + ty] as Seg));
+  };
+  const toSeg = (x: number, y: number, [a, b, c, d]: Seg) => {
+    const dx = c - a;
+    const dy = d - b;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / l2)) : 0;
+    return Math.hypot(x - a - t * dx, y - b - t * dy);
+  };
+  const within = (x: number, y: number, sp: Seg[]) => {
+    let odd = false;
+    for (const [x0, y0, x1, y1] of sp) if (y0 > y !== y1 > y && x < x0 + ((y - y0) * (x1 - x0)) / (y1 - y0)) odd = !odd;
+    return odd;
+  };
+  const targets = scene.items
+    .filter((i) => !i.text && !i.aux && !!objectOf(i.id) && !NOT_TARGETS.has(objectOf(i.id)?.type ?? ''))
+    .map((i) => ({ id: i.id, base: baseOf(i.id), half: i.stroke && i.stroke !== 'none' ? (i.width ?? 0) / 2 : 0, filled: isOpaque(i.fill) || (!!i.fill && i.fill !== 'none'), sps: placed(i) }));
+  const texts = (scene.texts ?? []) as { id: string; box: Box }[];
+  /** How far a point is from the nearest target (0 inside a filled one), and which; NaN next to text. */
+  const gap = (id: string, [x, y]: [number, number], not = ''): [number, string] => {
+    // at text: a label a little off the end is the usual way to name what the arrow shows
+    if (texts.some((t) => t.id !== id && x > t.box.x0 - DANGLE_MAX && x < t.box.x1 + DANGLE_MAX && y > t.box.y0 - DANGLE_MAX && y < t.box.y1 + DANGLE_MAX)) return [NaN, ''];
+    let best = Infinity;
+    let near = '';
+    for (const t of targets) {
+      if (t.base === id || t.id === id || t.base === not) continue;
+      for (const sp of t.sps) {
+        const closed = sp.length >= 3 && Math.hypot(sp[0][0] - sp[sp.length - 1][2], sp[0][1] - sp[sp.length - 1][3]) < 1e-6;
+        if (closed && t.filled && within(x, y, sp)) return [0, t.base];
+        for (const g of sp) {
+          const d = toSeg(x, y, g) - t.half;
+          if (d < best) [best, near] = [d, t.base];
+        }
+      }
+    }
+    return [best, near];
+  };
+  const out: string[] = [];
+  for (const [id, o] of Object.entries(objects)) {
+    if (!o || o.type !== 'line' || !o.arrow || o.arrow === 'none' || skip(id)) continue;
+    const start = anchors[`${id}.start`];
+    const end = anchors[`${id}.end`];
+    if (!start || !end) continue;
+    const g = { start: gap(id, start), end: gap(id, end) };
+    // only a line fixed to something at its other end: one floating between two objects (a step from one
+    // picture to the next) keeps its gaps on purpose
+    for (const [e, other] of [['end', 'start'], ['start', 'end']] as const) {
+      if (o.arrow !== 'both' && o.arrow !== e) continue;
+      // the tip measured from everything but what the other end is fixed to (a line continuing a polyline)
+      const [d, near] = g[other][0] <= DANGLE_MIN ? gap(id, e === 'end' ? end : start, g[other][1]) : g[e];
+      if (d > DANGLE_MIN && d < DANGLE_MAX && g[other][0] <= DANGLE_MIN)
+        out.push(`${id} 的箭头（${e === 'end' ? '终点' : '起点'}）离 ${near} 还差 ${d.toFixed(1)} mm，没有接上（用 connector 连到它，或把端点移到它的边上）`);
+    }
+  }
+  return out;
+}
 
 /**
  * Data marks hidden by an opaque shape drawn after them (a white rectangle over some points). A mark is

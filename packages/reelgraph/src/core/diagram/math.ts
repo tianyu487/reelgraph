@@ -21,13 +21,45 @@ export class TexError extends Error {}
 type Converter = (tex: string, display: boolean) => MathBox;
 let converter: Converter | null = null;
 let loading: Promise<void> | null = null;
+let retries: (<T>(code: () => T) => Promise<T>) | null = null;
 const cache = new Map<string, MathBox>();
 
 export const mathReady = () => converter !== null;
 
+/**
+ * Glyph ranges of the font that MathJax loads only when a formula uses them. These nine are the ones formulas
+ * reach (\mathcal, \mathbb, \mathfrak, \mathscr, \mathtt, \mathsf, ≜ and other relations, long and wavy arrows,
+ * ✓ □ ■): about 1.1 MB. Written as literal imports so the bundler makes them chunks in the editor and resolves
+ * them under Node. The font's other ranges are scripts (Greek, Cyrillic, Hebrew …: another 9 MB) and are left
+ * out; a formula that needs one is an error that says so.
+ */
+const DYNAMIC: Record<string, () => Promise<unknown>> = {
+  'calligraphic': () => import('@mathjax/mathjax-newcm-font/js/svg/dynamic/calligraphic.js'),
+  'double-struck': () => import('@mathjax/mathjax-newcm-font/js/svg/dynamic/double-struck.js'),
+  'fraktur': () => import('@mathjax/mathjax-newcm-font/js/svg/dynamic/fraktur.js'),
+  'script': () => import('@mathjax/mathjax-newcm-font/js/svg/dynamic/script.js'),
+  'monospace': () => import('@mathjax/mathjax-newcm-font/js/svg/dynamic/monospace.js'),
+  'sans-serif': () => import('@mathjax/mathjax-newcm-font/js/svg/dynamic/sans-serif.js'),
+  'math': () => import('@mathjax/mathjax-newcm-font/js/svg/dynamic/math.js'),
+  'arrows': () => import('@mathjax/mathjax-newcm-font/js/svg/dynamic/arrows.js'),
+  'shapes': () => import('@mathjax/mathjax-newcm-font/js/svg/dynamic/shapes.js'),
+};
+/** Ranges a formula asked for that are not bundled. */
+const unavailable = new Set<string>();
+
+function loadDynamic(name: string): Promise<unknown> {
+  const file = /\/dynamic\/([\w-]+)\.js$/.exec(name)?.[1] ?? name;
+  const load = DYNAMIC[file];
+  if (load) return load();
+  // resolved without defining the glyphs: MathJax then marks the range as failed (no retry, no console
+  // warning) and typeset reports which range the formula needed
+  unavailable.add(file);
+  return Promise.resolve();
+}
+
 export function loadMath(): Promise<void> {
   loading ??= (async () => {
-    const [{ mathjax }, { TeX }, { SVG }, { liteAdaptor }, { RegisterHTMLHandler }, , , { MathJaxNewcmFont }] = await Promise.all([
+    const [{ mathjax }, { TeX }, { SVG }, { liteAdaptor }, { RegisterHTMLHandler }, , , , , , { MathJaxNewcmFont }, { handleRetriesFor }] = await Promise.all([
       import('@mathjax/src/js/mathjax.js'),
       import('@mathjax/src/js/input/tex.js'),
       import('@mathjax/src/js/output/svg.js'),
@@ -35,12 +67,20 @@ export function loadMath(): Promise<void> {
       import('@mathjax/src/js/handlers/html.js'),
       import('@mathjax/src/js/input/tex/base/BaseConfiguration.js'),
       import('@mathjax/src/js/input/tex/ams/AmsConfiguration.js'),
+      import('@mathjax/src/js/input/tex/boldsymbol/BoldsymbolConfiguration.js'),
+      import('@mathjax/src/js/input/tex/newcommand/NewcommandConfiguration.js'),
+      import('@mathjax/src/js/input/tex/configmacros/ConfigMacrosConfiguration.js'),
       import('@mathjax/mathjax-newcm-font/js/svg.js'),
+      import('@mathjax/src/js/util/Retries.js'),
     ]);
+    mathjax.asyncLoad = loadDynamic;
+    retries = handleRetriesFor;
     const adaptor = liteAdaptor();
     RegisterHTMLHandler(adaptor);
     const tex = new TeX({
-      packages: ['base', 'ams'],
+      packages: ['base', 'ams', 'boldsymbol', 'newcommand', 'configmacros'],
+      // \bm (the bm package) is \boldsymbol, as the text-font typesetting reads it
+      macros: { bm: ['\\boldsymbol{#1}', 1] },
       // report mistakes instead of drawing them in red
       formatError: (_jax: unknown, err: { message: string }) => {
         throw new TexError(err.message);
@@ -71,7 +111,40 @@ export function typeset(tex: string, display = false): MathBox {
   const hit = cache.get(key);
   if (hit) return hit;
   if (!converter) throw new TexError('公式引擎还没有加载');
-  const box = converter(tex, display);
+  let box: MathBox;
+  try {
+    box = converter(tex, display);
+  } catch (err) {
+    // a glyph range the formula needs is not loaded yet (prepareFormulas loads them before drawing)
+    const retry = (err as { retry?: unknown }).retry;
+    if (retry instanceof Promise) {
+      retry.catch(() => {}); // a range that failed to load: reported here, not as an unhandled rejection
+      throw new TexError(
+        unavailable.size
+          ? `公式 ${tex} 用到的字符不在内置的公式字体里（${[...unavailable].join('、')}）：换一个写法，或把这些字写在 $…$ 外面`
+          : `公式 ${tex} 用到的字体还没有加载`,
+      );
+    }
+    throw err;
+  }
   cache.set(key, box);
   return box;
+}
+
+/**
+ * Typesets these formulas once, waiting for the glyph ranges MathJax loads on demand (\mathcal, \mathbb,
+ * \mathtt …), so that `typeset` finds them in the cache while a diagram is drawn. Wrong TeX is left for the
+ * drawing to report.
+ */
+export async function prepareFormulas(texs: string[]): Promise<void> {
+  await loadMath();
+  for (const tex of new Set(texs)) {
+    if (cache.has(`I${tex}`)) continue;
+    try {
+      const box = await retries!(() => converter!(tex, false));
+      cache.set(`I${tex}`, box);
+    } catch {
+      // reported where the formula is drawn
+    }
+  }
 }

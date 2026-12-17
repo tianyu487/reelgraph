@@ -238,9 +238,9 @@ describe('scripts', () => {
 
 describe('fallbacks to MathJax', () => {
   it.each([
-    '\\sqrt[3]{x}', '\\dfrac{a}{b}', 'x^{a_{\\frac{1}{2}}}', '\\sum_i x_i', '\\int f', '\\left(x\\right)', '\\begin{pmatrix}a\\end{pmatrix}', '\\vec v',
+    '\\sqrt[3]{x}', '\\dfrac{a}{b}', 'x^{a_{\\frac{1}{2}}}', '\\left(\\frac{a}{b}\\right)', '\\left(x^2\\right)', '\\left(\\sum x\\right)', '\\left\\langle x\\right\\rangle', '\\Big( x \\Big)', '\\begin{pmatrix}a\\end{pmatrix}', '\\vec v',
     'x^{a^{b^c}}', 'x^2^3', 'x_1_2', '\\mp', '\\sim', '\\simeq', '\\hbar', '\\circ', '\\langle x\\rangle', 'a*b', '{x', 'x}', 'x^', '50%', 'a&b',
-    '\\mathcal{L}', '\\mathbb{R}', '\\boldsymbol{x}', '\\displaystyle x', '中', '\\text{a$b}', '\\\\',
+    '\\mathcal{L}', '\\mathbb{R}', '\\succ', '\\exists', '\\top', '\\mapsto', '\\ni', '\\cong', '\\displaystyle x', '中', '\\text{a$b}', '\\\\',
   ])('%s', (t) => expect(sansMath(t)).toBeNull());
   it('an empty formula draws nothing', () => expect(must('').items).toEqual([]));
 });
@@ -248,7 +248,7 @@ describe('fallbacks to MathJax', () => {
 describe('needs', () => {
   it('splits formulas like build.ts and lists the upright and italic characters', () => {
     expect(formulasOf('a $x$ b \\$5 $y_1$')).toEqual(['x', 'y_1']);
-    const n = sansMathNeeds(['$V_\\mathrm{OC}$ × FF (V)', '$\\chi^2/\\nu$ = 1', '2$\\int f$']);
+    const n = sansMathNeeds(['$V_\\mathrm{OC}$ × FF (V)', '$\\chi^2/\\nu$ = 1', '2$\\mathcal{F}$']);
     expect([...n.italic].sort().join('')).toBe(['V', 'χ', 'ν'].sort().join(''));
     expect([...n.upright].sort().join('')).toBe(['O', 'C', '2', '/'].sort().join(''));
     expect(n.fallback).toBe(true);
@@ -304,6 +304,12 @@ describe('metrics read from the fonts', () => {
       expect([l, r, y0, y1], ch).toEqual([g.x0, g.adv - g.x1, g.y0, g.y1].map((v) => expect.closeTo(v, 3)));
       // and none of them is in the Arimo files (else they would come from there)
       expect([...arimo, ...arimoSymbols].some((f) => f.hasGlyphForCodePoint(ch.codePointAt(0)!)), ch).toBe(false);
+    }
+    // the large operators: Arimo's own (not Noto's), their ink read from the font
+    for (const [ch, [y0, y1]] of Object.entries(M.ops)) {
+      const g = glyph(arimoSymbols, ch, w);
+      expect([y0, y1], ch).toEqual([g.y0, g.y1].map((v) => expect.closeTo(v, 3)));
+      expect(M.noto[ch], ch).toBeUndefined();
     }
     // the fraction rule: the minus sign's thickness; the radical: Arimo's √ (bounding box, advance, stroke)
     expect(M.rule).toBeCloseTo(minus.y1 - minus.y0, 3);
@@ -365,6 +371,8 @@ describe('every glyph exists', () => {
       ...TYPESET, 'x_i^2', 'e^{-x^2}', 'a\\approx b \\le c \\ge d \\ne e \\equiv f \\propto g \\to h', '\\partial_t u = \\nabla^2 u', "f'(x) \\pm 0.5\\,\\mathrm{\\mu m}",
       '25^\\circ\\mathrm{C}', '\\Delta G \\ll \\infty', '\\ell \\cdots \\ldots', '\\mathbf{F} = m\\mathbf{a}', '\\text{温度 } T', 'x \\in X \\perp Y \\parallel Z', 'a \\leftarrow b \\leftrightarrow c',
       '\\ln x \\cdot \\exp y \\div 2 \\bullet 3', 'E_\\text{max}', '|H|',
+      '\\sum_{i=1}^{n} x_i \\prod_k p_k \\int_0^1 f', 'a \\odot b \\oplus c \\otimes d \\wedge e \\vee f', 'A \\subset B \\supset C \\Rightarrow D \\Leftrightarrow E \\Leftarrow F',
+      '\\forall x \\emptyset \\neg p \\dagger', '\\left\\| x \\right\\|_2 \\|y\\| \\lVert z \\rVert \\left[ a \\right] \\left. b \\right|', '\\boldsymbol{\\theta} \\bm{x}_t \\boldsymbol{\\Gamma 2}',
     ];
     const n = sansMathNeeds(all.map((t) => `$${t}$`));
     expect(n.fallback).toBe(false);
@@ -528,5 +536,53 @@ describe('asterisk superscripts and accents in the text font', () => {
     expect(B.runs[1].x + (bar.x0 + bar.x1) / 2).toBeCloseTo(v.adv / 2, 3);
     expect(sansMath('\\tilde{R}_{1/2}')).not.toBeNull();
     expect(sansMath('r_\\mathrm{birth}/\\tilde{R}_{1/2}')).not.toBeNull();
+  });
+});
+
+describe('large operators, \left … \right, \boldsymbol and the symbols from Noto Sans SC', () => {
+  const kerns = (t: string) => must(t).items.filter((i) => i.kind === 'kern').map((i) => +(i as { em: number }).em.toFixed(9));
+  it.each([400, 700] as const)('weight %i: ∑ ∏ ∫ are Arimo\'s, centred on the axis (TeX Rule 13)', (w) => {
+    const M = SANS_METRICS[w];
+    for (const [tex, ch] of [['\\sum x', '∑'], ['\\prod x', '∏'], ['\\int x', '∫']]) {
+      const r = sansMathRuns(must(tex, w)).find((x) => x.text === ch)!;
+      const [y0, y1] = M.ops[ch];
+      expect(r.rise + (y0 + y1) / 2, tex).toBeCloseTo(M.axis, 12);
+      expect([r.italic, r.bold], tex).toEqual([false, false]);
+    }
+  });
+  it('an operator is an Op atom: thin space before an ordinary, none before an opening bracket', () => {
+    expect(kerns('\\sum 1')).toEqual([+(3 * MU).toFixed(9)]);
+    expect(kerns('a\\sum 1')).toEqual([+(3 * MU).toFixed(9), +(3 * MU).toFixed(9)]);
+    expect(kerns('\\sum (1)')).toEqual([]);
+  });
+  it('its limits in a text-style formula are scripts set by the ink of the shifted operator (Rule 18a)', () => {
+    const m = must('\\sum_{i=1}^{n} x');
+    expect(m.items[0].kind).toBe('group');
+    const sc = m.items.find((i) => i.kind === 'scripts') as Extract<SansItem, { kind: 'scripts' }>;
+    expect(sc.tall).toBeDefined();
+  });
+  it('\\left( x \\right) is an inner atom of the text font\'s own brackets: as (x), and a thin space after f', () => {
+    close(view(must('\\left( x \\right)').items), view(must('(x)').items));
+    close(view(must('\\left. x \\right|').items), view(must('x|').items));
+    const plain = kerns('f(x)').reduce((a, b) => a + b, 0);
+    const left = kerns('f\\left(x\\right)').reduce((a, b) => a + b, 0);
+    expect(left - plain).toBeCloseTo(3 * MU, 9);
+    expect(sansMathRuns(must('\\left\\| x \\right\\|')).filter((r) => r.text === '‖').length).toBe(2);
+  });
+  it('\\boldsymbol and \\bm: bold, letters italic as without them, upper-case Greek and digits upright', () => {
+    const runs = sansMathRuns(must('\\boldsymbol{\\theta x \\Gamma 2}'));
+    expect(runs.map((r) => [r.text, r.italic, r.bold])).toEqual([['θx', true, true], ['Γ2', false, true]]);
+    close(view(must('\\bm{x}').items), view(must('\\boldsymbol{x}').items));
+    // a bold italic letter's italic correction is the bold instance's (here at the end of the group)
+    expect(kerns('\\boldsymbol{f}')).toEqual([+SANS_METRICS[700].ic.f.toFixed(9)]);
+    expect(kerns('f')).toEqual([+SANS_METRICS[400].ic.f.toFixed(9)]);
+  });
+  it('a Noto operator gets Arimo\'s bearings and sits on the axis; ∀ and ∅ on the baseline', () => {
+    const M = SANS_METRICS[400];
+    const [l, r, y0, y1] = M.noto['⊕'];
+    expect(kerns('a\\oplus b')).toEqual([4 * MU - (l - M.sb), 4 * MU - (r - M.sb)].map((v) => +v.toFixed(9)));
+    expect(sansMathRuns(must('a\\oplus b')).find((x) => x.text === '⊕')!.rise + (y0 + y1) / 2).toBeCloseTo(M.axis, 12);
+    expect(sansMathRuns(must('\\forall x')).find((x) => x.text === '∀')!.rise).toBe(0);
+    expect(sansMathRuns(must('\\emptyset')).find((x) => x.text === '∅')!.rise).toBe(0);
   });
 });

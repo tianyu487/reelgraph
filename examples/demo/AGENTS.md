@@ -380,7 +380,8 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   `group({ members: ['enc', 'dec'], text: 'Vision encoder', textAt: 'topLeft', padding: 3, fill })` boxes other
   objects (groups too), drawn beneath them, gray dashed by default (`dash: false` solid); connectors reach it.
   `arrange({ items: ['a', 'b', 'c'], at, origin: 'left', gap: 6 | step, dir: 'row' | 'column', align })` places
-  nodes and icons evenly (they must not be placed otherwise) and has a box's anchors around them.
+  nodes and icons evenly (they must not be placed otherwise) and has a box's anchors around them (`place: 'all'`
+  puts the row's centre on `at`).
   `tokens({ at, items: ['[CLS]', 'The', { text: '[MASK]', fill: 'orange' }] })` or `tokens({ at, count: 6, text:
   'x_{#}', ellipsis: 4 })` draws a token row (`dir: 'column'`, `box: [w, h]`, `gap`, `fills`, `stack: 3` copies behind,
   `depth` blocks; anchors `c0`, `top0`, `bottom0`, `topLeft0`, `bottomRight0`, … per box: a `brace` from 'tk.bottomLeft1'
@@ -392,6 +393,23 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   (x from 0 to 1; or `values`, `kind: 'bars' | 'area'`) is an illustrative signal or distribution — real data goes in a
   plot frame. `neurons({ at, sizes: [3, 5, 2], gap, step })` draws a fully connected network (anchors `l1n0`, …).
   `axes({ …, x: { ticks: [], title } })` draws an axis with a title and no numbers.
+  `panel({ at, width, height, title: '<b>Stage 1</b>', headerFill })` is a stage's background (written before its
+  contents; anchors `bodyTopLeft`, `bodyCenter`, … below the title, `padding` in). `expand({ from: 'roi', to: 'zoomed' })`
+  joins a region's corners to the panel showing it enlarged (gray dashed). `key({ at, entries: [{ swatch: 'box' |
+  'circle' | 'line' | 'dash' | 'arrow', fill, text }] })` is a legend for a schematic. `scatter({ points, marker, size })`
+  an illustrative point cloud, `hull({ of: names | points: [...], padding })` a rounded outline round a cluster (drawn
+  beneath). `graph({ nodes: { a: [x, y], … }, edges: [['a', 'b']], directed, r })` and `molecule({ atoms: { C1: { at, el:
+  'C' } }, bonds: [['C1', 'O1', 2]], labels })` (CPK colours, covalent radii) draw networks and ball-and-stick molecules.
+  `matrix({ values, colormap: 'viridis', range: [0, 1] })` colours numbers through a colour map; `origin` takes the
+  nine points. `arrange({ …, place: 'all' })` centres the whole row on `at` and may mix nodes with labels, matrices,
+  tokens and sparklines (a formula: `$W$ =`, a matrix, `$x$`). Text to a width: `label({ …, maxWidth: 30 })` breaks
+  lines at spaces (`fit: 'shrink'` sets it smaller instead, not below 5 pt); `node({ width: 30, wrap: true })`.
+  `repeat({ of, count: 8, around: [x, y], angle: '45 deg' })` turns copies about a point (anchors `name_k`).
+  A fill `{ gradient: ['#ffffff', 'blue'], space: 'object', shape: 'radial' }` shades from the centre out.
+  Also: sparkline anchors `peak`, `trough`, `start`, `end`, `at0`…`at10`, `bar{k}`; brace `start`/`end`; group
+  `padding: [top, right, bottom, left]`; connector `loopSize`, `shift` on 'corner', `fan: true` (two anchors as a fan).
+  A schematic repeated per panel (the same block for each stage) is a `facets` entry whose frame has x and y ranges:
+  objects name each other with `[[@key]]` (`connector({ from: '[[@a]]', to: '[[@b]]' })`), text varies with `vars`.
   Chain nodes with `after` or `arrange` rather than typing coordinates. Timelines go in a frame whose x is time (`x: { range: ['0 week', '24 week'] }`;
   units `s`, `min`, `h`, `d`, `week`, no months or years): `intervals({ frame, items: [{ from, to, text, fill }] })`
   draws periods (text inside when it fits), `events({ frame, items: [{ at, text }] })` marks moments (labels that

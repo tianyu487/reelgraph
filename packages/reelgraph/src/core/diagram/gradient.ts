@@ -36,6 +36,8 @@ export interface GradientFill<P = Point> {
   from?: P;
   to?: P;
   space?: GradientSpace;
+  /** 'radial': circles about `from`, the last stop at the distance to `to` (in 'object' space by default from the centre to the right edge). */
+  shape?: 'linear' | 'radial';
 }
 
 /** A stop after validation: offset 0..1, colour as lower-case #rrggbb. */
@@ -56,13 +58,15 @@ export interface SceneGradient {
   stops: ResolvedStop[];
   /** The inverse of the item's `transform` when the paint was made (SVG gradientTransform). */
   transform?: string;
+  /** Circles about (x1, y1) out to (x2, y2) instead of lines across from → to. */
+  radial?: boolean;
 }
 
 /** A gradient (not a plain colour string) in `fill` or `stroke`. */
 export const isGradientFill = (f: unknown): f is GradientFill<unknown> => typeof f === 'object' && f !== null && !Array.isArray(f) && 'gradient' in (f as object);
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
-const KEYS = ['gradient', 'from', 'to', 'space'];
+const KEYS = ['gradient', 'from', 'to', 'space', 'shape'];
 const SPACES: GradientSpace[] = ['frame', 'object', 'page'];
 
 /** A stop colour as lower-case #rrggbb, or null when it is not an opaque hex colour or palette name. */
@@ -84,6 +88,7 @@ export interface GradientCheck {
   /** For 'object' and 'page': the end points as numbers (fractions or page mm). For 'frame': left to point(). */
   from?: Pt;
   to?: Pt;
+  radial?: boolean;
 }
 
 const pair = (p: unknown): p is readonly [number, number] => Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === 'number' && Number.isFinite(x));
@@ -103,6 +108,8 @@ export function checkGradientFill(spec: unknown, path: string, palette: Record<s
   const space = spec.space ?? 'frame';
   if (!SPACES.includes(space as GradientSpace)) errors.push([`${path}.space`, `space 写 'frame'（对象所在坐标系，默认）、'object'（对象自身方框的比例 0–1）或 'page'（页面 mm）之一，现在是 ${JSON.stringify(space)}`]);
   else out.space = space as GradientSpace;
+  if (spec.shape !== undefined && spec.shape !== 'linear' && spec.shape !== 'radial') errors.push([`${path}.shape`, `shape 写 'linear'（沿 from → to，默认）或 'radial'（以 from 为圆心、到 to 的距离为半径的同心圆），现在是 ${JSON.stringify(spec.shape)}`]);
+  out.radial = spec.shape === 'radial';
 
   // stops
   const g = spec.gradient as unknown;
@@ -150,7 +157,8 @@ export function checkGradientFill(spec: unknown, path: string, palette: Record<s
 
   // ends
   if (out.space === 'object') {
-    const ends: [string, unknown, Pt][] = [['from', spec.from, [0, 0.5]], ['to', spec.to, [1, 0.5]]];
+    // radial: from the box's centre out to the middle of its right edge
+    const ends: [string, unknown, Pt][] = [['from', spec.from, out.radial ? [0.5, 0.5] : [0, 0.5]], ['to', spec.to, [1, 0.5]]];
     for (const [k, v, dflt] of ends) {
       if (v === undefined) out[k as 'from' | 'to'] = dflt;
       else if (!pair(v) || v.some((x) => x < 0 || x > 1)) errors.push([`${path}.${k}`, `space 为 'object' 时 ${k} 是对象方框内的比例 [u, v]，两个 0 到 1 之间的数（u 从左到右/从起点到终点，v 从上到下），现在是 ${JSON.stringify(v)}`]);
@@ -270,7 +278,7 @@ const defKey = (g: Omit<SceneGradient, 'id'>) => JSON.stringify([g.x1, g.y1, g.x
  * and two diagrams on one HTML page (a video with two layers) can never point at each other's definition
  * with a different content. Throws (Chinese) when from and to coincide.
  */
-export function gradientPaint(objectId: string, stops: readonly ResolvedStop[], from: Pt, to: Pt, transform?: string): { gradient: SceneGradient; url: string } {
+export function gradientPaint(objectId: string, stops: readonly ResolvedStop[], from: Pt, to: Pt, transform?: string, radial = false): { gradient: SceneGradient; url: string } {
   if (same(from, to)) throw new Error(`${objectId}：渐变的 from 和 to 是同一点（${from[0]}, ${from[1]} mm），渐变没有方向`);
   if (stops.length < 2) throw new Error(`${objectId}：渐变至少要两个颜色`);
   const body: Omit<SceneGradient, 'id'> = {
@@ -280,6 +288,7 @@ export function gradientPaint(objectId: string, stops: readonly ResolvedStop[], 
     y2: to[1],
     stops: stops.map((s) => ({ offset: s.offset, color: s.color })),
     ...(transform ? { transform: inverseTransform(transform) } : {}),
+    ...(radial ? { radial: true } : {}),
   };
   const safe = objectId.replace(/[^A-Za-z0-9_-]/g, '_');
   const id = `rg-grad-${safe}-${hash53(objectId + '\u0000' + defKey(body))}`;
@@ -292,6 +301,11 @@ const num = (x: number) => (Object.is(x, -0) ? '0' : String(x));
 /** One <linearGradient> element. */
 export function gradientSvg(g: SceneGradient): string {
   const stops = g.stops.map((s) => `<stop offset="${num(s.offset)}" stop-color="${s.color}"/>`).join('');
+  if (g.radial)
+    return (
+      `<radialGradient id="${g.id}" gradientUnits="userSpaceOnUse" cx="${num(g.x1)}" cy="${num(g.y1)}" r="${num(Math.hypot(g.x2 - g.x1, g.y2 - g.y1))}"` +
+      `${g.transform ? ` gradientTransform="${g.transform}"` : ''} spreadMethod="pad" color-interpolation="sRGB">${stops}</radialGradient>`
+    );
   return (
     `<linearGradient id="${g.id}" gradientUnits="userSpaceOnUse" x1="${num(g.x1)}" y1="${num(g.y1)}" x2="${num(g.x2)}" y2="${num(g.y2)}"` +
     `${g.transform ? ` gradientTransform="${g.transform}"` : ''} spreadMethod="pad" color-interpolation="sRGB">${stops}</linearGradient>`
@@ -321,7 +335,7 @@ export const gradientColours = (g: SceneGradient) => [...new Set(g.stops.map((s)
  * Which object types may take a gradient. Schematic shapes: their `fill`. Line-like ones: their `stroke`
  * (the shaft) and, with it, the fill of their arrow heads. Everything that encodes data refuses it.
  */
-export const GRADIENT_FILL = ['rect', 'circle', 'polyline', 'node'] as const;
+export const GRADIENT_FILL = ['rect', 'circle', 'ellipse', 'polyline', 'node'] as const;
 export const GRADIENT_STROKE = ['line', 'polyline', 'vector', 'connector', 'arc'] as const;
 /** The error for an object type that may not take one (`where`: 'fill' or 'stroke'). */
 export function gradientRefused(type: string, where: 'fill' | 'stroke' = 'fill'): string | null {

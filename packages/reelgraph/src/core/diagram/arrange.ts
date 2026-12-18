@@ -3,6 +3,11 @@
  * stands for: the first item at `at` (or where it is itself placed), each next one `after` (a row) or `below`
  * (a column) the one before, `gap` mm between their boxes or `step` mm between their centres, lined up by
  * `align`; the arrangement itself becomes an invisible group around them (its anchors: left, right, top, …).
+ *
+ * Labels, matrices, token rows and sparklines may be arranged too (a formula with a matrix in it: label, matrix,
+ * label): each is then placed by `at` at the side of the one before plus `gap`, centred on the row (column).
+ * `place: 'all'` puts the arrangement's own `origin` point at `at` (the whole row centred there, say): its first
+ * item is written as an invisible point at `at` plus a shift (`$shift`, page mm) that prepareDiagram measures.
  */
 import type { DiagramAsset, DiagramObject, Point } from './types';
 
@@ -16,8 +21,16 @@ export interface ArrangeSpec {
   gap?: number;
   step?: number;
   align?: 'center' | 'top' | 'bottom' | 'left' | 'right';
+  /** 'all': `origin` is a point of the whole arrangement, not of its first item. */
+  place?: 'first' | 'all';
+  /** Set by prepareDiagram for place 'all': how far the first item is moved, page mm. */
+  $shift?: [number, number];
   aux?: boolean;
 }
+
+/** Objects placed by their side when arranged (no `after`): which `origin` writes "this side at that point". */
+const SIDED = new Set(['label', 'matrix', 'tokens', 'sparkline']);
+const ARRANGED = new Set(['node', 'icon', ...SIDED]);
 
 const PLACED = ['at', 'after', 'before', 'below', 'above'] as const;
 
@@ -33,7 +46,7 @@ export function expandArrangements(asset: DiagramAsset, err: (path: string, msg:
     const dir = a.dir ?? 'row';
     if (dir !== 'row' && dir !== 'column') err(`${path}.dir`, "dir 写 'row'（一行）或 'column'（一列）");
     if (items.length < 2 || !items.every((x) => typeof x === 'string')) {
-      err(`${path}.items`, '写至少两个要排列的对象名（node 或 icon）');
+      err(`${path}.items`, '写至少两个要排列的对象名（node、icon、label、matrix、tokens 或 sparkline）');
       delete out[id];
       continue;
     }
@@ -45,10 +58,14 @@ export function expandArrangements(asset: DiagramAsset, err: (path: string, msg:
     let bad = false;
     items.forEach((name, k) => {
       const o = objects[name] as (DiagramObject & Record<string, unknown>) | undefined;
-      if (!o || (o.type !== 'node' && o.type !== 'icon')) {
-        err(`${path}.items`, `${name} 不是框（node）或图标（icon）`);
+      if (!o || !ARRANGED.has(o.type)) {
+        err(`${path}.items`, `${name} 不能排列（node、icon、label、matrix、tokens、sparkline 可以）`);
         bad = true;
         return;
+      }
+      if (o.type === 'tokens' && (o.dir ?? 'row') !== dir) {
+        err(`${path}.items`, `token 行 ${name} 的 dir 要和排列一致（'${dir}'）`);
+        bad = true;
       }
       const own = PLACED.filter((p) => o[p] !== undefined);
       if (k > 0 && own.length) {
@@ -68,17 +85,45 @@ export function expandArrangements(asset: DiagramAsset, err: (path: string, msg:
         bad = true;
       }
     });
+    const place = a.place ?? 'first';
+    if (place !== 'first' && place !== 'all') err(`${path}.place`, "place 写 'first'（origin 是第一个对象的点，默认）或 'all'（origin 是整个排列的点）");
+    if (place === 'all' && a.at === undefined) err(`${path}.at`, "place: 'all' 要写 at（整个排列的 origin 点放在这里）");
+    // any label, matrix, … in it: every next item placed by its side (centred), not by after/below
+    const sided = items.some((x) => SIDED.has((objects[x] as { type?: string })?.type ?? ''));
+    if (sided && a.step !== undefined) err(`${path}.step`, '排列里有 label、matrix、tokens 或 sparkline 时用 gap（框之间的空隙），不用 step');
+    if (sided && align !== 'center') err(`${path}.align`, '排列里有 label、matrix、tokens 或 sparkline 时只能居中对齐');
     if (bad) {
       delete out[id];
       continue;
     }
+    const side = dir === 'row' ? 'left' : 'top';
+    /** Placed with this point at `at`: the side facing the one before, centred across. */
+    const bySide = (o: Record<string, unknown>) => {
+      if (o.type === 'label') {
+        o.anchor = dir === 'row' ? 'start' : 'middle';
+        o.baseline = dir === 'row' ? 'middle' : 'top';
+      } else o.origin = side;
+    };
+    if (place === 'all') {
+      const [dx, dy] = a.$shift ?? [0, 0];
+      // the point the whole arrangement is placed by: an invisible mark at `at`
+      out[`${id}·at`] = { type: 'rect', ...((a as { frame?: string }).frame !== undefined ? { frame: (a as { frame?: string }).frame } : {}), center: a.at, size: [0, 0], stroke: 'none', fill: 'none', aux: true } as unknown as DiagramObject;
+      const first = { ...(out[items[0]] as unknown as Record<string, unknown>) };
+      first.at = `${id}·at.center + (${dx} mm, ${dy} mm)`;
+      bySide(first);
+      if (first.type === 'node' || first.type === 'icon') first.origin = side;
+      out[items[0]] = first as unknown as DiagramObject;
+    }
     items.forEach((name, k) => {
       const o = { ...(out[name] as unknown as Record<string, unknown>) };
       if (k === 0) {
-        if (a.at !== undefined) {
+        if (place === 'first' && a.at !== undefined) {
           o.at = a.at;
           if (a.origin !== undefined) o.origin = a.origin;
         }
+      } else if (sided) {
+        o.at = `${items[k - 1]}.${dir === 'row' ? 'right' : 'bottom'} + ${a.gap ?? 6} mm`;
+        bySide(o);
       } else {
         o[dir === 'row' ? 'after' : 'below'] = items[k - 1];
         if (a.step !== undefined) o.step = a.step;

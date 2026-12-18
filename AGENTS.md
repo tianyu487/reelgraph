@@ -151,6 +151,13 @@ invisible group), anchor offsets in `point()`, connector routes `curve`/`over`/`
 (arrow heads measured back along a route) and `placeLabel`, `tokens`, `matrix`, node shapes and `stack` are in
 `build.ts`; symbols the fonts lack are outlines in `symbols.ts`, built-in icons `builtin-icons.ts`, inline styles
 `styleRuns`/`splitStyledLines`; conference presets in `presets.ts`. Tests: `tests/diagram-mainfig-features.test.ts`.
+Main-figure parts (`tests/diagram-mainfig-parts.test.ts`): `panel` (in `SIZED`: `width` is its size), `expand`, `key`,
+`scatter`, `graph`/`molecule` (`CPK` table: Jmol colours, Cordero 2008 radii relative to C), `hull` (`convexHull` of
+48-gon circles, drawn beneath via `under`) are cases of `compileShape` in `build.ts`; matrix `colormap`/`range`
+(`colorScale`); text to a width by `wrapText`/`shrinkText` (tags reopened per line, `$…$` kept whole); radial `repeat`
+(`around`/`angle` in `compileRepeat`, an SVG `rotate` per copy); radial gradients (`shape: 'radial'` in `gradient.ts`,
+`radialGradient`). `arrange` `place: 'all'` writes a hidden mark `${id}·at`; `settleArrangements` in `index.ts` builds the
+figure, measures the row and writes `$shift` back (up to 3 rounds), after `settleLayout`.
 Test-set gaps (20 conference method figures, `tests/diagram-testset-gaps.test.ts`): mixed-anchor points and connector ends
 on any drawn object or a frame (`point()`, connector `end`/`geo` in `build.ts`), loops, `via`, elbow `shift`, `over`/`under`
 clearing only the boxes in the way, `textAt`/`textSide` (a label on its own route is refused), arc arrows, `<u>`/`<mark>`

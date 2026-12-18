@@ -131,8 +131,21 @@ All of these pass `check`; the full code is in `main-figure-examples.md`.
   cell: 3, rowLabels, colLabels })`.
 - **A row or column of modules**: `arrange({ items: ['a', 'b', 'c'], at, origin: 'left', gap: 6 })` (or `step` for
   equal centre distances, `align: 'top'`); one changed box keeps the rest in line.
-- **Stage panel**: a light `rect` with `radius: 2`, then a title strip `rect` and a bold `label`
-  on it (`anchor: 'middle', baseline: 'middle'`).
+- **Stage panel**: `panel({ frame: 's', at, width, height, title: '<b>Stage 1</b> Pretraining', headerFill: '#DCE6F2' })`,
+  written before its contents, which are placed by its body anchors (`'p.bodyTopLeft'`, `'p.bodyCenter'`). The same
+  block once per stage: a `facets` entry with a frame of x and y ranges, objects joined by `[[@key]]`.
+- **Zoom-in**: `expand({ from: 'roi', to: 'detail' })` draws the two gray dashed lines from a region's corners to the
+  enlarged panel (`fill` shades the band, `outline: true` boxes the region).
+- **Legend of a schematic**: `key({ at, entries: [{ swatch: 'box', fill: 'blue', text: 'Frozen' }, { swatch: 'arrow',
+  fill: 'red', text: 'Gradient' }, { swatch: 'dash', text: 'Skip' }] })`.
+- **Embedding cloud, clusters**: `scatter({ points, marker, size })` (illustrative, say so) and `hull({ points | of,
+  padding })` round each cluster. **Graphs and molecules**: `graph({ nodes, edges, directed })`, `molecule({ atoms,
+  bonds, labels: true })`. **Heat map of a matrix**: `matrix({ values, colormap, range })`.
+- **Formula with a matrix**: `arrange({ items: ['lhs', 'mat', 'rhs'], at, place: 'all', gap: 1.5 })` with two labels
+  and a matrix, centred as a whole on `at`.
+- **Long captions in boxes**: `node({ width: 28, wrap: true, text })`, `label({ maxWidth: 30, text })` (or
+  `fit: 'shrink'`, never below 5 pt). **Radial layouts**: `repeat({ of, count, around, angle })`; a glow or a
+  sphere: `fill: { gradient: [...], space: 'object', shape: 'radial' }`.
 - **Dashed group**: `group({ members: ['enc', 'proj'], text: 'Vision encoder', padding: 3 })` sizes itself to its
   members, draws beneath them (gray dashed; `dash: false`, `fill`, `stroke` to change) and can hold other groups;
   connectors and `after`/`below` reach it. A title on the border: `textAt: 'aboveLeft'` puts it over the box.

@@ -129,7 +129,82 @@ export type Shape =
    * An ellipse: radii `rx` along x and `ry` along y in the frame's units (or in mm, page lengths), turned by
    * `rotate` degrees counter-clockwise. Anchors center, left, right, top, bottom (of the unturned axes).
    */
-  | (Base & { type: 'ellipse'; center: Point; rx: Expr; ry: Expr; rotate?: number })
+  | (FillGradient & { type: 'ellipse'; center: Point; rx: Expr; ry: Expr; rotate?: number })
+  /**
+   * Two lines from the corners of `from` (a box, an object, a frame) to the facing corners of `to` (the panel that
+   * shows it enlarged): gray and dashed unless written; `fill` shades the band between, `outline: true` boxes `from`.
+   */
+  | (Base & { type: 'expand'; from: string; to: string; outline?: boolean })
+  /**
+   * A panel: a `width` × `height` mm background (`fill`, default a light gray; `radius` 1.5) with an optional `title`
+   * on a bar (`headerFill`) or at its top (`titleAt` 'left' | 'center'), placed by `at` and `origin` (default
+   * 'topLeft'). Anchors: its box, and the area for its contents below the title, `padding` mm in (default 2):
+   * bodyTopLeft, bodyTop, bodyTopRight, bodyLeft, bodyCenter, bodyRight, bodyBottom. Write it before its contents.
+   */
+  | (Base & {
+      type: 'panel';
+      at: Point;
+      width: number;
+      height: number;
+      /** The outline's width (pt), when `stroke` is given: `width` is the panel's. */
+      lineWidth?: number;
+      origin?: 'center' | 'left' | 'right' | 'top' | 'bottom' | 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
+      title?: string;
+      titleAt?: 'left' | 'center';
+      headerFill?: string;
+      radius?: number;
+      padding?: number;
+    } & TextStyle)
+  /**
+   * A key for a schematic: per entry a swatch ('box', 'round', 'circle', 'line', 'dash', 'arrow', or 'marker' with
+   * `marker`) in `fill` / `stroke`, and its `text`; entries in a column (or `dir: 'row'`), `gap` mm apart, from `at`
+   * (top left).
+   */
+  | (Base & {
+      type: 'key';
+      at: Point;
+      entries: { swatch?: 'box' | 'round' | 'circle' | 'line' | 'dash' | 'arrow' | 'marker'; marker?: string; fill?: string; stroke?: string; text: string }[];
+      dir?: 'column' | 'row';
+      gap?: number;
+    } & TextStyle)
+  /**
+   * Markers at `points` of a frame (`marker`, `size` mm, `fill`): an illustrative cloud — clusters, an embedding — not
+   * data, which goes in a plot frame with `points` from a table. Anchors: its box and `p{k}` for each point.
+   */
+  | (Base & { type: 'scatter'; points: Point[]; marker?: string; size?: number })
+  /**
+   * A graph: `nodes` { name: [x, y] } drawn as circles of radius `r` mm (default 1.4, `fill`, names written in them
+   * unless `labels: false`), `edges` [[a, b], …] cut at the circles (`directed: true` for arrows; `edgeColor`,
+   * `edgeWidth`). Anchors: each node by name, and the box.
+   */
+  | (Base & {
+      type: 'graph';
+      nodes: Record<string, Point>;
+      edges?: [string, string][];
+      r?: number;
+      directed?: boolean;
+      labels?: boolean;
+      edgeColor?: string;
+      edgeWidth?: number;
+    } & TextStyle)
+  /**
+   * A ball-and-stick molecule: `atoms` { name: { at, el } } in Jmol's CPK colours, sized by covalent radius (`r`
+   * mm for carbon, default 1.2; drawn with the square root of the ratio), `bonds` [[a, b, order]] (1–3: parallel
+   * lines). `labels: true` writes the element symbols. A schematic, not a computed geometry.
+   */
+  | (Base & {
+      type: 'molecule';
+      atoms: Record<string, { at: Point; el?: string }>;
+      bonds?: [string, string, number?][];
+      r?: number;
+      labels?: boolean;
+      edgeWidth?: number;
+    } & TextStyle)
+  /**
+   * A rounded outline round objects (`of`) and/or `points`: their convex hull grown by `padding` mm (default 1.5),
+   * gray dashed unless `stroke`/`fill` is written; drawn beneath the objects it holds.
+   */
+  | (Base & { type: 'hull'; of?: string[]; points?: Point[]; padding?: number })
   /**
    * A small illustrative shape in a `size` [w, h] mm box (a signal, a loss curve, a distribution): `fn` of x
    * from 0 to 1 (dimensionless, e.g. 'exp(-3 * x) * sin(14 * x)'; `count` bars for 'bars', default 8) or
@@ -185,6 +260,12 @@ export type Shape =
       /** A colour drawn under the text, `padding` mm beyond it (default 0.5): text over a line or an arrow. */
       background?: string;
       padding?: number;
+      /**
+       * The widest the text may be (mm): it is broken into lines at spaces (`fit: 'wrap'`, the default; a formula is
+       * never split) or set smaller (`fit: 'shrink'`, down to 5 pt). Text that cannot fit either way is an error.
+       */
+      maxWidth?: number;
+      fit?: 'wrap' | 'shrink';
     } & TextStyle)
   /** Plot frames (`box`): axes on the box edges; `box` (default when both axes are given and neither is `hidden`) draws all four edges. */
   | (Base & { type: 'axes'; x?: AxisSpec; y?: AxisSpec; grid?: boolean; box?: boolean } & TextStyle)
@@ -707,6 +788,8 @@ export type Shape =
       width?: number;
       height?: number;
       padding?: readonly [number, number];
+      /** With a fixed `width`: the text is broken into lines at spaces to fit inside it (less `padding`). */
+      wrap?: boolean;
       /**
        * 'circle': round, sized to the text (an operator node ⊕, ×); 'trapezoid': narrowing towards `taper`
        * ('right' default, 'left', 'up', 'down') to `narrow` × its width (default 0.6) — an encoder or decoder;
@@ -796,8 +879,11 @@ export type Shape =
       textAt?: number;
       /** The text's side of the route there: 'above', 'below', 'left' or 'right' (0.8–1 mm off it). */
       textSide?: 'above' | 'below' | 'left' | 'right';
-      /** A loop (from and to the same box): which side it goes out of (default 'right'). */
+      /** A loop (from and to the same box): which side it goes out of (default 'right'), and how far (mm, default 5). */
       side?: 'top' | 'right' | 'bottom' | 'left';
+      loopSize?: number;
+      /** A list end is a fan even with two anchors (two entries with an anchor are otherwise one point). */
+      fan?: boolean;
     } & TextStyle)
   /**
    * Moments on a time axis (a timeline: dosing, sampling, surgery): a marker at each `at` (in the frame's x
@@ -838,7 +924,8 @@ export type Shape =
   | (Base & {
       type: 'group';
       members: string[];
-      padding?: number | readonly [number, number];
+      /** mm: one number, [sides, top and bottom], or [top, right, bottom, left]. */
+      padding?: number | readonly [number, number] | readonly [number, number, number, number];
       text?: string;
       textAt?: 'topLeft' | 'top' | 'topRight' | 'bottomLeft' | 'bottom' | 'bottomRight' | 'aboveLeft' | 'above';
       radius?: number;
@@ -850,7 +937,7 @@ export type Shape =
    * 'left', 'right'). The items must not be placed otherwise. The arrangement has a box's anchors (left,
    * right, top, bottom, center, corners) around all of them, for connectors and placement.
    */
-  | (Base & { type: 'arrange'; items: string[]; dir?: 'row' | 'column'; at?: Point; origin?: string; gap?: number; step?: number; align?: 'center' | 'top' | 'bottom' | 'left' | 'right' })
+  | (Base & { type: 'arrange'; items: string[]; dir?: 'row' | 'column'; at?: Point; origin?: string; gap?: number; step?: number; align?: 'center' | 'top' | 'bottom' | 'left' | 'right'; place?: 'first' | 'all' })
   /**
    * A row (`dir: 'row'`, default) or column of token boxes: `items` are texts or { text, fill } ('{#}' in a text is
    * its number from 1, '{#0}' from 0); or `count` boxes with one `text` ('x_{#}' → x₁, x₂, …). `at` with `origin`
@@ -891,10 +978,13 @@ export type Shape =
       at: Point;
       rows?: string[];
       values?: (string | number)[][];
-      colors: Record<string, string>;
+      /** Each category's colour; or numbers through `colormap` (any plot colour map) over `range` [lo, hi]. */
+      colors?: Record<string, string>;
+      colormap?: ColormapSpec;
+      range?: readonly [number, number];
       cell?: number | readonly [number, number];
       gap?: number;
-      origin?: 'topLeft' | 'center';
+      origin?: 'center' | 'left' | 'right' | 'top' | 'bottom' | 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
       text?: boolean;
       rowLabels?: string[];
       colLabels?: string[];
@@ -954,8 +1044,11 @@ export interface IconSpec {
 
 export type DiagramObject =
   | Shape
-  /** `count` copies of `of`, copy k moved by k × `step` (in the frame's units). Anchors: name (first copy) and name_k. */
-  | (Base & { type: 'repeat'; of: Shape; count: Expr; step: readonly [Expr, Expr] });
+  /**
+   * `count` copies of `of`, copy k moved by k × `step` (in the frame's units), or turned by k × `angle` about
+   * `around` (counter-clockwise on the page: petals, a ring of nodes, spokes). Anchors: name (first copy) and name_k.
+   */
+  | (Base & { type: 'repeat'; of: Shape; count: Expr; step?: readonly [Expr, Expr]; around?: Point; angle?: Expr });
 
 export interface AxisSpec {
   /** [from, to] in the frame's quantity, e.g. ['0 s', '2 s']. Not for plot frames (`box`): their range is the frame's. */

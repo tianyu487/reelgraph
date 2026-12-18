@@ -64,7 +64,7 @@ describe('checkGradientFill', () => {
     ]);
   });
   it('keys, space and ends', () => {
-    expect(msgs(checkGradientFill({ gradient: ['blue', 'red'], kind: 'radial', space: 'object' }, 'f', PALETTE))).toEqual(['f.kind: 渐变里没有 kind（可写 gradient、from、to、space）']);
+    expect(msgs(checkGradientFill({ gradient: ['blue', 'red'], kind: 'radial', space: 'object' }, 'f', PALETTE))).toEqual(['f.kind: 渐变里没有 kind（可写 gradient、from、to、space、shape）']);
     expect(msgs(checkGradientFill({ gradient: ['blue', 'red'], space: 'box' }, 'f', PALETTE))[0]).toMatch(/^f.space: space 写 'frame'/);
     expect(msgs(checkGradientFill({ gradient: ['blue', 'red'], from: [0, 0] }, 'f', PALETTE))).toEqual(["f.to: space 为 'frame' 时要写 to（渐变从哪里到哪里）：和对象自身的点写法一样"]);
     expect(msgs(checkGradientFill({ gradient: ['blue', 'red'], space: 'page', from: [0, 0], to: ['3 mm', 0] }, 'f', PALETTE))[0]).toMatch(/^f.to: space 为 'page' 时 to 是页面坐标/);
@@ -262,6 +262,6 @@ describe('which objects may take a gradient', () => {
     expect(gradientRefused('bars')).toBe('bars 表示数据，不能用渐变填充：颜色表示数值要用色表（colormap / colorBy）并配色条，分组用不同的颜色');
     for (const t of ['points', 'dataLine', 'histogram', 'band', 'heatmap', 'boxplot', 'summary', 'contour', 'colorbar']) expect(gradientRefused(t)).toMatch(/表示数据，不能用渐变填充/);
     expect(gradientRefused('dataLine', 'stroke')).toMatch(/^dataLine 表示数据，不能用渐变描边/);
-    expect(gradientRefused('label')).toBe('label 不能用渐变填充（可以填充的：rect、circle、polyline、node）');
+    expect(gradientRefused('label')).toBe('label 不能用渐变填充（可以填充的：rect、circle、ellipse、polyline、node）');
   });
 });

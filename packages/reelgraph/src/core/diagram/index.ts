@@ -58,6 +58,13 @@ export const circle = make('circle');
 export const ellipse = make('ellipse');
 export const sparkline = make('sparkline');
 export const neurons = make('neurons');
+export const expand = make('expand');
+export const panel = make('panel');
+export const key = make('key');
+export const scatter = make('scatter');
+export const graph = make('graph');
+export const molecule = make('molecule');
+export const hull = make('hull');
 export const arc = make('arc');
 export const spring = make('spring');
 export const ground = make('ground');
@@ -277,6 +284,44 @@ export async function prepareDiagram(c: CompiledDiagram): Promise<void> {
     await prepareFormulas(c.texts.flatMap((t) => formulasOf(t)).filter((f) => tex || !sansMath(f)));
   }
   settleLayout(c);
+  settleArrangements(c);
+}
+
+/**
+ * `arrange({ place: 'all' })`: the whole arrangement's `origin` point at `at`. Its first item hangs from an
+ * invisible point at `at` by a shift; draw, measure how far the arrangement's box misses, shift by that, again
+ * (the boxes do not depend on where they are, so one round settles it).
+ */
+function settleArrangements(c: CompiledDiagram) {
+  if (c.errors.length || !c.source) return;
+  const want = (o: unknown) => !!o && (o as { type?: string }).type === 'arrange' && (o as { place?: string }).place === 'all';
+  if (!Object.values(c.source.objects ?? {}).some(want)) return;
+  for (let round = 0; round < 3; round++) {
+    const scene = buildFigure(c);
+    if (scene.errors.length) return;
+    const objects = { ...(c.source!.objects ?? {}) } as Record<string, Record<string, unknown>>;
+    let moved = false;
+    for (const [id, a] of Object.entries(objects)) {
+      if (!want(a)) continue;
+      const b = scene.boxes[id];
+      const at = scene.anchors[`${id}·at.center`];
+      if (!b || !at) continue;
+      const o = String(a.origin ?? 'center');
+      const x = /Left$|^left$/.test(o) ? b.x0 : /Right$|^right$/.test(o) ? b.x1 : (b.x0 + b.x1) / 2;
+      const y = /^top/.test(o) ? b.y0 : /^bottom/.test(o) ? b.y1 : (b.y0 + b.y1) / 2;
+      const [dx, dy] = [at[0] - x, at[1] - y];
+      if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) continue;
+      const [sx, sy] = (a.$shift as [number, number] | undefined) ?? [0, 0];
+      objects[id] = { ...a, $shift: [Math.round((sx + dx) * 1e6) / 1e6, Math.round((sy + dy) * 1e6) / 1e6] };
+      moved = true;
+    }
+    if (!moved) return;
+    const next = compileDiagram({ ...c.source!, objects } as DiagramAsset, c.layout ? { margins: c.layout.margins, titles: c.layout.titles } : {});
+    if (next.errors.length) return;
+    if (next.layout) next.layout.done = true;
+    for (const k of Object.keys(c)) delete (c as unknown as Record<string, unknown>)[k];
+    Object.assign(c, next);
+  }
 }
 
 /**

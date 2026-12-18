@@ -2,6 +2,17 @@
 
 ## 未发布
 
+### 主图部件（第一类缺口）
+
+- 新对象：`panel`（带标题条的阶段底板，内容区锚点 `bodyTopLeft` 等）、`expand`（局部放大的两条引出线，按两框的相对位置选角）、`key`（示意图图例：色块、圆、线、虚线、箭头）、`scatter`（示意点云）、`hull`（包住一簇点或对象的圆角轮廓，画在下面）、`graph`（结点与有向/无向边，边在圆边截断）、`molecule`（球棍分子，Jmol CPK 配色，Cordero 2008 共价半径，单/双/三键）。
+- `matrix` 用 `colormap` + `range` 把数值映成颜色（超出范围报错），`origin` 支持九个点。
+- `arrange`：`place: 'all'` 让整排的中心落在 `at`（逐轮测量后定位）；可以混排 node、icon、label、matrix、tokens、sparkline（如公式 `$W$ =` + 矩阵 + `$x$`）。
+- 文字限宽：label `maxWidth` 按空格换行（公式不拆开），或 `fit: 'shrink'` 缩小字号（不小于 5 pt，放不下报错）；node `wrap: true` 在固定宽度内换行。
+- `repeat` 支持绕点旋转（`around` + `angle`，页面上逆时针），锚点、文字框随之旋转。
+- 渐变 `shape: 'radial'`（`radialGradient`，在 'object' 空间默认从中心到右边缘）；ellipse 可以用渐变填充。
+- 细节：sparkline 锚点 `peak`、`trough`、`start`、`end`、`at0`–`at10`、`bar{k}`；brace 锚点 `start`/`end`；group `padding` 可写四边；connector `loopSize`、`route: 'corner'` 的 `shift`、`fan: true`（两个锚点也当扇出）。
+- 已确认 `facets` 可用于示意图：同一模块按组重复，组内对象用 `[[@key]]` 互相连接。
+
 ### 复测（t2）发现的 bug
 
 - 连线端点写成两个锚点组成的混合坐标（`to: ['b.left', 'a.center']`）时，被当成一对多，悄悄画出两支箭头；现在恰好两项、其中有锚点的数组就是一个点（三项及以上仍是扇出）。

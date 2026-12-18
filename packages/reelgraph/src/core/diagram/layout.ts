@@ -202,6 +202,15 @@ export function applyLayout(
       const a = mapAspect(f);
       const k = Math.min(bm.x1 - bm.x0, (bm.y1 - bm.y0) * a);
       frames[name] = { ...mrest, box: [bm.x0, bm.y0, k, k / a] } as MapFrameSpec;
+      // a map that does not fill its cell: the height that would (as for images; rows scale together)
+      const spareH = bm.y1 - bm.y0 - k / a;
+      const spareW = bm.x1 - bm.x0 - k;
+      const pm = cells[cell!];
+      const shareM = rh.slice(pm.r0, pm.r1 + 1).reduce((s0, v) => s0 + v, 0) / all;
+      const Hm = asset.size.height;
+      const fm = (v: number) => Number(v.toFixed(1)).toString();
+      if (spareH > 0.3) notes.push(`地图坐标系 ${name} 在格子 ${cell} 里上下空出 ${fm(spareH)} mm：画幅高度改为 ${fm(Hm - spareH / shareM)} mm 正好填满`);
+      else if (spareW > 0.3) notes.push(`地图坐标系 ${name} 在格子 ${cell} 里左右空出 ${fm(spareW)} mm：画幅高度改为 ${fm(Hm + ((bm.x1 - bm.x0) / a - (bm.y1 - bm.y0)) / shareM)} mm 正好填满，或调小这一列的 cols 比例`);
       continue;
     }
     const { cell, fit, ...rest } = f as CellFrameSpec;

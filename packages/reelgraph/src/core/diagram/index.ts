@@ -329,7 +329,7 @@ function settleArrangements(c: CompiledDiagram) {
  * those margins, until nothing moves (tick labels do not depend on the box size,
  * so this settles in one or two rounds). The compiled diagram is replaced in place.
  */
-function settleLayout(c: CompiledDiagram) {
+function settleLayout(c: CompiledDiagram, verify = true) {
   if (!c.layout || c.layout.done || c.errors.length || !c.source) return;
   const source = c.source;
   for (let round = 0; round < 6; round++) {
@@ -349,6 +349,42 @@ function settleLayout(c: CompiledDiagram) {
     Object.assign(c, next);
   }
   if (c.layout) c.layout.done = true;
+  if (verify) verifyHeights(c);
+}
+
+/**
+ * A note that suggests the page height at which an image or map fills its cell is worked out from the margins
+ * measured at the current height. At another height the margins can change (graticule labels thinned differently,
+ * tick numbers), so the suggestion is tried: the figure is laid out again at that height and, if a cell still has
+ * room to spare, at the height that layout suggests, a few times. The note then gives a height that was checked.
+ */
+const FILL = /画幅高度改为 ([\d.]+) mm 正好填满/;
+function verifyHeights(c: CompiledDiagram) {
+  const notes = c.layout?.notes;
+  if (!notes || !c.source || c.errors.length) return;
+  const k = notes.findIndex((s) => FILL.test(s));
+  if (k < 0) return;
+  const tried: number[] = [];
+  const first = FILL.exec(notes[k])![1];
+  // every note suggesting the same height gets the same verdict (one row of panels gives one per panel)
+  const mark = (text: string) => notes.forEach((s, i) => FILL.exec(s)?.[1] === first && (notes[i] = s.replace(FILL, text)));
+  let H = Number(first);
+  for (let round = 0; round < 5; round++) {
+    tried.push(H);
+    const t = compileDiagram({ ...c.source, size: { ...c.source.size, height: H } });
+    if (t.errors.length) break;
+    settleLayout(t, false);
+    if (t.errors.length) break;
+    const again = (t.layout?.notes ?? []).find((s) => FILL.test(s));
+    if (!again) {
+      mark(`画幅高度改为 ${H} mm 正好填满（已按这个高度重新排版核对）`);
+      return;
+    }
+    const next = Number(FILL.exec(again)![1]);
+    if (tried.includes(next)) break;
+    H = next;
+  }
+  mark(`画幅高度改为约 ${tried[tried.length - 1]} mm 可以填满（标注的取舍随高度变化，试了 ${tried.join('、')} mm 都还有少量空余）`);
 }
 
 /** Whether a diagram can be drawn right away: its fonts (and the formula engine) are already loaded. */

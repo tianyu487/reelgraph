@@ -19,6 +19,8 @@ import {
   constantQuantity,
   describeDims,
   dimsEqual,
+  LEVEL_DIMS,
+  unitKind,
   formatTemplate,
   formatValue,
   makeFrame,
@@ -734,7 +736,9 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         }
         const c = scalar(`${path}[${i}]`, p[i] as Expr, i === 0 ? f.x.dims : f.y.dims, undefined, hint0);
         if (!c) return null;
-        return i === 0 ? (v) => f.toPage([c(v), f.yRange![0]])[0] : (v) => f.toPage([f.xRange![0], c(v)])[1];
+        // the other coordinate does not change this one on an unrotated frame: any value in range does (0 on the page
+        // or a scale frame, which have no ranges)
+        return i === 0 ? (v) => f.toPage([c(v), f.yRange?.[0] ?? 0])[0] : (v) => f.toPage([f.xRange?.[0] ?? 0, c(v)])[1];
       };
       const px = part(0);
       const py = part(1);
@@ -1758,6 +1762,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       if (spec.unit !== undefined) {
         try {
           if (!dimsEqual(parseUnit(spec.unit, { affine: true }).dims, dims)) err(`${p}.unit`, `${spec.unit} 和这根轴的 ${describeDims(dims)} 不一致`);
+          else if (!fn && (unitKind(spec.unit) === 'level') !== LEVEL_DIMS.has(dims) && unitKind(spec.unit) !== null)
+            err(`${p}.unit`, LEVEL_DIMS.has(dims) ? `这根轴的 range 写的是 dB，unit 却是 ${spec.unit}：要一致` : `unit 是 ${spec.unit}（对数电平），这根轴的 range 却不是 dB：range 也写成 ${spec.unit}`);
         } catch (e) {
           err(`${p}.unit`, e instanceof Error ? e.message : String(e));
         }
@@ -2057,7 +2063,10 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             ? ( horizontal
               ? ( outward > 0 ? Math.max(...boxes.map((b) => b.y1)) : Math.min(...boxes.map((b) => b.y0)))
               : outward > 0 ? Math.max(...boxes.map((b) => b.x1)) : Math.min(...boxes.map((b) => b.x0)))
-            : edge + outward * labelGap;
+            : ticks.length
+              ? edge + outward * labelGap
+              // no ticks and no numbers (ticks: []): the title sits just off the box, not where numbers would be
+              : edge + outward * 0.5;
           const gap = 1.0 * outward;
           // the layout may ask for a larger distance from the box edge, so titles of a column (row) line up
           const at = spec.titleOffset !== undefined && Math.abs(spec.titleOffset) > Math.abs(reach + gap - edge) ? edge + outward * Math.abs(spec.titleOffset) : reach + gap;
@@ -2119,6 +2128,16 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     }
     if (!dimsEqual(u.dims, dims)) {
       err(path, `"${col}" 列是 ${describeDims(u.dims)}，坐标轴需要 ${describeDims(dims)}`);
+      return null;
+    }
+    // dB and %, rad, counts are all dimensionless: compare the kind as well (10 % on a dB axis would be 0.1 dB)
+    const kind = unitKind(c.unit);
+    if (LEVEL_DIMS.has(dims) && kind === 'other') {
+      err(path, `"${col}" 列的单位是 ${c.unit}，坐标轴是 dB（对数电平）：两者不能直接对应。先把数据换算成 dB，或把坐标轴改成 ${c.unit}`);
+      return null;
+    }
+    if (!LEVEL_DIMS.has(dims) && kind === 'level') {
+      err(path, `"${col}" 列是 ${c.unit}（对数电平），坐标轴不是：坐标轴的 range 也写成 ${c.unit}（如 ['0 ${c.unit}', '30 ${c.unit}']）`);
       return null;
     }
     return c.values.map((x) => toSI(x, u));
@@ -2963,11 +2982,13 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       case 'arc':
       case 'angle': {
         const c = point(`${path}.${o.type === 'arc' ? 'center' : 'at'}`, o.type === 'arc' ? o.center : o.at, f, deps);
-        const r = pageLength(`${path}.r`, o.r, f);
+        // a radius in mm is a page length: the arc is round on the page whatever the frame's scales (angles then
+        // are angles on the page)
+        const r = isMm(o.r) ? mmLength(`${path}.r`, o.r) : pageLength(`${path}.r`, o.r, f);
         const a0 = angle(`${path}.from`, o.from);
         const a1 = angle(`${path}.to`, o.to);
         const text = o.type === 'angle' ? textOf(`${path}.text`, o.text) : null;
-        isotropic(path, f, '圆弧');
+        if (!isMm(o.r)) isotropic(path, f, '圆弧（半径写成 mm 就不需要）');
         if (o.type === 'arc' && o.arrow !== undefined && !['start', 'end', 'both'].includes(o.arrow)) err(`${path}.arrow`, "arrow 写 'start'、'end' 或 'both'");
         if (c && r && a0 && a1)
           draw = (v, an, out) => {
@@ -6861,6 +6882,12 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         }
         const markerSize = o.type === 'points' ? (o.size ?? 3.4) * PT : 0;
         if (o.type === 'points' && !(markerSize > 0)) err(`${path}.size`, '标记大小（pt）必须是正数');
+        // a line drawn up to x = upto (an expression, usually of t): the curve grows as a video plays
+        let upto: Num | null = null;
+        if (o.type === 'dataLine' && o.upto !== undefined) {
+          upto = scalar(`${path}.upto`, o.upto, f.x.dims);
+          if (xs && xs.some((x, i) => i > 0 && x < xs[i - 1])) err(`${path}.upto`, 'upto 按 x 截断，x 列要从小到大排（不减）');
+        }
         // error bars: lengths down/up (left/right); one column means the same both ways
         const yE = o.type === 'points' ? errPair(`${path}.yerr`, table, o.yerr, f.y.dims) : null;
         const xE = o.type === 'points' ? errPair(`${path}.xerr`, table, o.xerr, f.x.dims) : null;
@@ -6981,8 +7008,30 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                 });
                 data = out2;
               }
+              if (upto) {
+                // keep the vertices up to x = upto, and the point where the next segment reaches it: found along the
+                // segment as drawn (straight on the page, so on a log axis too)
+                const u = upto(v);
+                const kept: [number, number][] = [];
+                for (let i = 0; i < data.length; i++) {
+                  const [x, y] = data[i];
+                  if (x <= u) {
+                    kept.push([x, y]);
+                    continue;
+                  }
+                  if (i > 0 && data[i - 1][0] < u) {
+                    const [px, py] = data[i - 1];
+                    const X0 = f.toPage([px, py])[0];
+                    const X1 = f.toPage([x, y])[0];
+                    const tt = (f.toPage([u, py])[0] - X0) / (X1 - X0);
+                    kept.push([u, f.yLog ? py * Math.pow(y / py, tt) : py + (y - py) * tt]);
+                  }
+                  break;
+                }
+                data = kept;
+              }
               // on a broken frame the line stops at both edges of each gap
-              const lines = f.pieces || o.step !== undefined ? (f.box ? dataPieces(f, data) : [data.map((p) => f.toPage(p))]) : [pts];
+              const lines = f.pieces || o.step !== undefined || upto ? (f.box ? dataPieces(f, data) : [data.map((p) => f.toPage(p))]) : [pts];
               out.item({ ...st, d: lines.map((q) => polyline(q)).join(''), fill: 'none' });
               lines.forEach((q) => {
                 out.extend(q, st.width! / 2);

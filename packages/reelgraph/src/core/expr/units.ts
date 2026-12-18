@@ -348,6 +348,22 @@ export function dimsEqual(a: Dims, b: Dims): boolean {
 
 export const isDimensionless = (a: Dims) => dimsEqual(a, DIMENSIONLESS);
 
+/**
+ * Levels in decibels (dB, dBm, dBc) are dimensionless numbers as written, like %, rad or counts, but a level and a
+ * ratio are not interchangeable: 10 % plotted on a dB axis would land at 0.1 dB. The dimension cannot tell them apart,
+ * so axes in dB carry their own dims array, registered here, and columns and axis units are compared by kind.
+ */
+export const LEVEL_UNITS = new Set(['dB', 'dBm', 'dBc']);
+export const LEVEL_DIMS = new WeakSet<Dims>();
+/** The kind of a unit written alone or after a number: 'level' (dB…), 'other' (%, rad, counts…), or null (no unit). */
+export function unitKind(text: unknown): 'level' | 'other' | null {
+  if (typeof text !== 'string') return null;
+  const m = /^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?\s*(.*)$/.exec(text);
+  const u = (m ? m[1] : text).trim();
+  if (!u) return null;
+  return LEVEL_UNITS.has(u) ? 'level' : 'other';
+}
+
 export const mulDims = (a: Dims, b: Dims): Dims => a.map((x, i) => x + b[i]) as unknown as Dims;
 export const divDims = (a: Dims, b: Dims): Dims => a.map((x, i) => x - b[i]) as unknown as Dims;
 export const powDims = (a: Dims, n: number): Dims => a.map((x) => x * n) as unknown as Dims;

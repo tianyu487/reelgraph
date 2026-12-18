@@ -19,6 +19,8 @@ export {
   describeDims,
   dimsSymbol,
   UnitError,
+  LEVEL_DIMS,
+  unitKind,
   type Dims,
   type UnitDef,
 } from './units';

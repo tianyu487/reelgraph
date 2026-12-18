@@ -580,7 +580,7 @@ describe('compile errors', () => {
     const e = (o: Parameters<typeof compile>[0]) => compile(o).errors.join('\n');
     expect(e({ scale: '1 cm = 10 mm', parts: { a: { shape: 'box', center: [0, 0, 0], size: [10, '1 mm', '1 mm'] } } })).toMatch(/size\[0\]: 缺少单位/);
     expect(e({ scale: '1 s = 10 mm', parts: { a: { shape: 'box', center: [0, 0, 0], size: ['1 mm', '1 mm', '1 mm'] } } })).toMatch(/三维比例左边要是长度/);
-    expect(e({ scale: '1 cm = 10 mm', parts: { a: { shape: 'sphere' } as never } })).toMatch(/不认识的形状 "sphere"/);
+    expect(e({ scale: '1 cm = 10 mm', parts: { a: { shape: 'torus' } as never } })).toMatch(/不认识的形状 "torus"（有 box、cylinder、cone、disc、sphere、bond）/);
     expect(e({ scale: '1 cm = 10 mm', parts: { a: { shape: 'cylinder', axis: 'w' as 'x', at: [0, 0, 0], length: '1 mm', radius: '1 mm' } } })).toMatch(/轴要写成/);
     expect(e({ scale: '1 cm = 10 mm', parts: {} })).toMatch(/要列出零件/);
   });

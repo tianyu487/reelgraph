@@ -56,21 +56,32 @@ export interface FrustumSolid {
   r1: number;
 }
 
-export type Solid = BoxSolid | FrustumSolid;
+/** A ball: an atom of a ball-and-stick model, a bead, a particle. Seen from any side its outline is a circle. */
+export interface SphereSolid {
+  kind: 'sphere';
+  c: V3;
+  r: number;
+}
+
+export type Solid = BoxSolid | FrustumSolid | SphereSolid;
 export type Tone = 0 | 1 | 2;
 
 /** A face is drawn only when n·d exceeds this (edge-on faces are left out). */
 export const VISIBLE = 1e-9;
 
-export const translate = (s: Solid, t: V3): Solid => (s.kind === 'box' ? { ...s, c: add(s.c, t) } : { ...s, c0: add(s.c0, t) });
+export const translate = (s: Solid, t: V3): Solid => (s.kind === 'frustum' ? { ...s, c0: add(s.c0, t) } : { ...s, c: add(s.c, t) });
 
-export const centre = (s: Solid): V3 => (s.kind === 'box' ? s.c : add(s.c0, mul(s.a, s.L / 2)));
+export const centre = (s: Solid): V3 => (s.kind === 'frustum' ? add(s.c0, mul(s.a, s.L / 2)) : s.c);
 
 /** Largest distance from the centre to a point of the solid. */
 export const radius = (s: Solid): number =>
-  s.kind === 'box' ? Math.hypot(s.h[0], s.h[1], s.h[2]) : Math.hypot(s.L / 2, Math.max(s.r0, s.r1));
+  s.kind === 'box' ? Math.hypot(s.h[0], s.h[1], s.h[2]) : s.kind === 'sphere' ? s.r : Math.hypot(s.L / 2, Math.max(s.r0, s.r1));
 
 export function support(s: Solid, w: V3): V3 {
+  if (s.kind === 'sphere') {
+    const l = len(w);
+    return l > 0 ? add(s.c, mul(w, s.r / l)) : s.c;
+  }
   if (s.kind === 'box') {
     let p = s.c;
     for (let i = 0; i < 3; i++) p = add(p, mul(s.ax[i], dot(w, s.ax[i]) >= 0 ? s.h[i] : -s.h[i]));
@@ -109,6 +120,17 @@ export function rayInterval(s: Solid, p0: V3, d: V3): [number, number] | null {
     const o = sub(p0, s.c);
     for (let i = 0; i < 3; i++) slab(dot(o, s.ax[i]), dot(d, s.ax[i]), -s.h[i], s.h[i]);
     return lo <= hi ? [lo, hi] : null;
+  }
+  if (s.kind === 'sphere') {
+    // |p0 + t d − c|² = r²
+    const o = sub(p0, s.c);
+    const A = dot(d, d);
+    const B = 2 * dot(o, d);
+    const C = dot(o, o) - s.r * s.r;
+    const disc = B * B - 4 * A * C;
+    if (disc < 0 || !(A > 0)) return null;
+    const q = Math.sqrt(disc);
+    return [(-B - q) / (2 * A), (-B + q) / (2 * A)];
   }
   const o = sub(p0, s.c0);
   const l0 = dot(o, s.a);
@@ -228,6 +250,8 @@ export interface Face {
   kind: 'face' | 'side' | 'cap' | 'wall' | 'bottom';
   /** World outward normal (faces, caps, the representative normal of a side). */
   normal?: V3;
+  /** Drawn without an outline (a sphere's highlight). */
+  bare?: boolean;
 }
 
 const polyPath = (ps: V2[]) => `M${ps.map(pt).join('L')}Z`;
@@ -364,7 +388,27 @@ export function frustumView(V: View, s: FrustumSolid): FrustumView {
   return { faces, silhouettes, base, top };
 }
 
-export const drawSolid = (V: View, s: Solid): Face[] => (s.kind === 'box' ? drawBox(V, s) : frustumView(V, s).faces);
+/**
+ * A ball: its outline (a circle of radius r·s on the page) in the middle tone, and a highlight in the light tone: a
+ * disc of half the radius whose centre is moved toward the light (inside the outline, as on a lit sphere).
+ */
+function drawSphere(V: View, s: SphereSolid): Face[] {
+  const [cx, cy] = project(V, s.c);
+  const R = s.r * V.s;
+  const circle = (x: number, y: number, r: number) => `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
+  const L = lightOf(V);
+  // the light's direction on the page (y down), at most 0.35 R off the centre
+  const lx = dot(L, V.r);
+  const ly = -dot(L, V.u);
+  const ll = Math.hypot(lx, ly) || 1;
+  const k = 0.35 * R;
+  return [
+    { d: circle(cx, cy, R), tone: 1, kind: 'side' },
+    { d: circle(cx + (lx / ll) * k, cy + (ly / ll) * k, 0.45 * R), tone: 0, kind: 'face', bare: true },
+  ];
+}
+
+export const drawSolid = (V: View, s: Solid): Face[] => (s.kind === 'box' ? drawBox(V, s) : s.kind === 'sphere' ? drawSphere(V, s) : frustumView(V, s).faces);
 
 /**
  * The outline on the page as a convex polygon inside the true outline (vertices of a box exactly; rims of a
@@ -372,6 +416,13 @@ export const drawSolid = (V: View, s: Solid): Face[] => (s.kind === 'box' ? draw
  */
 export function innerOutline(V: View, s: Solid, tol = 1e-4): V2[] {
   if (s.kind === 'box') return hull(boxCorners(s).map((p) => project(V, p)));
+  if (s.kind === 'sphere') {
+    // a regular polygon inscribed in the circle, within tol of it
+    const [cx, cy] = project(V, s.c);
+    const R = s.r * V.s;
+    const N = Math.max(16, Math.ceil(Math.PI / Math.acos(Math.max(-1, 1 - tol / R))));
+    return Array.from({ length: N }, (_, i): V2 => [cx + R * Math.cos((TAU * i) / N), cy + R * Math.sin((TAU * i) / N)]);
+  }
   const pts: V2[] = [];
   for (const [c, r] of [
     [s.c0, s.r0],

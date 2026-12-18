@@ -9,7 +9,7 @@
  */
 import { analyze, compile } from './compile';
 import { ExprError, parseExpr } from './parse';
-import { describeDims, dimsEqual, isDimensionless, type Dims } from './units';
+import { describeDims, dimsEqual, isDimensionless, LEVEL_DIMS, unitKind, type Dims } from './units';
 import { GeoError, mapProjection, placeXY, projectedBounds, type MapPlacement, type ProjectionSpec } from '../diagram/geo';
 
 export type PageUnit = 'mm' | 'px';
@@ -229,6 +229,10 @@ function makeBoxFrame(spec: BoxFrameSpec): Frame {
     if (a.range[0] === 0) lo = { ...lo, dims: hi.dims };
     else if (a.range[1] === 0) hi = { ...hi, dims: lo.dims };
     if (!dimsEqual(lo.dims, hi.dims)) throw new FrameError(`${name}.range 两端的单位不一致：${describeDims(lo.dims)} 和 ${describeDims(hi.dims)}`);
+    // a level in dB at one end and a ratio (%, counts…) at the other are both dimensionless, but not the same scale
+    const kinds = [unitKind(a.range[0]), unitKind(a.range[1])];
+    if (kinds.includes('level') && kinds.includes('other')) throw new FrameError(`${name}.range 一端是 dB（对数电平），另一端不是：两端要用同一种单位`);
+    const level = kinds.includes('level');
     if (!(hi.value > lo.value)) throw new FrameError(`${name}.range 要从小到大`);
     if (a.log && !(lo.value > 0)) throw new FrameError(`${name} 是对数轴，range 必须是正数（这里下限是 ${lo.value}）`);
     // kept intervals [lo, hi] (SI) and the breaks between them
@@ -266,8 +270,14 @@ function makeBoxFrame(spec: BoxFrameSpec): Frame {
       starts.push(acc);
       acc += ((q - p) / dataLen) * usable + gap;
     }
-    return { lo: lo.value, hi: hi.value, dims: lo.dims, log: !!a.log, len, breaks, kept, starts, k: usable / dataLen };
+    // an axis in dB: its own dims array, known by LEVEL_DIMS (columns in %, rad… are refused on it, and dB columns elsewhere)
+    const dims = level ? ([...lo.dims] as Dims) : lo.dims;
+    if (level) LEVEL_DIMS.add(dims);
+    return { lo: lo.value, hi: hi.value, dims, log: !!a.log, len, breaks, kept, starts, k: usable / dataLen };
   };
+  for (const k of ['x', 'y'] as const)
+    if (!spec[k] || typeof spec[k] !== 'object')
+      throw new FrameError(`数据坐标系（有 box 或 cell）要写 ${k} 的范围，例如 ${k}: { range: [0, '10 s'] }；只画示意图、不需要坐标轴时用 frame({ box, x: { range: [0, 1] }, y: { range: [0, 1] } })`);
   if ('same' in spec.x || 'same' in spec.y) throw new FrameError('same 要先换成那个坐标系的轴（在图示里由 diagram 解析）');
   const ax = axis('x', spec.x as AxisRange, bw);
   const ay = axis('y', spec.y as AxisRange, bh);

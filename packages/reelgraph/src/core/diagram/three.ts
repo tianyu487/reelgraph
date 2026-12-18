@@ -48,7 +48,7 @@ import type { Item } from './build';
 import { n } from './svgpath';
 import { add, areaCentroid, clip, gjk, ISO_AZIMUTH, ISO_ELEVATION, len, makeView, mul, project, sub, unproject, type V2, type V3, type View } from './three/math';
 import { hiddenIntervals, visiblePieces } from './three/occlude';
-import { centre, drawSolid, holeVolume, innerOutline, pageSupport, radius, rayInterval, shrunkSupport, support, translate, type BoxSolid, type FrustumSolid, type HoleGeom, type Solid } from './three/solids';
+import { centre, drawSolid, holeVolume, innerOutline, pageSupport, radius, rayInterval, shrunkSupport, support, translate, type BoxSolid, type FrustumSolid, type HoleGeom, type Solid, type SphereSolid } from './three/solids';
 
 export type Expr = number | string;
 /** A world point or vector: three lengths, e.g. ['10 mm', 0, '-2 cm']. */
@@ -112,6 +112,13 @@ export type PartSpec = PartBase &
         radius: Expr | readonly [Expr, Expr];
       }
     | { shape: 'disc'; axis: Axis3 | Dir3; /** Centre of the disc. */ at: Point3; radius: Expr; thickness: Expr }
+    /** A ball (an atom, a bead): centre and radius. */
+    | { shape: 'sphere'; at: Point3; radius: Expr }
+    /**
+     * A bond: a rod of `radius` between two spheres (part names), from surface to surface. Neither sphere may have
+     * an `explode` offset (the rod would be left behind).
+     */
+    | { shape: 'bond'; from: string; to: string; radius: Expr }
   );
 
 /** A rotation: about 'x', 'y', 'z' or a direction [x, y, z] (plain numbers, any length but zero). */
@@ -476,8 +483,42 @@ export function compileScene3d(ctx: Scene3dContext): CompiledScene3d | null {
           };
         break;
       }
+      case 'sphere': {
+        const at = point3(`${pp}.at`, P.at);
+        const r = length(`${pp}.radius`, P.radius);
+        if (at && r) solid = (v) => ({ kind: 'sphere', c: at(v), r: positive(`${pp}.radius`, r(v)) });
+        break;
+      }
+      case 'bond': {
+        // a cylinder whose end caps touch the two spheres at the points nearest each other: a cap at distance r from
+        // the sphere's centre lies outside the ball (its points are at least r away), so the solids touch, not cross
+        const ends = [P.from, P.to].map((e, k) => {
+          const sp = o.parts?.[e as string];
+          if (typeof e !== 'string' || !sp || sp.shape !== 'sphere') {
+            fail(`${pp}.${k ? 'to' : 'from'}`, `键要连两个球（shape: 'sphere' 的零件），${JSON.stringify(e)} 不是`);
+            return null;
+          }
+          if (sp.explode !== undefined) fail(`${pp}.${k ? 'to' : 'from'}`, `球 ${e} 有 explode，键不会跟着移动：键两端的球都不能写 explode`);
+          return e;
+        });
+        if (P.explode !== undefined) fail(`${pp}.explode`, '键不能单独 explode');
+        const r = length(`${pp}.radius`, P.radius);
+        if (ends[0] && ends[1] && r)
+          solid = (v) => {
+            const [A, B] = ends.map((e) => parts.find((q) => q.name === e)!.solid(v) as SphereSolid);
+            const rr = positive(`${pp}.radius`, r(v));
+            const D = len(sub(B.c, A.c));
+            const L = D - A.r - B.r;
+            if (!(L > 0)) throw new Error(`${pp}：两个球相接或重叠（球心相距 ${n(D * 1000)} mm，半径和 ${n((A.r + B.r) * 1000)} mm），放不下键`);
+            if (!(rr < Math.min(A.r, B.r))) throw new Error(`${pp}.radius：键要比两端的球细`);
+            const a = mul(sub(B.c, A.c), 1 / D);
+            const s: FrustumSolid = { kind: 'frustum', c0: add(A.c, mul(a, A.r)), a, L, r0: rr, r1: rr };
+            return s;
+          };
+        break;
+      }
       default:
-        fail(`${pp}.shape`, `不认识的形状 ${JSON.stringify((P as { shape?: unknown })?.shape)}（有 box、cylinder、cone、disc）`);
+        fail(`${pp}.shape`, `不认识的形状 ${JSON.stringify((P as { shape?: unknown })?.shape)}（有 box、cylinder、cone、disc、sphere、bond）`);
     }
     if (solid) parts.push({ name, solid, explode, tones, stroke, width, guide: P.guide !== false && o.guides !== false });
     else ok = false;
@@ -623,7 +664,7 @@ export function compileScene3d(ctx: Scene3dContext): CompiledScene3d | null {
     const near = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9;
     for (const k of ord.order) {
       const p = G.parts[k];
-      for (const f of drawSolid(V, p.solid)) out.item({ d: f.d, fill: p.tones[f.tone], stroke: p.stroke, width: p.width });
+      for (const f of drawSolid(V, p.solid)) out.item({ d: f.d, fill: p.tones[f.tone], stroke: f.bare ? 'none' : p.stroke, width: p.width });
       out.extend(pageBox(V, p.solid), p.width / 2);
     }
     lines.forEach((l, i) => (l.depth ? drawDepth(l, linePts[i]) : !l.back && drawLine(l, linePts[i])));

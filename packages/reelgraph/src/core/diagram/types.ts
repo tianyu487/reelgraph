@@ -714,6 +714,11 @@ export type Shape =
          * centres), 'post' at each x for the interval after it, 'pre' for the interval before it.
          */
         step?: 'mid' | 'pre' | 'post';
+        /**
+         * Draw the line only up to this x (an expression in x's unit, usually of `t`, e.g. '2 s * t / 1 s'): in a
+         * video the curve grows. The last vertex is where the line reaches it, on the segment as drawn.
+         */
+        upto?: Expr;
       })
   /**
    * A raster image (micrograph, photograph, rendering) filling its plot frame: the frame's x and y ranges

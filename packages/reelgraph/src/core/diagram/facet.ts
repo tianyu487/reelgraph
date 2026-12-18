@@ -67,7 +67,7 @@ export interface FacetSpec {
   /** Text column of `data`: each panel's objects and fits reading `data` keep the rows of their group. */
   by?: string;
   /** Each group's frame (it is placed in the group's cell): axes ranges, `fit: 'contain'`. */
-  frame: { x: AxisRange | SameAxis; y: AxisRange | SameAxis; fit?: 'contain' };
+  frame: { x: AxisRange | SameAxis; y: AxisRange | SameAxis; fit?: 'contain' } | { projection: unknown; lon: readonly [unknown, unknown]; lat: readonly [unknown, unknown] };
   /** Panels after the first share the first panel's axis. */
   share?: { x?: boolean; y?: boolean };
   /** Values per group for `[[name]]`: { title: { T1: 'Wave 1', … } }. Every group needs a value. */
@@ -293,7 +293,14 @@ function expandOne(
   } else if (f.data !== undefined && typeof f.data !== 'string') fail(`${path}.data`, '写数据表的名字');
 
   // ---- frame, share, objects, fits -----------------------------------------------------
-  if (!isObj(f.frame) || !isObj(f.frame.x) || !isObj(f.frame.y)) fail(`${path}.frame`, "写每个面板的坐标系：{ x: { range: [下限, 上限] }, y: { range: […] } }（格子由 cells 给，不写 cell）");
+  const mapFacet = isObj(f.frame) && 'projection' in f.frame;
+  if (mapFacet) {
+    // a map per panel: the same projection and extent in every cell (a group may change them through over.frame)
+    const bad = Object.keys(f.frame).filter((k) => !['projection', 'lon', 'lat'].includes(k));
+    if (bad.length) fail(`${path}.frame`, `地图分面的坐标系只写 projection、lon、lat（格子由 cells 给，不写 ${list(bad)}）`);
+    if (f.share !== undefined) fail(`${path}.share`, '地图分面没有可共享的轴：每个面板的经纬范围都写在 frame 里');
+  } else if (!isObj(f.frame) || !isObj((f.frame as { x?: unknown }).x) || !isObj((f.frame as { y?: unknown }).y))
+    fail(`${path}.frame`, "写每个面板的坐标系：{ x: { range: [下限, 上限] }, y: { range: […] } }，或地图 { projection, lon, lat }（格子由 cells 给，不写 cell）");
   else {
     const bad = Object.keys(f.frame).filter((k) => !['x', 'y', 'fit'].includes(k));
     if (bad.length) fail(`${path}.frame`, `面板坐标系只写 x、y、fit（格子由 cells 给，不写 ${list(bad)}）`);

@@ -109,15 +109,20 @@ const ieee = { maxHeight: 220, text: { min: 9, max: 10 }, sources: IEEE };
 // AI conferences: the page layout of each one's author kit (text width, column width, text height). None of
 // them gives a minimum text size or line width for figures, so only the size is checked.
 const CHECKED_3 = '2026-12-17';
+const CHECKED_4 = '2026-12-19';
 const IN = 25.4;
 const NEURIPS: Source[] = [
   { title: 'NeurIPS 2026: Formatting Instructions for NeurIPS 2026 (§2: text 5.5 in (33 picas) wide, 9 in (54 picas) long)', url: 'https://www.overleaf.com/latex/templates/formatting-instructions-for-neurips-2026/bjdwqfdkyftc', checked: CHECKED_3 },
   { title: 'NeurIPS style files (neurips_2026.sty), distributed at neurips.cc', url: 'https://neurips.cc', checked: CHECKED_3 },
 ];
-const ICML: Source[] = [{ title: 'ICML 2025: Submission and Formatting Instructions (example_paper.pdf, §2.1)', url: 'https://media.icml.cc/Conferences/ICML2025/Styles/example_paper.pdf', checked: CHECKED_3 }];
+const ICML: Source[] = [
+  { title: 'ICML 2026 style file icml2026.sty (version of 2025-10-29): \\textwidth 6.75 in (its own check: 487.8225 pt), \\columnsep 0.25 in, \\textheight 9.0 in (650.43 pt)', url: 'https://icml.cc/Conferences/2026/AuthorInstructions', checked: CHECKED_4 },
+  { title: 'ICML 2025: Submission and Formatting Instructions (example_paper.pdf, §2.1)', url: 'https://media.icml.cc/Conferences/ICML2025/Styles/example_paper.pdf', checked: CHECKED_3 },
+];
 const CVPR: Source[] = [{ title: 'CVPR/ICCV/3DV official LaTeX template, sec/2_formatting.tex (text area 6 7/8 × 8 7/8 in, columns 3 1/4 in, 5/16 in apart)', url: 'https://github.com/cvpr-org/author-kit/blob/main/sec/2_formatting.tex', checked: CHECKED_3 }];
 const ACL: Source[] = [{ title: 'ACL Publication Chairs: paper formatting guidelines (A4; column width 7.7 cm, height 24.7 cm, gap 0.6 cm)', url: 'https://acl-org.github.io/ACLPUB/formatting.html', checked: CHECKED_3 }];
 const AAAI: Source[] = [
+  { title: 'AAAI-27 Author Kit, aaai2027.sty: \\textwidth 7.0 in, \\columnsep 0.375 in, \\textheight 9.0 in (so \\columnwidth (7.0 − 0.375)/2 = 3.3125 in)', url: 'https://aaai.org/conference/aaai/aaai-27/submission-instructions/', checked: CHECKED_4 },
   { title: 'AAAI-26 Submission Instructions (AAAI two-column style, US Letter, see the author kit)', url: 'https://aaai.org/conference/aaai/aaai-26/submission-instructions/', checked: CHECKED_3 },
   { title: 'AAAI 2026 Press Formatting Instructions for Authors Using LaTeX (columns 3.3 in with a 0.375 in gutter; margins 0.75 in, bottom 1.25 in)', url: 'https://www.overleaf.com/latex/templates/aaai-2026-press-formatting-instructions-for-authors-using-latex/qnpmwrzmddjj', checked: CHECKED_3 },
 ];
@@ -128,7 +133,8 @@ const ACM: Source[] = [
 export const PRESETS: Record<string, Preset> = {
   // NeurIPS: one column, the text in a rectangle 5.5 in (33 picas) wide and 9 in (54 picas) long
   'neurips': { name: 'NeurIPS 通栏', width: 5.5 * IN, maxHeight: 9 * IN, sources: NEURIPS },
-  // ICML: two columns, 6.75 in overall, 0.25 in between them (each 3.25 in), 9.0 in high
+  // ICML 2026 (icml2026.sty, 2025-10-29, unchanged from 2025): two columns, 6.75 in overall, 0.25 in between them
+  // (each 3.25 in), 9.0 in high
   'icml-single': { name: 'ICML 单栏', width: 3.25 * IN, maxHeight: 9 * IN, sources: ICML },
   'icml-double': { name: 'ICML 双栏', width: 6.75 * IN, maxHeight: 9 * IN, sources: ICML },
   // CVPR, ICCV (the CVF kit): text area 6 7/8 in (17.46 cm) by 8 7/8 in (22.54 cm), columns 3 1/4 in (8.25 cm), 5/16 in apart
@@ -137,9 +143,10 @@ export const PRESETS: Record<string, Preset> = {
   // *ACL (ACL, EMNLP, NAACL): A4, columns 7.7 cm, 0.6 cm apart, 24.7 cm high
   'acl-single': { name: 'ACL 单栏', width: 77, maxHeight: 247, sources: ACL },
   'acl-double': { name: 'ACL 双栏', width: 160, maxHeight: 247, sources: ACL },
-  // AAAI: US letter, margins 0.75 in left/right/top and 1.25 in bottom (9 in of height); columns 3.3 in with a
-  // 0.375 in gutter (6.975 in), the margins leaving 7 in
-  'aaai-single': { name: 'AAAI 单栏', width: 3.3 * IN, maxHeight: 9 * IN, sources: AAAI },
+  // AAAI-27 (aaai2027.sty): \textwidth 7.0 in, \columnsep 0.375 in, \textheight 9.0 in on US letter, so LaTeX's
+  // \columnwidth is (7.0 − 0.375) / 2 = 3.3125 in; the written instructions round the column to 3.3 in (6.975 in
+  // across two), so both are accepted
+  'aaai-single': { name: 'AAAI 单栏', width: [3.3 * IN, 3.3125 * IN], maxHeight: 9 * IN, sources: AAAI },
   'aaai-double': { name: 'AAAI 双栏', width: [6.975 * IN, 7 * IN], maxHeight: 9 * IN, sources: AAAI },
   // ACM sigconf (KDD, SIGIR, CHI, WWW, …; acmart): US letter, inner and outer margins 54 pt, columns 2pc apart, so a
   // text width of 506.295 pt (177.94 mm) and columns of 241.147 pt (84.75 mm); text height 626 pt (220.01 mm), as

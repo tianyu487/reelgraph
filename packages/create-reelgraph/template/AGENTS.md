@@ -244,7 +244,8 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   `histogram({ …, horizontal: true })`; `boxplot({ …, whiskerDash: '2 1' })`. Axes: `x: { reverse: true }` (log too);
   `ticks: [0, 0.42, 1]` or `[{ at: 0, text: 'Γ' }, …]`; `tickStart` with a step; a second scale on the other side,
   `axes({ frame, x: { side: 'top', scale: { fn: 'c / x' }, unit: 'nm' } })`; `dB`, `dBm`, `dBc` are numbers as
-  written (no conversion to ratios). `pie({ at, r, data, column, by, groups, fills, labels: { show: 'percent' } })`,
+  written (no conversion to ratios); an axis whose range is in dB takes only dB columns (a `%` column there, or a dB
+  column on a plain axis, is an error: 10 % would land at 0.1 dB). `pie({ at, r, data, column, by, groups, fills, labels: { show: 'percent' } })`,
   `pies({ frame, data, x, y, parts, fills, r | sizeBy })` for proportions at points. `survival({ frame, data, time,
   event, by, groups, colors })` draws Kaplan–Meier curves and runs the log-rank test (`{km:p}` in text).
   `letters({ …, adjust: 'holm' })` writes compact letters (groups sharing one do not differ); `groupText({ …, y,
@@ -274,7 +275,8 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   stat: 'mean-sd' | 'mean-sem' | 'mean-ci95' | 'median-iqr' })` marks over a strip plot (say which in the caption;
   `bars: true` with `fills` makes it a bar chart computed from the rows — never type means into a table);
   `band({ data, x, hi })` without `lo` is the area down to `base` (default 0); `span({ frame, x: [a, b] })` (or `y`)
-  shades an interval over the whole box; `dataLine({ …, step: 'mid' | 'pre' | 'post' })` for binned data. A `line` in a
+  shades an interval over the whole box; `dataLine({ …, step: 'mid' | 'pre' | 'post' })` for binned data;
+  `dataLine({ …, upto: '2 s * t / 1 s' })` draws the line only up to that x, so it grows in a video (x sorted). A `line` in a
   plot frame must stay inside the box (`clip: true` cuts a reference line to it). Legend `{ of: 'pts', with: 'line' }`
   draws the line under the marker; `directLabels` names data lines too (a `by` line: one name per group).
   Timelines: `events({ …, side: 'below' })`; `intervals` items take `row` (0, 1, … downwards, `rowGap` mm) and a name
@@ -311,6 +313,8 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   each group gets frame `panel·g`, objects `key·g`, fits `key_g`; `[[name]]` fills in a var, `[[group]]`, `[[@key]]`;
   `over` patches one group's copy (the editor writes manual changes of a panel there); `panelLabels({ of: ['Ax'] })`
   names every group's axes, a legend entry `{ of: 'pts', text: 'wave [[group]]' }` becomes one entry per group.
+  A facet's `frame` may be a map (`{ projection, lon, lat }`, a group's own extent in `over.frame`); give
+  `panelLabels` the frames (`['m·w', 'm·e']`). A plot frame without `x`/`y` ranges is an error naming the missing range.
 - Maps: `frame({ cell, projection: { name: 'laea' | 'albers' | 'robinson' | 'mollweide' | 'equirectangular' }, lon: [w, e],
   lat: [s, n] })` (longitude/latitude in deg are the data coordinates); `geo({ frame, source: 'natural-earth:countries'
   (':50m'), select: ['KEN'] })` draws outlines (Natural Earth, public domain: credit it in the caption), or a choropleth
@@ -333,6 +337,11 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   turns about any direction (`rotate: { axis: [1, 1, 0], angle: '30 deg' }`, or a list applied in order), a cylinder,
   cone or disc may point along `[x, y, z]`; a line with `layer: 'depth'` is hidden where a solid is in front of it.
   Solids must not intersect; a part cannot sit inside a hole yet, and there are no 3-D data plots.
+  Ball-and-stick models: `{ shape: 'sphere', at, radius }` (a shaded disc with a highlight) and `{ shape: 'bond', from,
+  to, radius }` between two spheres, surface to surface (the spheres take no `explode`).
+- `arc({ …, r: '4 mm' })` (like a circle) is round on the page in any frame; an axis with `ticks: []` and a title sets
+  the title just off the box. When an image or map does not fill its cell, the export suggests the page height that
+  does, after laying the figure out again at that height (labels thinned differently can change it).
 - Multi-panel figures: a grid `layout: { cols: [2, 1], rows: [1.6, 1], gap: [6, 5], cells: { a: [0, 0], b: [0, 1],
   c: [1, 0, 1, 2] } }` ([row, col] or [row, col, rows spanned, cols spanned]) and frames placed by `cell`
   instead of `box`: `frame({ cell: 'a', x: …, y: … })`, `imageFrame(img, { cell: 'b', region })`. The layout

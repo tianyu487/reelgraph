@@ -151,6 +151,10 @@ invisible group), anchor offsets in `point()`, connector routes `curve`/`over`/`
 (arrow heads measured back along a route) and `placeLabel`, `tokens`, `matrix`, node shapes and `stack` are in
 `build.ts`; symbols the fonts lack are outlines in `symbols.ts`, built-in icons `builtin-icons.ts`, inline styles
 `styleRuns`/`splitStyledLines`; conference presets in `presets.ts`. Tests: `tests/diagram-mainfig-features.test.ts`.
+Older data-figure gaps (`tests/diagram-lowprio-gaps.test.ts`): frames without ranges (`makeFrame` in `expr/frame.ts`), dB axes
+(`LEVEL_DIMS`, `unitKind` in `expr/units.ts`: a dB axis has its own dims array; `column()` and axis `unit` compare kinds),
+title-only axes, `dataLine` `upto`, mm arcs, scene3d `sphere`/`bond` (`SphereSolid` in `three/solids.ts`), map facets
+(`facet.ts`), map spare-height notes (`applyLayout`) checked by `verifyHeights` in `index.ts` (lays the figure out again).
 Main-figure parts (`tests/diagram-mainfig-parts.test.ts`): `panel` (in `SIZED`: `width` is its size), `expand`, `key`,
 `scatter`, `graph`/`molecule` (`CPK` table: Jmol colours, Cordero 2008 radii relative to C), `hull` (`convexHull` of
 48-gon circles, drawn beneath via `under`) are cases of `compileShape` in `build.ts`; matrix `colormap`/`range`

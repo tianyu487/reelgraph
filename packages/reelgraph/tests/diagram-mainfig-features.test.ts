@@ -282,6 +282,11 @@ describe('panel titles and conference presets', () => {
     expect(checkPreset('icml-single', scene(82.55), 'font')).toEqual([]);
     expect(checkPreset('acl-double', scene(160), 'font')).toEqual([]);
     expect(checkPreset('aaai-double', scene(177.5), 'font')).toEqual([]);
+    // AAAI-27: aaai2027.sty's \columnwidth (7.0 in − 0.375 in) / 2 = 3.3125 in = 84.1375 mm, and the 3.3 in of the text
+    expect(checkPreset('aaai-single', scene(84.1375), 'font')).toEqual([]);
+    expect(checkPreset('aaai-single', scene(83.82), 'font')).toEqual([]);
+    expect(checkPreset('aaai-double', scene(177.8), 'font')).toEqual([]);
+    expect(checkPreset('icml-double', scene(171.45), 'font')).toEqual([]);
     expect(checkPreset('neurips', scene(150), 'font')[0]).toMatch(/宽度应为 139\.7 mm/);
   });
 });

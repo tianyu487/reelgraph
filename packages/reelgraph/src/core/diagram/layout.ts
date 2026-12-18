@@ -289,11 +289,16 @@ export function measureMargins(
     if (o.type === 'zoom') continue;
     if (o.type === 'panelLabels') {
       // each letter belongs to the cell of the panel it names
-      const letters = (scene.texts ?? []).filter((t) => t.id === id);
+      // the texts in drawing order: each panel's letter, then its title when it has one
+      const texts = (scene.texts ?? []).filter((t) => t.id === id);
+      const titles = (o as { titles?: (string | null)[] }).titles;
+      let at = 0;
       o.of.forEach((target, k) => {
         const t = asset.objects[target] as { frame?: string } | undefined;
-        // a letter naming a frame directly belongs to that frame's cell
-        add(t?.frame ? cellOfFrame[t.frame] : !t ? cellOfFrame[target] : undefined, letters[k]?.box);
+        // a letter naming a frame directly belongs to that frame's cell (and so does its title)
+        const cell = t?.frame ? cellOfFrame[t.frame] : !t ? cellOfFrame[target] : undefined;
+        add(cell, texts[at++]?.box);
+        if (titles?.[k]) add(cell, texts[at++]?.box);
       });
       continue;
     }

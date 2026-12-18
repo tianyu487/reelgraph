@@ -214,7 +214,8 @@ export type Shape =
    */
   | (Base & {
       type: 'sparkline';
-      at: Point;
+      /** Where it is (left out when an `arrange` places it). */
+      at?: Point;
       size: readonly [number, number];
       fn?: string;
       values?: number[];
@@ -254,7 +255,8 @@ export type Shape =
   /** Text at a point: several lines with '\n'; `rotate` turns it counter-clockwise (degrees) about `at`. By default `at` is the left end of the text (`anchor: 'start'`) at its vertical middle; write `anchor: 'middle'` to centre it. */
   | (Base & {
       type: 'label';
-      at: Point;
+      /** Where it is (left out when an `arrange` places it). */
+      at?: Point;
       text: string;
       rotate?: number;
       /** A colour drawn under the text, `padding` mm beyond it (default 0.5): text over a line or an arrow. */
@@ -954,7 +956,7 @@ export type Shape =
    */
   | (Base & {
       type: 'tokens';
-      at: Point;
+      at?: Point;
       items?: (string | { text: string; fill?: string })[];
       count?: number;
       text?: string;
@@ -980,7 +982,7 @@ export type Shape =
    */
   | (Base & {
       type: 'matrix';
-      at: Point;
+      at?: Point;
       rows?: string[];
       values?: (string | number)[][];
       /** Each category's colour; or numbers through `colormap` (any plot colour map) over `range` [lo, hi]. */

@@ -79,7 +79,8 @@ export interface FacetSpec {
   /** Per-group changes (merge patches), applied before templates are filled. */
   over?: {
     frame?: Record<string, FacetPatch>;
-    objects?: Record<string, Record<string, FacetPatch>>;
+    /** null: this group's panel leaves the object out. */
+    objects?: Record<string, Record<string, FacetPatch | null>>;
     fits?: Record<string, Record<string, FacetPatch>>;
   };
 }
@@ -117,7 +118,8 @@ export function facetOrigins(asset: DiagramAsset): Record<string, FacetOrigin> {
     for (const g of f.groups) {
       if (typeof g !== 'string') continue;
       out[facetFrameId(name, g)] = { facet: name, group: g, kind: 'frame', key: name };
-      for (const k of Object.keys(isObj(f.objects) ? f.objects : {})) out[facetObjectId(k, g)] = { facet: name, group: g, kind: 'object', key: k };
+      for (const k of Object.keys(isObj(f.objects) ? f.objects : {}))
+        if ((f.over?.objects as Record<string, Record<string, unknown>> | undefined)?.[k]?.[g] !== null) out[facetObjectId(k, g)] = { facet: name, group: g, kind: 'object', key: k };
       for (const k of Object.keys(isObj(f.fits) ? f.fits : {})) out[facetFitId(k, g)] = { facet: name, group: g, kind: 'fit', key: k };
     }
   }
@@ -346,11 +348,12 @@ function expandOne(
   else {
     const bad = Object.keys(over).filter((k) => !['frame', 'objects', 'fits'].includes(k));
     if (bad.length) fail(`${path}.over`, `不认识 ${list(bad)}（可以写 frame、objects、fits）`);
-    const checkGroups = (p: string, m: unknown) => {
+    const checkGroups = (p: string, m: unknown, whole = false) => {
       if (!isObj(m)) return fail(p, '写成 { 组名: 改动 }');
       const unknown = Object.keys(m).filter((g) => !groups.includes(g));
       if (unknown.length) fail(p, `没有组 ${list(unknown)}（组：${list(groups)}）`);
-      for (const [g, patch] of Object.entries(m)) if (!isObj(patch)) fail(`${p}.${g}`, '改动写成 { 属性: 新值 }（null 表示删掉）');
+      // an object of the facet may be left out of one group's panel: { 组名: null }
+      for (const [g, patch] of Object.entries(m)) if (!isObj(patch) && !(whole && patch === null)) fail(`${p}.${g}`, whole ? '改动写成 { 属性: 新值 }（属性写 null 删掉这个属性；整个写 null 表示这一组不画这个对象）' : '改动写成 { 属性: 新值 }（null 表示删掉）');
     };
     if (over.frame !== undefined) {
       checkGroups(`${path}.over.frame`, over.frame);
@@ -370,7 +373,7 @@ function expandOne(
       }
       for (const [k, per] of Object.entries(m)) {
         if (!keys.includes(k)) fail(`${path}.over.${part}.${k}`, `分面的 ${part} 里没有 ${k}（有：${list(keys)}）`);
-        else checkGroups(`${path}.over.${part}.${k}`, per);
+        else checkGroups(`${path}.over.${part}.${k}`, per, part === 'objects');
       }
     }
   }
@@ -470,6 +473,8 @@ function expandOne(
         fail(p, '写一个对象，例如 points({ … })');
         continue;
       }
+      // left out of this group's panel
+      if (over.objects?.[key]?.[g] === null) continue;
       let o = mergePatch(base as unknown as Record<string, unknown>, over.objects?.[key]?.[g] ?? {});
       o = fill(o, p) as Record<string, unknown>;
       // in this group's frame unless it names one

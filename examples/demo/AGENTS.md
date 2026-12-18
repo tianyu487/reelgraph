@@ -311,7 +311,8 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   to? } }` integrates tabulated curves exactly (straight lines through the rows), also the product of two curves.
 - Repeated panels: `facets: { panel: { groups, cells, frame, vars, fits, objects, over } }` writes the panel once;
   each group gets frame `panel·g`, objects `key·g`, fits `key_g`; `[[name]]` fills in a var, `[[group]]`, `[[@key]]`;
-  `over` patches one group's copy (the editor writes manual changes of a panel there); `panelLabels({ of: ['Ax'] })`
+  `over` patches one group's copy (the editor writes manual changes of a panel there; `over: { objects: { e: { g2: null } } }`
+  leaves object e out of group g2's panel); `panelLabels({ of: ['Ax'] })`
   names every group's axes, a legend entry `{ of: 'pts', text: 'wave [[group]]' }` becomes one entry per group.
   A facet's `frame` may be a map (`{ projection, lon, lat }`, a group's own extent in `over.frame`); give
   `panelLabels` the frames (`['m·w', 'm·e']`). A plot frame without `x`/`y` ranges is an error naming the missing range.
@@ -419,7 +420,14 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   `padding: [top, right, bottom, left]`; connector `loopSize`, `shift` on 'corner', `fan: true` (two anchors as a fan).
   A schematic repeated per panel (the same block for each stage) is a `facets` entry whose frame has x and y ranges:
   objects name each other with `[[@key]]` (`connector({ from: '[[@a]]', to: '[[@b]]' })`), text varies with `vars`.
-  Chain nodes with `after` or `arrange` rather than typing coordinates. Timelines go in a frame whose x is time (`x: { range: ['0 week', '24 week'] }`;
+  Chain nodes with `after` or `arrange` rather than typing coordinates (`after`/`below` may follow a node, icon, group,
+  tokens, matrix, rect, panel, circle, ellipse, sparkline, neurons, scatter, graph or molecule). `panelLabels({ of: ['p1',
+  'p2'] })` also names schematic `panel`, `group` or `rect` objects. A side anchor sets how an elbow leaves it ('a.right'
+  goes right first, turning at `via`); a connector of no length is an error; arrow heads take the line's `opacity`.
+  A token column skips with ⋮. `rect({ rotate: '45 deg' })` needs the unit (a bare number is refused: it would be radians).
+  Connector text with `textSide` moves out on that side until it clears a slanted or curved route; `route: 'over'` in a
+  panel's frame steps over the boxes in that panel only. `expand` joins facing corners, or the outer tangents when those
+  would cut a box (and is tangent to a circle). Timelines go in a frame whose x is time (`x: { range: ['0 week', '24 week'] }`;
   units `s`, `min`, `h`, `d`, `week`, no months or years): `intervals({ frame, items: [{ from, to, text, fill }] })`
   draws periods (text inside when it fits), `events({ frame, items: [{ at, text }] })` marks moments (labels that
   would overlap go up a row). A time outside the axis is an error.

@@ -452,6 +452,8 @@ export function markerPath(marker: Marker, x: number, y: number, R: number, n: (
 const SIZED = new Set(['bars', 'boxplot', 'summary', 'node', 'icon', 'panel']);
 /** Objects with a box outline that connectors cut at and `after`/`below` place against. */
 const BOXED = new Set(['node', 'icon', 'group', 'tokens', 'matrix']);
+/** What `after`/`below`/… may chain from: anything drawn with center, left, right, top and bottom anchors. */
+const CHAINABLE = new Set([...BOXED, 'rect', 'panel', 'circle', 'ellipse', 'sparkline', 'neurons', 'scatter', 'graph', 'molecule']);
 
 const ANCHOR = /^([\p{L}_][\p{L}\p{N}_·]*)\.([\p{L}_][\p{L}\p{N}_]*)$/u;
 
@@ -1301,7 +1303,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   };
 
   // ---- geometry helpers -----------------------------------------------------------
-  const arrowHead = (tip: [number, number], from: [number, number], w: number, out: Out, colourOf: string) => {
+  const arrowHead = (tip: [number, number], from: [number, number], w: number, out: Out, colourOf: string, opacity?: number) => {
     const len = Math.max(1.6, 6 * w);
     const dx = tip[0] - from[0];
     const dy = tip[1] - from[1];
@@ -1311,7 +1313,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     const half = len * 0.32;
     const base: [number, number] = [tip[0] - ux * len, tip[1] - uy * len];
     const pts: [number, number][] = [tip, [base[0] - uy * half, base[1] + ux * half], [base[0] + uy * half, base[1] - ux * half]];
-    out.item({ d: polyline(pts, true), fill: colourOf, stroke: 'none' });
+    // the head is as transparent as its line (opacity 0 hides the whole arrow)
+    out.item({ d: polyline(pts, true), fill: colourOf, stroke: 'none', ...(opacity !== undefined ? { opacity } : {}) });
     out.extend(pts);
     return base; // where the shaft should end
   };
@@ -1377,13 +1380,13 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     if (end) {
       const tip = line[line.length - 1];
       line = trim(line);
-      arrowHead(tip, line[line.length - 1], w, out, st.stroke!);
+      arrowHead(tip, line[line.length - 1], w, out, st.stroke!, st.opacity);
       line[line.length - 1] = [...line[line.length - 1]] as [number, number];
     }
     if (start) {
       const tip = line[0];
       line = trim([...line].reverse()).reverse();
-      arrowHead(tip, line[0], w, out, st.stroke!);
+      arrowHead(tip, line[0], w, out, st.stroke!, st.opacity);
     }
     out.item({ ...st, fill: 'none', d: polyline(line) });
   };
@@ -1391,8 +1394,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   const drawLine = (a: [number, number], b: [number, number], arrow: string | undefined, st: Partial<Item>, out: Out) => {
     let s = a;
     let e = b;
-    if (arrow === 'end' || arrow === 'both') e = arrowHead(b, a, st.width!, out, st.stroke!);
-    if (arrow === 'start' || arrow === 'both') s = arrowHead(a, b, st.width!, out, st.stroke!);
+    if (arrow === 'end' || arrow === 'both') e = arrowHead(b, a, st.width!, out, st.stroke!, st.opacity);
+    if (arrow === 'start' || arrow === 'both') s = arrowHead(a, b, st.width!, out, st.stroke!, st.opacity);
     out.item({ ...st, d: polyline([s, e]), fill: 'none' });
     out.extend([a, b], st.width! / 2);
   };
@@ -2456,6 +2459,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const c = point(`${path}.center`, o.center, f, deps);
         const w = scalar(`${path}.size[0]`, o.size?.[0], f.x.dims);
         const h = scalar(`${path}.size[1]`, o.size?.[1], f.y.dims);
+        // a bare number would be radians here (label's and ellipse's rotate are degrees): ask for the unit
+        if (typeof o.rotate === 'number' && o.rotate !== 0) err(`${path}.rotate`, `${o.rotate} 没有单位：矩形的 rotate 要写成 '${o.rotate} deg'（不带单位会被当成弧度）`);
         const rot = angle(`${path}.rotate`, o.rotate, 0);
         const rad = o.radius === undefined ? () => 0 : pageLength(`${path}.radius`, o.radius, f);
         if (o.rotate !== undefined) isotropic(`${path}.rotate`, f, '旋转');
@@ -2534,17 +2539,37 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             };
             const A = boxOf(names[0]!);
             const B = boxOf(names[1]!);
+            // the two lines are the outer tangents of the boxes: the edges of the convex hull of their eight corners
+            // that run from a corner of one box to a corner of the other. They never cross either box, wherever the
+            // detail panel sits (beside, below, diagonally off).
+            // a circle or ellipse: its outline (the lines are then tangent to it), else the box's corners
+            const round = (e: string) => ['circle', 'ellipse'].includes((asset.objects[e] as DiagramObject | undefined)?.type ?? '') && livePaths[e]?.length ? livePaths[e].flat() : null;
+            const cs = (b: Box, k: 0 | 1) =>
+              (round(names[k]!) ?? ([[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]] as [number, number][])).map((p) => ({ p: [p[0], p[1]] as [number, number], k }));
+            const all = [...cs(A, 0), ...cs(B, 1)];
+            const H = convexHull(all.map((c) => c.p));
+            const owner = (p: [number, number]) => all.find((c) => c.p[0] === p[0] && c.p[1] === p[1])!.k;
+            const bridges: [[number, number], [number, number]][] = [];
+            H.forEach((p, k) => {
+              const q = H[(k + 1) % H.length];
+              if (owner(p) !== owner(q)) bridges.push(owner(p) === 0 ? [p, q] : [q, p]);
+            });
+            if (bridges.length !== 2) throw new Error(`${path}：${names[0]} 和 ${names[1]} 互相包含或重叠，引不出两条放大线；把详图面板放到旁边`);
             const dx = (B.x0 + B.x1) / 2 - (A.x0 + A.x1) / 2;
             const dy = (B.y0 + B.y1) / 2 - (A.y0 + A.y1) / 2;
             // the two edges that face each other, corner to corner
             const sideways = B.x0 >= A.x1 || B.x1 <= A.x0 ? !(B.y0 >= A.y1 || B.y1 <= A.y0) || Math.abs(dx) >= Math.abs(dy) : false;
-            const pairs: [[number, number], [number, number]][] = sideways
+            const facing: [[number, number], [number, number]][] = sideways
               ? dx > 0
                 ? [[[A.x1, A.y0], [B.x0, B.y0]], [[A.x1, A.y1], [B.x0, B.y1]]]
                 : [[[A.x0, A.y0], [B.x1, B.y0]], [[A.x0, A.y1], [B.x1, B.y1]]]
               : dy > 0
                 ? [[[A.x0, A.y1], [B.x0, B.y0]], [[A.x1, A.y1], [B.x1, B.y0]]]
                 : [[[A.x0, A.y0], [B.x0, B.y1]], [[A.x1, A.y0], [B.x1, B.y1]]];
+            // the corners that face each other when those lines stay outside both boxes; else the outer tangents
+            const inside = (b: Box) => ({ x0: b.x0 + 1e-6, y0: b.y0 + 1e-6, x1: b.x1 - 1e-6, y1: b.y1 - 1e-6 });
+            const crosses = facing.some(([p, q]) => [A, B].some((b) => segmentHitsBox([p[0], p[1], q[0], q[1]], inside(b))));
+            const pairs = crosses || round(names[0]!) || round(names[1]!) ? bridges : facing;
             if (eFill) out.item({ d: `${polyline([pairs[0][0], pairs[0][1], pairs[1][1], pairs[1][0]])}Z`, fill: eFill, stroke: 'none' });
             for (const [p, q] of pairs) out.item({ ...est, d: polyline([p, q]) });
             if (outline) out.item({ ...est, d: `M${n(A.x0)} ${n(A.y0)}H${n(A.x1)}V${n(A.y1)}H${n(A.x0)}Z` });
@@ -4865,7 +4890,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const next = rel.length ? (o[rel[0]] as string) : null;
         if (next !== null) {
           const t = asset.objects[next] as DiagramObject | undefined;
-          if (!t || !BOXED.has(t.type)) err(`${path}.${rel[0]}`, `${next} 不是框（node）、图标（icon）或组（group）`);
+          if (!t || !CHAINABLE.has(t.type)) err(`${path}.${rel[0]}`, `${next} 不能接着排：after/below 等只能接 node、icon、group、tokens、matrix、rect、panel、circle、ellipse、sparkline、neurons、scatter、graph、molecule`);
           else deps.push(next);
         }
         const anchorName = o.origin ?? 'center';
@@ -4960,7 +4985,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         const next = rel.length ? (o[rel[0]] as string) : null;
         if (next !== null) {
           const t = asset.objects[next] as DiagramObject | undefined;
-          if (!t || !BOXED.has(t.type)) err(`${path}.${rel[0]}`, `${next} 不是框（node）、图标（icon）或组（group）`);
+          if (!t || !CHAINABLE.has(t.type)) err(`${path}.${rel[0]}`, `${next} 不能接着排：after/below 等只能接 node、icon、group、tokens、matrix、rect、panel、circle、ellipse、sparkline、neurons、scatter、graph、molecule`);
           else deps.push(next);
         }
         const text = textOf(`${path}.text`, o.text);
@@ -5161,7 +5186,9 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         if (!OK_ORIGIN.includes(origin)) err(`${path}.origin`, `${dir === 'row' ? '一行' : '一列'}的 origin 写 ${OK_ORIGIN.map((x) => `'${x}'`).join('、')} 之一`);
         const skipAt = o.ellipsis;
         if (skipAt !== undefined && !(Number.isInteger(skipAt) && skipAt >= 0 && skipAt < raw.length)) err(`${path}.ellipsis`, `ellipsis 写 0 到 ${raw.length - 1} 的序号（从 0 数）`);
-        if (skipAt !== undefined) textOf(`${path}.ellipsis`, '⋯'); // its font is loaded with the rest
+        // a row skips with ⋯, a column with ⋮ (its font is loaded with the rest)
+        const skipMark = o.dir === 'column' ? '⋮' : '⋯';
+        if (skipAt !== undefined) textOf(`${path}.ellipsis`, skipMark);
         if (o.box !== undefined && !(Array.isArray(o.box) && o.box.length === 2 && o.box.every((x) => typeof x === 'number' && x > 0))) err(`${path}.box`, 'box 写格子的 [宽, 高]（mm，正数）');
         const tst = { ...st, fill: 'none' };
         const tStack = o.stack ?? 1;
@@ -5215,7 +5242,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                 out.extend([F.reach], (st.width ?? 0) / 2);
               }
               if (k === skipAt) {
-                drawText('⋯', v, [cx, cy], o, out, { anchor: 'middle', baseline: 'middle' });
+                drawText(skipMark, v, [cx, cy], o, out, { anchor: 'middle', baseline: 'middle' });
               } else {
                 const d = r > 0
                   ? `M${n(bx + r)} ${n(by)}H${n(bx + W - r)}A${n(r)} ${n(r)} 0 0 1 ${n(bx + W)} ${n(by + r)}V${n(by + H - r)}A${n(r)} ${n(r)} 0 0 1 ${n(bx + W - r)} ${n(by + H)}H${n(bx + r)}A${n(r)} ${n(r)} 0 0 1 ${n(bx)} ${n(by + H - r)}V${n(by + r)}A${n(r)} ${n(r)} 0 0 1 ${n(bx + r)} ${n(by)}Z`
@@ -5551,6 +5578,11 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           return m && t && BOXED.has(t.type) ? m[2] : null;
         };
         const sameSide = sideOf(o.from) && sideOf(o.from) === sideOf(o.to) ? sideOf(o.from) : null;
+        // how each end leaves a side anchor: level ('h', out of left or right) or upright ('v', top or bottom)
+        const endSides = [o.from, o.to].map((e) => {
+          const sd = typeof e === 'string' ? sideOf(e) : null;
+          return sd === 'left' || sd === 'right' ? 'h' : sd === 'top' || sd === 'bottom' ? 'v' : null;
+        });
         if (!ROUTES.includes(route)) err(`${path}.route`, `route 写 ${ROUTES.map((r) => `'${r}'`).join('、')} 之一`);
         const label = o.text === undefined ? null : textOf(`${path}.text`, o.text);
         const arrow = o.arrow ?? 'end';
@@ -5734,6 +5766,9 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                   // a panel or background holding either end is behind them, not in the way
                   const holds = (q: [number, number]) => q[0] >= bx.x0 && q[0] <= bx.x1 && q[1] >= bx.y0 && q[1] <= bx.y1;
                   if (holds(a.c) || holds(b.c)) return false;
+                  // in a panel (a frame with a box): only what lies in that panel is in the way, not the rest of the page
+                  const fb = o.frame !== undefined ? frames.get(o.frame)?.box : undefined;
+                  if (fb && !((bx.x0 + bx.x1) / 2 >= fb.x0 && (bx.x0 + bx.x1) / 2 <= fb.x1 && (bx.y0 + bx.y1) / 2 >= fb.y0 && (bx.y0 + bx.y1) / 2 <= fb.y1)) return false;
                   return !own.has(id) && !!t && t.type !== 'group' && t.type !== 'connector' && bx.x1 > lo && bx.x0 < hi;
                 })
                 .map(([, bx]) => bx);
@@ -5817,8 +5852,14 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                   const y = sameSide === 'bottom' ? Math.max(ay, by) + LOOP_OUT : Math.min(ay, by) - LOOP_OUT;
                   pts = [a.c, [ax, y], [bx, y], b.c];
                 }
-              } else if (Math.abs(dx) >= Math.abs(dy)) {
-                // out of the facing sides, horizontally; turn at the middle
+              } else if (endSides[0] && endSides[1] && (endSides[0] === 'h') !== (endSides[1] === 'h')) {
+                // a side anchor at each end, one level and one upright ('a.right' to 'b.top'): one bend
+                const s0 = a.c;
+                const e0 = b.c;
+                pts = endSides[0] === 'h' ? [s0, [e0[0], s0[1]], e0] : [s0, [s0[0], e0[1]], e0];
+              } else if (endSides[0] ? endSides[0] === 'h' : endSides[1] ? endSides[1] === 'h' : Math.abs(dx) >= Math.abs(dy)) {
+                // out of the facing sides, horizontally (or the way a side anchor leaves: 'a.right' goes right first,
+                // whatever the boxes' offsets); turn at `via` of the way
                 const s = cut(a, [a.c[0] + Math.sign(dx || 1), a.c[1]]);
                 const e = cut(b, [b.c[0] - Math.sign(dx || 1), b.c[1]]);
                 const mx = s[0] + (e[0] - s[0]) * via;
@@ -5831,6 +5872,9 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               }
             }
             const w = cst.width ?? 0.5 * PT;
+            // a route of no length draws nothing: say so (its two ends are one point)
+            const routeLength = pts.slice(1).reduce((acc, q, k) => acc + Math.hypot(q[0] - pts[k][0], q[1] - pts[k][1]), 0);
+            if (!(routeLength > 1e-6)) throw new Error(`${path}：起点和终点是同一个点（${n(pts[0][0])}, ${n(pts[0][1])} mm），连线长度为零`);
             // arrow heads on the first/last segment, the line stopping at their base
             strokeRoute(pts, arrow === 'start' || arrow === 'both', arrow === 'end' || arrow === 'both', w, out, cst);
             out.extend(pts, w / 2);
@@ -5877,9 +5921,17 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                   : textSide === 'below' ? [[at0[0], at0[1] + 0.8], { anchor: 'middle', baseline: 'top' }]
                   : textSide === 'left' ? [[at0[0] - 1, at0[1]], { anchor: 'end', baseline: 'middle' }]
                   : [[at0[0] + 1, at0[1]], { anchor: 'start', baseline: 'middle' }];
-                const b = drawLines(label, v, place[0], o, quiet, place[1]);
-                if (hitsOwn(b)) throw new Error(`${path}：文字放在 textSide: '${textSide}' 会压在这条连线自己身上；换一边，或改 textAt`);
-                drawLines(label, v, place[0], o, out, place[1]);
+                // on a slanting or curved stretch the text may meet the route right beside the point: move it further
+                // out on the side asked, 0.25 mm at a time (up to 8 mm), until it is clear
+                const away: [number, number] = textSide === 'above' ? [0, -1] : textSide === 'below' ? [0, 1] : textSide === 'left' ? [-1, 0] : [1, 0];
+                let at1: [number, number] = place[0];
+                let moved = 0;
+                while (hitsOwn(drawLines(label, v, at1, o, quiet, place[1])) && moved < 8) {
+                  moved += 0.25;
+                  at1 = [place[0][0] + away[0] * moved, place[0][1] + away[1] * moved];
+                }
+                if (hitsOwn(drawLines(label, v, at1, o, quiet, place[1]))) throw new Error(`${path}：文字放在 textSide: '${textSide}' 会压在这条连线自己身上；换一边，或改 textAt`);
+                drawLines(label, v, at1, o, out, place[1]);
               }
             } else if (label && route === 'curve') placeLabel(label, v, mid, [q[0] - p[0], q[1] - p[1]], [pts], o, out);
             else if (label) {
@@ -6536,11 +6588,19 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         if (!ids.length) err(`${path}.of`, "要列出各面板的坐标轴对象，例如 of: ['axA', 'axB']");
         // a panel is named by its axes or picture, or by its frame (a schematic or timeline panel without axes)
         const frameBox = (id: string) => (asset.objects[id] === undefined && frames.get(id)?.box) || null;
+        // or by a schematic panel, group or rectangle drawn before it: the letter goes over its top left corner
+        const BOXED_PANELS = ['panel', 'group', 'rect'];
+        const objectBox = (id: string) =>
+          BOXED_PANELS.includes((asset.objects[id] as DiagramObject | undefined)?.type ?? '') ? ((liveScene?.boxes[id] as Box | undefined) ?? null) : null;
         for (const [i, id] of ids.entries()) {
           if (frameBox(id)) continue;
+          if (BOXED_PANELS.includes((asset.objects[id] as DiagramObject | undefined)?.type ?? '')) {
+            deps.push(id);
+            continue;
+          }
           const t = asset.objects[id] as DiagramObject | undefined;
           const tf = t && 'frame' in t && t.frame !== undefined ? asset.frames?.[t.frame as string] : undefined;
-          if (!t || (t.type !== 'axes' && t.type !== 'picture') || !tf || !('box' in tf)) err(`${path}.of[${i}]`, `${id} 不是数据坐标系上的坐标轴（axes）、图像（picture），也不是有框的坐标系（frame）`);
+          if (!t || (t.type !== 'axes' && t.type !== 'picture') || !tf || !('box' in tf)) err(`${path}.of[${i}]`, `${id} 不是数据坐标系上的坐标轴（axes）、图像（picture）、有框的坐标系（frame），也不是 panel、group 或 rect`);
           else deps.push(id);
         }
         const fmt = o.format ?? 'a';
@@ -6562,7 +6622,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         if (m && ids.length)
           draw = (v, an, out) => {
             const at = ids.map((id) => {
-              const B = frameBox(id);
+              const B = frameBox(id) || objectBox(id);
               // a frame: its box's corner, and whatever is drawn in it reaches no further left or up than that
               return B ? { top: [B.x0, B.y0] as [number, number], reach: [B.x0, B.y0] as [number, number] } : { top: an[`${id}.topLeft`], reach: an[`${id}.reach`] };
             });

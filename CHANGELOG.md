@@ -2,6 +2,19 @@
 
 ## 未发布
 
+### 第三轮盲评复测发现的问题
+
+- `expand`：对面的角连线会穿过详图面板时改用两框的外公切线；详图是圆时与圆相切（之前连到外接框的角上，够不着圆）。
+- `panelLabels` 可以给示意图的 `panel`、`group`、`rect` 标字母；`layout` 加 `panelLabels({ titles })` 时误报"高度不够"已修复（标题被算进了别的格子）。
+- 一对多/折线：起点是侧边锚点（'a.right'）时先沿这一侧水平走，在 `via` 处拐弯（之前按两点的横纵距离决定，会先竖着走）。
+- 长度为零的连线报错；箭头头随线的 `opacity`（opacity: 0 时整个箭头不见）。
+- `route: 'over'/'under'` 写在有框的坐标系里时，只绕开这个面板里的框。
+- 带 `textSide` 的连线文字在斜线、曲线上会沿这一侧外移直到不压线，不再直接报错。
+- tokens 竖排的省略号画成 ⋮；`rect` 的 `rotate` 写不带单位的数报错（会被当成弧度）。
+- `after`/`below` 可以接在 rect、panel、circle、ellipse、sparkline、neurons、scatter、graph、molecule 后面。
+- facets 的 `over.objects.键.组 = null` 让这一组不画这个对象。
+- label、matrix、tokens、sparkline 的 `at` 在类型里改为可选（由 `arrange` 排列时不写）。
+
 ### 数据图的旧缺口与核对
 
 - 坐标系没写 x/y 范围时，报错说明缺哪个范围（之前是 “Cannot use 'in' operator”）。

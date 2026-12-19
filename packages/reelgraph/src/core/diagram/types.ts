@@ -163,9 +163,13 @@ export type Shape =
   | (Base & {
       type: 'key';
       at: Point;
-      entries: { swatch?: 'box' | 'round' | 'circle' | 'line' | 'dash' | 'arrow' | 'marker'; marker?: string; fill?: string; stroke?: string; text: string }[];
+      /** `dash: true` (or '1.2 0.9') dashes the swatch's edge or line: a frozen module, a skip path. */
+      entries: { swatch?: 'box' | 'round' | 'circle' | 'line' | 'dash' | 'arrow' | 'marker'; marker?: string; fill?: string; stroke?: string; dash?: boolean | string; text: string }[];
       dir?: 'column' | 'row';
       gap?: number;
+      /** Entries in this many columns (filled top to bottom), `columnGap` mm apart (default 4). */
+      columns?: number;
+      columnGap?: number;
     } & TextStyle)
   /**
    * Markers at `points` of a frame (`marker`, `size` mm, `fill`): an illustrative cloud — clusters, an embedding — not
@@ -868,7 +872,9 @@ export type Shape =
        * (default 3) above (below) every box in the way, and into the other's top (bottom). A list end: 'elbow'
        * by default (a trunk splitting `via` of the way), or 'straight' / 'curve'.
        */
-      route?: 'straight' | 'elbow' | 'corner' | 'curve' | 'over' | 'under';
+      /** 'auto': an orthogonal route around every other box, `margin` mm (default 2) off them, with few bends. */
+      route?: 'straight' | 'elbow' | 'corner' | 'curve' | 'over' | 'under' | 'auto';
+      margin?: number;
       arrow?: 'end' | 'start' | 'both' | 'none';
       /** Several lines with '\n'. */
       text?: string;
@@ -944,7 +950,24 @@ export type Shape =
    * 'left', 'right'). The items must not be placed otherwise. The arrangement has a box's anchors (left,
    * right, top, bottom, center, corners) around all of them, for connectors and placement.
    */
-  | (Base & { type: 'arrange'; items: string[]; dir?: 'row' | 'column'; at?: Point; origin?: string; gap?: number; step?: number; align?: 'center' | 'top' | 'bottom' | 'left' | 'right'; place?: 'first' | 'all' })
+  | (Base & {
+      type: 'arrange';
+      items: string[];
+      dir?: 'row' | 'column';
+      at?: Point;
+      origin?: string;
+      /** mm between the boxes; a grid takes [between columns, between rows]. */
+      gap?: number | readonly [number, number];
+      step?: number;
+      align?: 'center' | 'top' | 'bottom' | 'left' | 'right';
+      place?: 'first' | 'all';
+      /**
+       * A grid of this many columns, `items` written row by row: each column as wide as its widest item, each row as
+       * tall as its tallest, items centred in their cells (`align: 'left'` puts them at the cells' left). The grid's
+       * `origin` (default its centre) goes to `at`.
+       */
+      cols?: number;
+    })
   /**
    * A row (`dir: 'row'`, default) or column of token boxes: `items` are texts or { text, fill } ('{#}' in a text is
    * its number from 1, '{#0}' from 0); or `count` boxes with one `text` ('x_{#}' → x₁, x₂, …). `at` with `origin`

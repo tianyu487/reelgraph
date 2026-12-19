@@ -378,7 +378,9 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   way —, else turns twice, `via: 0.3` of the way; 'c.right' to 'd.right' loops out), 'corner' (one bend into
   the target's top or bottom), 'curve' (an S-curve out of the facing sides, or `bend: 5` mm for one bow), 'over' /
   'under' (a skip or residual connection out of the tops, `clearance` mm above every box in its way, into the other's
-  top; a panel holding both ends is not in the way). `to: ['e1', 'e2', 'e3']` fans out from one trunk, elbowed by
+  top; a panel holding both ends is not in the way), 'auto' (square turns round every box drawn before it, `margin` mm
+  off them (default 2), with as few bends as it can and a lane of its own beside earlier connectors: for crowded
+  figures, instead of hand-written polylines). `to: ['e1', 'e2', 'e3']` fans out from one trunk, elbowed by
   default, splitting `via` of the way, towards where the targets all lie (or `from: [...]` fans in); entries may be
   anchors (`'tk.top2'`), but two entries one of which is an anchor (`to: ['b.left', 'a.center']`) are one point, not a
   fan: for two anchors write two connectors. `text` may have '\n', `textAt: 0.3` (of the length) and `textSide:
@@ -389,6 +391,10 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   level with a box when the boxes move.
   `group({ members: ['enc', 'dec'], text: 'Vision encoder', textAt: 'topLeft', padding: 3, fill })` boxes other
   objects (groups too), drawn beneath them, gray dashed by default (`dash: false` solid); connectors reach it.
+  `arrange({ items: ['a', 'b', 'c', 'd'], cols: 2, at, gap: [4, 3] })` is a grid (items row by row, columns as wide
+  as their widest item, rows as tall as their tallest, centred on `at` or its `origin`; `align: 'left'` in the cells).
+  `hull` has anchors on its outline (center, left, …, topLeft…) and connectors end on it. `key({ …, columns: 2 })`
+  spreads the entries over columns; an entry's `dash: true` dashes its swatch.
   `arrange({ items: ['a', 'b', 'c'], at, origin: 'left', gap: 6 | step, dir: 'row' | 'column', align })` places
   nodes and icons evenly (they must not be placed otherwise) and has a box's anchors around them (`place: 'all'`
   puts the row's centre on `at`).

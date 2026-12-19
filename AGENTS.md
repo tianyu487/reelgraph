@@ -151,6 +151,10 @@ invisible group), anchor offsets in `point()`, connector routes `curve`/`over`/`
 (arrow heads measured back along a route) and `placeLabel`, `tokens`, `matrix`, node shapes and `stack` are in
 `build.ts`; symbols the fonts lack are outlines in `symbols.ts`, built-in icons `builtin-icons.ts`, inline styles
 `styleRuns`/`splitStyledLines`; conference presets in `presets.ts`. Tests: `tests/diagram-mainfig-features.test.ts`.
+Connector `route: 'auto'` is `orthogonalRoute` in `route.ts` (candidate lines along obstacle boxes grown by the margin and
+through the ports, Dijkstra over point × heading with a bend cost, earlier connectors' legs as lanes to keep off); grids are
+`arrange` `cols` (`expandGrid` in `arrange.ts`, measured by `settleGrids` in `index.ts`); hull anchors use `rayExit`. Tests:
+`tests/diagram-gaps4.test.ts`; third-retest fixes in `tests/diagram-t3-fixes.test.ts`.
 Older data-figure gaps (`tests/diagram-lowprio-gaps.test.ts`): frames without ranges (`makeFrame` in `expr/frame.ts`), dB axes
 (`LEVEL_DIMS`, `unitKind` in `expr/units.ts`: a dB axis has its own dims array; `column()` and axis `unit` compare kinds),
 title-only axes, `dataLine` `upto`, mm arcs, scene3d `sphere`/`bond` (`SphereSolid` in `three/solids.ts`), map facets

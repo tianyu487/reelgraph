@@ -12,6 +12,7 @@
 import { rowNumber, selectAndGroup } from './where';
 import { isSymbol, SYMBOL_SPLIT, symbolPath } from './symbols';
 import { expandArrangements } from './arrange';
+import { orthogonalRoute, portsOf, type Port, type RBox, type Side } from './route';
 import { BUILTIN_ICONS, builtinIcon } from './builtin-icons';
 import { creditLine, iconSvg, IconError, LICENCES, sanitizeIcon, type CleanIcon, type IconCredit } from './icons';
 import {
@@ -2642,42 +2643,68 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         // a legend for a schematic: a swatch and a name per entry (no plotted series behind it)
         const at = point(`${path}.at`, o.at, f, deps);
         const entries = Array.isArray(o.entries) ? o.entries : [];
-        if (!entries.length) err(`${path}.entries`, "写至少一项：{ swatch: 'box' | 'round' | 'circle' | 'line' | 'dash' | 'arrow' | 'marker', fill, stroke, text }");
+        if (!entries.length) err(`${path}.entries`, "写至少一项：{ swatch: 'box' | 'round' | 'circle' | 'line' | 'dash' | 'arrow' | 'marker', fill, stroke, dash, text }");
         const SW = ['box', 'round', 'circle', 'line', 'dash', 'arrow', 'marker'];
         const kTexts = entries.map((e, k) => {
           if (!SW.includes(e?.swatch ?? 'box')) err(`${path}.entries[${k}].swatch`, `swatch 写 ${SW.join('、')} 之一`);
           for (const c of ['fill', 'stroke'] as const) if (e?.[c] !== undefined && !isColour(e[c])) err(`${path}.entries[${k}].${c}`, `"${e[c]}" 不是颜色`);
+          if (e?.dash !== undefined && !(e.dash === true || e.dash === false || (typeof e.dash === 'string' && /^\s*[\d.]+(\s+[\d.]+)*\s*$/.test(e.dash))))
+            err(`${path}.entries[${k}].dash`, "dash 写 true（默认虚线）或 '1.2 0.9' 这样的线段与间隔（mm）");
           return textOf(`${path}.entries[${k}].text`, e?.text);
         });
         const kdir = o.dir ?? 'column';
         const kgap = o.gap ?? (kdir === 'row' ? 4 : 1.2);
+        const kcols = o.columns ?? 1;
+        if (!(Number.isInteger(kcols) && kcols >= 1)) err(`${path}.columns`, 'columns 写正整数（分成几栏）');
+        if (o.columns !== undefined && kdir === 'row') err(`${path}.columns`, "columns 只和 dir: 'column'（默认）一起用：一行写不下就分栏");
+        const colGap = o.columnGap ?? 4;
         if (at && entries.length && kTexts.every((t) => t !== null))
           draw = (v, an, out) => {
             const [ax, ay] = at(v, an);
             const quiet: Out = { item: () => {}, path: () => {}, textSize: () => {}, anchor: () => {}, extend: () => {}, box: () => {}, text: () => {} };
             const sw = 3.2;
             const sh = 2;
-            let x = ax;
-            let y = ay;
+            const boxes = entries.map((_, k) => drawLines(kTexts[k]!, v, [0, 0], o, quiet, { anchor: 'start', baseline: 'middle' }));
+            const rowH = (k: number) => Math.max(sh, boxes[k].y1 - boxes[k].y0);
+            // columns filled top to bottom, as many rows each as the first; rows line up across the columns
+            const per = Math.ceil(entries.length / kcols);
+            const rowHeights = Array.from({ length: per }, (_, r) => Math.max(...entries.map((_, k) => (k % per === r ? rowH(k) : 0))));
+            const colWidth = (c: number) => Math.max(...entries.map((e, k) => (Math.floor(k / per) === c ? sw + 1.2 + (boxes[k].x1 - boxes[k].x0) : 0)));
             const all: [number, number][] = [];
+            let rowX = ax;
             entries.forEach((e, k) => {
-              const tb = drawLines(kTexts[k]!, v, [0, 0], o, quiet, { anchor: 'start', baseline: 'middle' });
-              const rowH = Math.max(sh, tb.y1 - tb.y0);
-              const cy = y + rowH / 2;
+              const tb = boxes[k];
+              let x: number;
+              let y: number;
+              let h: number;
+              if (kdir === 'row') {
+                x = rowX;
+                y = ay;
+                h = Math.max(...entries.map((_, j) => rowH(j)));
+              } else {
+                const c = Math.floor(k / per);
+                const r = k % per;
+                x = ax + Array.from({ length: c }, (_, j) => colWidth(j) + colGap).reduce((a0, b0) => a0 + b0, 0);
+                y = ay + rowHeights.slice(0, r).reduce((a0, b0) => a0 + b0 + kgap, 0);
+                h = rowHeights[r];
+              }
+              const cy = y + h / 2;
               const kind = e.swatch ?? 'box';
               const lineLike = ['line', 'dash', 'arrow'].includes(kind);
               const fc = colour(e.fill) ?? (lineLike ? '#595959' : '#D9D9D9');
-              const sc = e.stroke === undefined ? (lineLike ? fc : 'none') : colour(e.stroke)!;
-              if (kind === 'box' || kind === 'round') out.item({ d: roundRectPath(x, cy - sh / 2, x + sw, cy + sh / 2, kind === 'round' ? 0.6 : 0), fill: fc, stroke: sc, width: 0.5 * PT });
-              else if (kind === 'circle' || kind === 'marker') out.item({ d: markerPath(kind === 'marker' ? ((e.marker as Marker) ?? 'circle') : 'circle', x + sw / 2, cy, 1, n), fill: fc, stroke: sc, width: 0.5 * PT });
-              else if (kind === 'arrow') strokeRoute([[x, cy], [x + sw, cy]], false, true, 0.5 * PT * 1.2, out, { stroke: sc, width: 0.5 * PT * 1.2, fill: 'none' });
-              else out.item({ d: polyline([[x, cy], [x + sw, cy]]), stroke: sc, width: 0.75 * PT, fill: 'none', ...(kind === 'dash' ? { dash: '1 0.7' } : {}) });
+              // a dashed edge needs an edge: gray unless a stroke is written
+              const sc = e.stroke !== undefined ? colour(e.stroke)! : lineLike ? fc : e.dash ? '#595959' : 'none';
+              const dashOf = e.dash === true ? '1.2 0.9' : typeof e.dash === 'string' ? e.dash : undefined;
+              if (kind === 'box' || kind === 'round')
+                out.item({ d: roundRectPath(x, cy - sh / 2, x + sw, cy + sh / 2, kind === 'round' ? 0.6 : 0), fill: fc, stroke: sc, width: 0.5 * PT, ...(dashOf ? { dash: dashOf } : {}) });
+              else if (kind === 'circle' || kind === 'marker') out.item({ d: markerPath(kind === 'marker' ? ((e.marker as Marker) ?? 'circle') : 'circle', x + sw / 2, cy, 1, n), fill: fc, stroke: sc, width: 0.5 * PT, ...(dashOf ? { dash: dashOf } : {}) });
+              else if (kind === 'arrow') strokeRoute([[x, cy], [x + sw, cy]], false, true, 0.5 * PT * 1.2, out, { stroke: sc, width: 0.5 * PT * 1.2, fill: 'none', ...(dashOf ? { dash: dashOf } : {}) });
+              else out.item({ d: polyline([[x, cy], [x + sw, cy]]), stroke: sc, width: 0.75 * PT, fill: 'none', ...(kind === 'dash' || dashOf ? { dash: dashOf ?? '1 0.7' } : {}) });
               // every name starts at one x: a column reads as a list
               const tx = x + sw + 1.2;
               drawLines(kTexts[k]!, v, [tx, cy], o, out, { anchor: 'start', baseline: 'middle' });
-              all.push([x, y], [tx + tb.x1 - tb.x0, y + rowH]);
-              if (kdir === 'row') x = tx + (tb.x1 - tb.x0) + kgap;
-              else y += rowH + kgap;
+              all.push([x, y], [tx + tb.x1 - tb.x0, y + h]);
+              if (kdir === 'row') rowX = tx + (tb.x1 - tb.x0) + kgap;
             });
             out.extend(all, 0);
           };
@@ -2818,6 +2845,13 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             out.item({ ...hst, d: `${polyline(H)}Z` });
             out.extend(H, (st.width ?? 0) / 2);
             out.path([...H, H[0]]);
+            // anchors: the centre of its vertices (inside a convex outline), and where the outline is met going out
+            // from there in the eight directions (connectors are cut at the outline itself, not at the box)
+            const c: [number, number] = [H.reduce((a, q) => a + q[0], 0) / H.length, H.reduce((a, q) => a + q[1], 0) / H.length];
+            out.anchor('center', c);
+            const r2 = Math.SQRT1_2;
+            const dirs: [string, [number, number]][] = [['left', [-1, 0]], ['right', [1, 0]], ['top', [0, -1]], ['bottom', [0, 1]], ['topLeft', [-r2, -r2]], ['topRight', [r2, -r2]], ['bottomLeft', [-r2, r2]], ['bottomRight', [r2, r2]]];
+            for (const [k, d] of dirs) out.anchor(k, rayExit(H, c, d));
           };
         break;
       }
@@ -5523,7 +5557,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             }
             deps.push(e);
             // anything else drawn (a label, rect, brace, table, …): its box
-            if (!BOXED.has(t.type)) return { node: e, shape: t.type === 'circle' || t.type === 'ellipse' ? 'ellipse' : 'rect' };
+            if (!BOXED.has(t.type)) return { node: e, shape: t.type === 'circle' || t.type === 'ellipse' ? 'ellipse' : t.type === 'hull' ? 'poly' : 'rect' };
             return { node: e, shape: t.type === 'icon' || t.type === 'matrix' || (t.type === 'tokens' && (t.shape ?? 'rect') === 'rect') ? 'rect' : t.type === 'group' ? ((t.radius ?? 1.5) > 0 ? 'round' : 'rect') : (({ circle: 'ellipse', trapezoid: 'rect', cylinder: 'rect', arrow: 'rect' } as Record<string, string>)[(t as { shape?: string }).shape ?? ''] ?? (t as { shape?: string }).shape ?? ((t as { depth?: number }).depth ? 'rect' : 'round')) };
           }
           const p = point(`${path}.${key}`, e as Point, f, deps);
@@ -5560,7 +5594,10 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         if (textSide !== undefined && !['above', 'below', 'left', 'right'].includes(textSide)) err(`${path}.textSide`, "textSide 写 'above'、'below'、'left' 或 'right'");
         const loopSide = o.side ?? 'right';
         if (!['top', 'right', 'bottom', 'left'].includes(loopSide)) err(`${path}.side`, "side 写 'top'、'right'、'bottom' 或 'left'（自环画在框的哪一边）");
-        const ROUTES = ['straight', 'elbow', 'corner', 'curve', 'over', 'under'];
+        const ROUTES = ['straight', 'elbow', 'corner', 'curve', 'over', 'under', 'auto'];
+        const margin = o.margin ?? 2;
+        if (!(typeof margin === 'number' && margin > 0)) err(`${path}.margin`, 'margin 写正数（mm，自动路由离别的框至少多远）');
+        if (o.margin !== undefined && route !== 'auto') err(`${path}.margin`, "margin 只和 route: 'auto' 一起用");
         const bend = o.bend;
         if (bend !== undefined && !(typeof bend === 'number' && Number.isFinite(bend))) err(`${path}.bend`, 'bend 写一个数（mm，曲线偏离直线的距离，正数向前进方向的左边）');
         if (bend !== undefined && route !== 'curve') err(`${path}.bend`, "bend 只和 route: 'curve' 一起用");
@@ -5596,6 +5633,13 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                 const F = e.frame;
                 return { c: [(F.x0 + F.x1) / 2, (F.y0 + F.y1) / 2] as [number, number], box: F as Box | null, shape: 'rect' };
               }
+              // an outline drawn as a polygon (a hull): its own points, cut there rather than at the box
+              if (e.shape === 'poly') {
+                const P = livePaths[e.node!]?.[0];
+                const bx = liveScene?.boxes[e.node!];
+                if (!P || !bx || !an[`${e.node}.center`]) throw new Error(`${path}：${e.node} 还没画出来`);
+                return { c: an[`${e.node}.center`], box: { ...bx } as Box | null, shape: 'poly', poly: P.slice(0, -1) as [number, number][] };
+              }
               const tl = an[`${e.node}.topLeft`];
               const br = an[`${e.node}.bottomRight`];
               const c = an[`${e.node}.center`];
@@ -5617,6 +5661,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               const hw = (g.box.x1 - g.box.x0) / 2;
               const hh = (g.box.y1 - g.box.y0) / 2;
               if (dx === 0 && dy === 0) return g.c;
+              if (g.shape === 'poly' && 'poly' in g && g.poly) return rayExit(g.poly, g.c, [dx, dy]);
               let t: number;
               if (g.shape === 'ellipse') t = 1 / Math.sqrt((dx * dx) / (hw * hw) + (dy * dy) / (hh * hh));
               else t = Math.min(dx !== 0 ? hw / Math.abs(dx) : Infinity, dy !== 0 ? hh / Math.abs(dy) : Infinity);
@@ -5625,6 +5670,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             /** Where the ray from p (inside g) along d leaves g's outline (box or ellipse). */
             const exit = (g: ReturnType<typeof geo>, p: [number, number], d: [number, number]): [number, number] => {
               if (!g.box) return p;
+              if (g.shape === 'poly' && 'poly' in g && g.poly) return rayExit(g.poly, p, d);
               if (g.shape === 'ellipse') {
                 const [cx, cy] = g.c;
                 const A2 = ((g.box.x1 - g.box.x0) / 2) ** 2;
@@ -5739,7 +5785,69 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               const pb: [number, number] = [b.c[0] + nx, b.c[1] + ny];
               pts = [exit(a, pa, [dx / L, dy / L]), exit(b, pb, [-dx / L, -dy / L])];
             } else if (route === 'straight') pts = [cut(a, b.c), cut(b, a.c)];
-            else if (route === 'curve') {
+            else if (route === 'auto') {
+              // around everything drawn in the way: the cheapest route along lines `margin` mm off the boxes, each turn
+              // costing as much as 6 mm of line (so it prefers few bends), out of and into the sides that suit
+              const holds = (q: [number, number], bx: Box) => q[0] > bx.x0 && q[0] < bx.x1 && q[1] > bx.y0 && q[1] < bx.y1;
+              const fb = o.frame !== undefined ? frames.get(o.frame)?.box : undefined;
+              const ownNames = new Set([(A as { node?: string }).node, (B as { node?: string }).node].filter(Boolean) as string[]);
+              const SKIP = new Set(['connector', 'expand', 'hull', 'callout', 'brace', 'panelLabels', 'axes']);
+              const obstacles: RBox[] = [];
+              for (const [id, bx] of Object.entries(liveScene?.boxes ?? {})) {
+                const t = asset.objects[id] as (DiagramObject & { aux?: boolean }) | undefined;
+                if (!t || id === path.replace(/^objects\./, '') || SKIP.has(t.type) || t.aux) continue;
+                // a box around either end (a group, a panel, a background) is where the route runs, not in its way
+                if (!ownNames.has(id) && (holds(a.c, bx) || holds(b.c, bx))) continue;
+                if (fb && !((bx.x0 + bx.x1) / 2 >= fb.x0 && (bx.x0 + bx.x1) / 2 <= fb.x1 && (bx.y0 + bx.y1) / 2 >= fb.y0 && (bx.y0 + bx.y1) / 2 <= fb.y1)) continue;
+                obstacles.push(ownNames.has(id) ? { ...(id === (A as { node?: string }).node ? a.box! : b.box!) } : bx);
+              }
+              const sideOfEnd = (e: unknown): Side[] | undefined => {
+                const sd = typeof e === 'string' ? /\.(left|right|top|bottom)$/.exec(e)?.[1] : undefined;
+                return sd ? [sd as Side] : undefined;
+              };
+              const portsFor = (g: typeof a, e: unknown): Port[] => {
+                if (!g.box) return (sideOfEnd(e) ?? (['left', 'right', 'top', 'bottom'] as Side[])).map((side) => ({ at: g.c, side }));
+                const ps = portsOf(g.box, sideOfEnd(e));
+                // a hull: leave from its outline, straight out of its centre (its anchors), not from its box
+                const poly = 'poly' in g ? (g.poly as [number, number][] | undefined) : undefined;
+                if (!poly) return ps;
+                const D: Record<Side, [number, number]> = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+                const B0 = g.box;
+                return ps.map((q) => {
+                  const at = rayExit(poly, g.c, D[q.side]);
+                  const stub: [number, number] =
+                    q.side === 'left' ? [B0.x0 - margin, at[1]] : q.side === 'right' ? [B0.x1 + margin, at[1]] : q.side === 'top' ? [at[0], B0.y0 - margin] : [at[0], B0.y1 + margin];
+                  return { side: q.side, at, stub };
+                });
+              };
+              // the legs of connectors drawn before: kept apart from, not run along
+              const busy: [number, number, number, number][] = [];
+              for (const [id, P] of Object.entries(livePaths))
+                if ((asset.objects[id] as DiagramObject | undefined)?.type === 'connector')
+                  for (const line of P) for (let k = 1; k < line.length; k++) busy.push([line[k - 1][0], line[k - 1][1], line[k][0], line[k][1]]);
+              // a leg ending in an arrow head is at least the head's length and 0.6 mm more, so the head sits on a
+              // straight piece (not across the last turn)
+              const headLeg = Math.max(1.6, 6 * (cst.width ?? 0.5 * PT)) + 0.6;
+              const D: Record<Side, [number, number]> = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+              const lengthen = (ps: Port[], head: boolean) =>
+                !head || margin >= headLeg
+                  ? ps
+                  : ps.map((q) => {
+                      const s0 = q.stub ?? [q.at[0] + D[q.side][0] * margin, q.at[1] + D[q.side][1] * margin];
+                      const extra = headLeg - margin;
+                      return { ...q, stub: [s0[0] + D[q.side][0] * extra, s0[1] + D[q.side][1] * extra] as [number, number] };
+                    });
+              const r = orthogonalRoute(
+                lengthen(portsFor(a, o.from), arrow === 'start' || arrow === 'both'),
+                lengthen(portsFor(b, o.to), arrow === 'end' || arrow === 'both'),
+                obstacles,
+                margin,
+                6,
+                busy,
+              );
+              if (!r) throw new Error(`${path}：找不到绕开其他框的路线（margin ${margin} mm）：减小 margin，挪开挡路的框，或改用别的 route`);
+              pts = r;
+            } else if (route === 'curve') {
               if (bend === undefined) pts = sCurve(a, b);
               else {
                 // a single bow `bend` mm off the straight join, cut at the outlines along the tangents
@@ -8065,6 +8173,23 @@ export function roundRectPath(x0: number, y0: number, x1: number, y1: number, r0
   const r = Math.max(0, Math.min(r0, (x1 - x0) / 2, (y1 - y0) / 2));
   if (r === 0) return `M${q(x0)} ${q(y0)}H${q(x1)}V${q(y1)}H${q(x0)}Z`;
   return `M${q(x0 + r)} ${q(y0)}H${q(x1 - r)}A${q(r)} ${q(r)} 0 0 1 ${q(x1)} ${q(y0 + r)}V${q(y1 - r)}A${q(r)} ${q(r)} 0 0 1 ${q(x1 - r)} ${q(y1)}H${q(x0 + r)}A${q(r)} ${q(r)} 0 0 1 ${q(x0)} ${q(y1 - r)}V${q(y0 + r)}A${q(r)} ${q(r)} 0 0 1 ${q(x0 + r)} ${q(y0)}Z`;
+}
+
+/** Where the ray from p along d leaves the polygon P (p inside): the nearest crossing with an edge ahead. */
+export function rayExit(P: readonly (readonly [number, number])[], p: readonly [number, number], d: readonly [number, number]): [number, number] {
+  let best = Infinity;
+  for (let i = 0; i < P.length; i++) {
+    const a = P[i];
+    const b = P[(i + 1) % P.length];
+    const ex = b[0] - a[0];
+    const ey = b[1] - a[1];
+    const den = d[0] * ey - d[1] * ex;
+    if (Math.abs(den) < 1e-15) continue;
+    const t = ((a[0] - p[0]) * ey - (a[1] - p[1]) * ex) / den;
+    const u = ((a[0] - p[0]) * d[1] - (a[1] - p[1]) * d[0]) / den;
+    if (t > 1e-12 && u >= -1e-12 && u <= 1 + 1e-12) best = Math.min(best, t);
+  }
+  return Number.isFinite(best) ? [p[0] + d[0] * best, p[1] + d[1] * best] : [p[0], p[1]];
 }
 
 /** The convex hull of points (Andrew's monotone chain), anticlockwise on the page as drawn (y down: clockwise). */

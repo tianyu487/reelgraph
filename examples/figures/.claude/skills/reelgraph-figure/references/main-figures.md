@@ -50,13 +50,16 @@ Pick the layout from the kind:
 | ICML | 171.45 mm (6.75 in) | 82.55 mm (3¼ in) |
 | NeurIPS, ICLR (single column) | 139.7 mm (5.5 in) | — |
 | ACL, EMNLP, NAACL | 160 mm | 77 mm |
-| AAAI | 177.2–177.8 mm (6.975–7 in) | 83.82 mm (3.3 in) |
+| AAAI | 177.2–177.8 mm (6.975–7 in) | 83.82–84.14 mm (3.3–3.3125 in) |
 | ACM sigconf (KDD, SIGIR, WWW, CHI) | 177.94 mm (506.3 pt) | 84.75 mm (241.1 pt) |
 
 Sources: the CVPR author kit and ICML/ICLR/NeurIPS, *ACL and AAAI formatting instructions, and the acmart
 class (sigconf as compiled: 506.295 pt × 626 pt, columns 241.147 pt). Set the matching `preset` (`cvpr-double`, `cvpr-single`, `icml-double`, `icml-single`,
 `neurips`, `acl-double`, `acl-single`, `aaai-double`, `aaai-single`, `acm-double`, `acm-single`): the export then
-checks width and height. No conference gives figure text sizes, so keep to the sizes below yourself (`check`
+checks width and height. Pick the preset from the width asked for, not from the field: a brief or target of
+about 6.75–7 in (171–178 mm) is a two-column venue's full width (`icml-double`, `cvpr-double`, `aaai-double`,
+`acm-double`), and drawing it at NeurIPS's 5.5 in shrinks every text and line by a fifth; use `neurips` only when the
+paper is for NeurIPS/ICLR. No conference gives figure text sizes, so keep to the sizes below yourself (`check`
 suggests where an object's text is all under 5 pt).
 
 - Height: the targets are wide, median width:height 2.1 (10–90 %: 1.15–2.9). A full-width overview

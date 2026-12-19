@@ -18,13 +18,18 @@ export interface ArrangeSpec {
   at?: Point;
   /** Which point of the first item goes to `at` (as a node's or icon's `origin`). */
   origin?: string;
-  gap?: number;
+  /** mm between boxes; a grid takes [between columns, between rows]. */
+  gap?: number | [number, number];
   step?: number;
   align?: 'center' | 'top' | 'bottom' | 'left' | 'right';
   /** 'all': `origin` is a point of the whole arrangement, not of its first item. */
   place?: 'first' | 'all';
   /** Set by prepareDiagram for place 'all': how far the first item is moved, page mm. */
   $shift?: [number, number];
+  /** A grid of this many columns (items row by row): columns as wide as their widest item, rows as tall as their tallest. */
+  cols?: number;
+  /** Set by prepareDiagram for a grid: each item's centre from `at`, page mm. */
+  $cells?: [number, number][];
   aux?: boolean;
 }
 
@@ -43,6 +48,10 @@ export function expandArrangements(asset: DiagramAsset, err: (path: string, msg:
     if (!a || a.type !== 'arrange') continue;
     const path = `objects.${id}`;
     const items = Array.isArray(a.items) ? a.items : [];
+    if (a.cols !== undefined) {
+      if (!expandGrid(id, a, items, objects, out, err)) delete out[id];
+      continue;
+    }
     const dir = a.dir ?? 'row';
     if (dir !== 'row' && dir !== 'column') err(`${path}.dir`, "dir 写 'row'（一行）或 'column'（一列）");
     if (items.length < 2 || !items.every((x) => typeof x === 'string')) {
@@ -51,7 +60,7 @@ export function expandArrangements(asset: DiagramAsset, err: (path: string, msg:
       continue;
     }
     if (a.gap !== undefined && a.step !== undefined) err(path, 'gap（框之间的空隙）和 step（中心之间的距离）只写一个');
-    for (const k of ['gap', 'step'] as const) if (a[k] !== undefined && !(typeof a[k] === 'number' && a[k]! >= 0)) err(`${path}.${k}`, `${k} 写不小于 0 的数（mm）`);
+    for (const k of ['gap', 'step'] as const) if (a[k] !== undefined && !(typeof a[k] === 'number' && (a[k] as number) >= 0)) err(`${path}.${k}`, `${k} 写不小于 0 的数（mm）`);
     const align = a.align ?? 'center';
     const okAlign = dir === 'row' ? ['center', 'top', 'bottom'] : ['center', 'left', 'right'];
     if (!okAlign.includes(align)) err(`${path}.align`, `${dir === 'row' ? '一行' : '一列'}的 align 写 ${okAlign.map((x) => `'${x}'`).join('、')} 之一`);
@@ -136,4 +145,57 @@ export function expandArrangements(asset: DiagramAsset, err: (path: string, msg:
     out[id] = { type: 'group', members: items, padding: 0, stroke: 'none', fill: 'none', dash: false, radius: 0, ...(a.aux ? { aux: true } : {}) } as unknown as DiagramObject;
   }
   return { ...asset, objects: out };
+}
+
+/**
+ * A grid: `cols` columns, the items row by row. Every column is as wide as its widest item and every row as tall as
+ * its tallest, `gap` ([between columns, between rows], mm) apart; each item is centred in its cell (or put to the
+ * cell's left with `align: 'left'`). The whole grid's `origin` point (default its centre) goes to `at`. The items
+ * hang from an invisible point at `at` by their cell's offset (`$cells`), which prepareDiagram measures: a first
+ * guess, then the sizes drawn (they do not depend on where things are, so one round settles it).
+ */
+function expandGrid(id: string, a: ArrangeSpec, items: string[], objects: Record<string, DiagramObject>, out: Record<string, DiagramObject>, err: (path: string, msg: string) => void): boolean {
+  const path = `objects.${id}`;
+  let ok = true;
+  const fail = (p: string, m: string) => {
+    err(p, m);
+    ok = false;
+  };
+  const cols = a.cols!;
+  if (!(Number.isInteger(cols) && cols >= 1)) fail(`${path}.cols`, 'cols 写正整数（每行几个）');
+  if (items.length < 2 || !items.every((x) => typeof x === 'string')) fail(`${path}.items`, '写至少两个要排成网格的对象名，按行依次写');
+  if (a.at === undefined) fail(`${path}.at`, '网格要写 at（整个网格的 origin 点放在这里）');
+  if (a.dir !== undefined || a.step !== undefined || a.place !== undefined) fail(path, '网格（cols）不用 dir、step、place：按行依次写 items，gap 写 [列间距, 行间距]');
+  const gap = a.gap ?? 4;
+  const [gx, gy] = Array.isArray(gap) ? gap : [gap, gap];
+  if (![gx, gy].every((x) => typeof x === 'number' && x >= 0)) fail(`${path}.gap`, 'gap 写一个数或 [列间距, 行间距]（mm，不小于 0）');
+  const align = a.align ?? 'center';
+  if (align !== 'center' && align !== 'left') fail(`${path}.align`, "网格的 align 写 'center'（格子里居中，默认）或 'left'（靠格子左边）");
+  const origin = a.origin ?? 'center';
+  const ORIGINS = ['center', 'left', 'right', 'top', 'bottom', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'];
+  if (!ORIGINS.includes(origin)) fail(`${path}.origin`, `origin 写 ${ORIGINS.join('、')} 之一（整个网格的哪个点放在 at）`);
+  items.forEach((name, k) => {
+    const o = objects[name] as (DiagramObject & Record<string, unknown>) | undefined;
+    if (!o || !ARRANGED.has(o.type)) return fail(`${path}.items`, `${name} 不能排成网格（node、icon、label、matrix、tokens、sparkline 可以）`);
+    const own = PLACED.filter((p) => o[p] !== undefined);
+    if (own.length) fail(`objects.${name}.${own[0]}`, `${name} 由网格 ${id} 摆放，不要再写 ${own[0]}`);
+    if (items.indexOf(name) !== k) fail(`${path}.items`, `${name} 写了两次`);
+  });
+  if (!ok) return false;
+  const frame = (a as { frame?: string }).frame;
+  out[`${id}·at`] = { type: 'rect', ...(frame !== undefined ? { frame } : {}), center: a.at, size: [0, 0], stroke: 'none', fill: 'none', aux: true } as unknown as DiagramObject;
+  const rows = Math.ceil(items.length / cols);
+  items.forEach((name, k) => {
+    // a first guess (20 × 10 mm cells) until the sizes are measured
+    const [dx, dy] = a.$cells?.[k] ?? [((k % cols) - (cols - 1) / 2) * 20, (Math.floor(k / cols) - (rows - 1) / 2) * 10];
+    const o = { ...(objects[name] as unknown as Record<string, unknown>) };
+    o.at = `${id}·at.center + (${dx} mm, ${dy} mm)`;
+    if (o.type === 'label') {
+      o.anchor = align === 'left' ? 'start' : 'middle';
+      o.baseline = 'middle';
+    } else o.origin = align === 'left' ? 'left' : 'center';
+    out[name] = o as unknown as DiagramObject;
+  });
+  out[id] = { type: 'group', members: items, padding: 0, stroke: 'none', fill: 'none', dash: false, radius: 0, ...(a.aux ? { aux: true } : {}) } as unknown as DiagramObject;
+  return true;
 }

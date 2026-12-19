@@ -294,6 +294,7 @@ export async function prepareDiagram(c: CompiledDiagram): Promise<void> {
  */
 function settleArrangements(c: CompiledDiagram) {
   if (c.errors.length || !c.source) return;
+  settleGrids(c);
   const want = (o: unknown) => !!o && (o as { type?: string }).type === 'arrange' && (o as { place?: string }).place === 'all';
   if (!Object.values(c.source.objects ?? {}).some(want)) return;
   for (let round = 0; round < 3; round++) {
@@ -313,6 +314,58 @@ function settleArrangements(c: CompiledDiagram) {
       if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) continue;
       const [sx, sy] = (a.$shift as [number, number] | undefined) ?? [0, 0];
       objects[id] = { ...a, $shift: [Math.round((sx + dx) * 1e6) / 1e6, Math.round((sy + dy) * 1e6) / 1e6] };
+      moved = true;
+    }
+    if (!moved) return;
+    const next = compileDiagram({ ...c.source!, objects } as DiagramAsset, c.layout ? { margins: c.layout.margins, titles: c.layout.titles } : {});
+    if (next.errors.length) return;
+    if (next.layout) next.layout.done = true;
+    for (const k of Object.keys(c)) delete (c as unknown as Record<string, unknown>)[k];
+    Object.assign(c, next);
+  }
+}
+
+/**
+ * `arrange({ cols })`: a grid. Draw with the cells' current offsets, measure every item, size the columns and rows
+ * from them and place each item's centre (or left side) in its cell; again until nothing moves (sizes do not depend
+ * on where things are, so the second round only confirms the first).
+ */
+function settleGrids(c: CompiledDiagram) {
+  const want = (o: unknown) => !!o && (o as { type?: string }).type === 'arrange' && (o as { cols?: number }).cols !== undefined;
+  if (!Object.values(c.source?.objects ?? {}).some(want)) return;
+  for (let round = 0; round < 3; round++) {
+    const scene = buildFigure(c);
+    if (scene.errors.length) return;
+    const objects = { ...(c.source!.objects ?? {}) } as Record<string, Record<string, unknown>>;
+    let moved = false;
+    for (const [id, a] of Object.entries(objects)) {
+      if (!want(a)) continue;
+      const items = a.items as string[];
+      const cols = a.cols as number;
+      const boxes = items.map((k) => scene.boxes[k]);
+      if (boxes.some((b) => !b)) continue;
+      const rows = Math.ceil(items.length / cols);
+      const gap = (a.gap as number | [number, number] | undefined) ?? 4;
+      const [gx, gy] = Array.isArray(gap) ? gap : [gap, gap];
+      const colW = Array.from({ length: cols }, (_, j) => Math.max(0, ...boxes.filter((_, k) => k % cols === j).map((b) => b!.x1 - b!.x0)));
+      const rowH = Array.from({ length: rows }, (_, r) => Math.max(0, ...boxes.filter((_, k) => Math.floor(k / cols) === r).map((b) => b!.y1 - b!.y0)));
+      const W = colW.reduce((s, w) => s + w, 0) + gx * (cols - 1);
+      const H = rowH.reduce((s, h) => s + h, 0) + gy * (rows - 1);
+      const o = String(a.origin ?? 'center');
+      const fx = /Left$|^left$/.test(o) ? 0 : /Right$|^right$/.test(o) ? 1 : 0.5;
+      const fy = /^top/.test(o) ? 0 : /^bottom/.test(o) ? 1 : 0.5;
+      const left = a.align === 'left';
+      const cells = items.map((_, k): [number, number] => {
+        const j = k % cols;
+        const r = Math.floor(k / cols);
+        const x0 = -fx * W + colW.slice(0, j).reduce((s, w) => s + w + gx, 0);
+        const y0 = -fy * H + rowH.slice(0, r).reduce((s, h) => s + h + gy, 0);
+        // the item's own origin point (its centre, or its left side's middle) at the cell's
+        return [Math.round((left ? x0 : x0 + colW[j] / 2) * 1e6) / 1e6, Math.round((y0 + rowH[r] / 2) * 1e6) / 1e6];
+      });
+      const old = a.$cells as [number, number][] | undefined;
+      if (old && old.every((p, k) => Math.abs(p[0] - cells[k][0]) < 1e-6 && Math.abs(p[1] - cells[k][1]) < 1e-6)) continue;
+      objects[id] = { ...a, $cells: cells };
       moved = true;
     }
     if (!moved) return;

@@ -12,6 +12,8 @@
 import { rowNumber, selectAndGroup } from './where';
 import { isSymbol, SYMBOL_SPLIT, symbolPath } from './symbols';
 import { expandArrangements } from './arrange';
+import { expandStages } from './stages';
+import { applyTypeDefaults } from './looks';
 import { orthogonalRoute, portsOf, type Port, type RBox, type Side } from './route';
 import { BUILTIN_ICONS, builtinIcon } from './builtin-icons';
 import { creditLine, iconSvg, IconError, LICENCES, sanitizeIcon, type CleanIcon, type IconCredit } from './icons';
@@ -290,6 +292,9 @@ export interface CheckResult {
   margin?: number;
 }
 
+/** How `$…$` is set: style.math, else TeX for serif figures (Arimo's italic would not match), else the text font. */
+export const mathOf = (style?: { math?: 'sans' | 'tex'; family?: 'sans' | 'serif' }): 'sans' | 'tex' => style?.math ?? (style?.family === 'serif' ? 'tex' : 'sans');
+
 export interface Scene {
   width: number;
   height: number;
@@ -506,7 +511,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   // rows selected with `where`, series split with `by`: views of the tables, one object per group
   // insets placed in their parent's box (after the layout has placed the cells)
   // rows and columns (`arrange`) written out as placements and an invisible group
-  const asset = expandArrangements(resolveInsets(selectAndGroup(input, err), err, (v) => constantQuantity(v).value), err);
+  const asset = expandArrangements(expandStages(applyTypeDefaults(resolveInsets(selectAndGroup(input, err), err, (v) => constantQuantity(v).value), err), err), err);
   const texts: string[] = [];
   /** Placeholders of significance objects ({sig:method}, {sig:p1}, …), filled when they compile. */
   const sigRegistry = new Map<string, Record<string, string>>();
@@ -1032,9 +1037,9 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
     segments.forEach((seg, i) => {
       if (!seg) return;
       // a formula in the text font (sansmath.ts), unless it needs TeX
-      const sm = i % 2 === 1 && (style.math ?? 'sans') === 'sans' ? sansMath(seg, { weight }) : null;
+      const sm = i % 2 === 1 && mathOf(style) === 'sans' ? sansMath(seg, { weight }) : null;
       if (sm) {
-        const fam = ts.family ?? 'sans';
+        const fam = ts.family ?? style.family ?? 'sans';
         const shapedOf = (r: SansRun) => shapeText(r.text, { family: fam, weight: r.bold ? 700 : weight, size: size * r.scale, italic: r.italic });
         const { runs, width, shapes } = layoutSansMath(sm, (r) => {
           const sh = shapedOf(r);
@@ -1103,7 +1108,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             pieces.push({ kind: 'text', width: sy.width, ascent: Math.max(0, -sy.inkTop + rise), descent: Math.max(0, sy.inkBottom - rise), inkUp: -sy.inkTop + rise, inkDown: sy.inkBottom - rise, d: sy.d, rise, shape: true, color: tint && colour(tint), ...(under ? { underline: true } : {}), ...(mark ? { mark: colour(mark) } : {}) });
             continue;
           }
-          const shaped = shapeText(part, { family: ts.family ?? 'sans', weight: bold ? Math.max(weight, 700) : weight, size: size * k, italic });
+          const shaped = shapeText(part, { family: ts.family ?? style.family ?? 'sans', weight: bold ? Math.max(weight, 700) : weight, size: size * k, italic });
           pieces.push({
             kind: 'text',
             width: shaped.width,
@@ -1154,7 +1159,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             d: p.d,
             transform: `${turn}translate(${n(x)} ${n(by - (p.rise ?? 0))})`,
             fill: p.color ?? color,
-            text: { content: p.content!, xs: p.xs!, family: familyName(ts.family ?? 'sans'), weight: p.weight ?? weight, size: p.size ?? size, ...(p.italic ? { italic: true } : {}) },
+            text: { content: p.content!, xs: p.xs!, family: familyName(ts.family ?? style.family ?? 'sans'), weight: p.weight ?? weight, size: p.size ?? size, ...(p.italic ? { italic: true } : {}) },
           });
         }
       } else {
@@ -2152,18 +2157,19 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
   // ---- vector icons ---------------------------------------------------------------
   const iconCache = new Map<string, CleanIcon | null>();
   const usedIcons: (IconCredit & { name: string })[] = [];
-  const iconOf = (path: string, name: unknown, tint?: string): CleanIcon | null => {
+  const iconOf = (path: string, name: unknown, tint?: string, paint?: string): CleanIcon | null => {
     if (typeof name !== 'string' || !name) {
       err(path, '缺少图标名（icons 里的名字）');
       return null;
     }
     // a built-in line icon (builtin-icons.ts) when the diagram's icons have none of that name, in the icon's colour
     if (!asset.icons?.[name] && name in BUILTIN_ICONS) {
-      const key = `builtin|${name}|${tint ?? ''}`;
-      if (!iconCache.has(key)) iconCache.set(key, sanitizeIcon(builtinIcon(name, colour(tint) ?? '#333333')!));
+      const key = `builtin|${name}|${tint ?? ''}|${paint ?? ''}`;
+      if (!iconCache.has(key)) iconCache.set(key, sanitizeIcon(builtinIcon(name, colour(tint) ?? '#333333', colour(paint) ?? 'none')!));
       return iconCache.get(key)!;
     }
     if (tint !== undefined) err(path.replace(/\.icon$/, '.stroke'), `stroke（线条颜色）只用于内置图标（${name} 是 icons 里自己的图标，颜色在它的 SVG 里）`);
+    if (paint !== undefined) err(path.replace(/\.icon$/, '.fill'), `fill（填充色）只用于内置图标（${name} 是 icons 里自己的图标，颜色在它的 SVG 里）`);
     if (iconCache.has(name)) return iconCache.get(name)!;
     const spec = asset.icons?.[name];
     let r: CleanIcon | null = null;
@@ -4908,7 +4914,9 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
       case 'icon': {
         const tint = typeof o.stroke === 'string' ? o.stroke : undefined;
         if (tint !== undefined && !isColour(tint)) err(`${path}.stroke`, `${tint} 不是颜色`);
-        const clean = iconOf(`${path}.icon`, o.icon, tint);
+        const paint = typeof o.fill === 'string' ? o.fill : undefined;
+        if (paint !== undefined && !isColour(paint)) err(`${path}.fill`, `${paint} 不是颜色`);
+        const clean = iconOf(`${path}.icon`, o.icon, tint, paint);
         const rel = (['after', 'before', 'below', 'above'] as const).filter((k) => o[k] !== undefined);
         if ((o.at === undefined ? 0 : 1) + rel.length !== 1) {
           err(path, '写 at（位置），或 after / before / below / above 其中一个（紧挨另一个框或图标）');
@@ -5795,7 +5803,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               const obstacles: RBox[] = [];
               for (const [id, bx] of Object.entries(liveScene?.boxes ?? {})) {
                 const t = asset.objects[id] as (DiagramObject & { aux?: boolean }) | undefined;
-                if (!t || id === path.replace(/^objects\./, '') || SKIP.has(t.type) || t.aux) continue;
+                if (!t || id === path.replace(/^objects\./, '') || SKIP.has(t.type) || t.aux || (t as { backdrop?: boolean }).backdrop) continue;
                 // a box around either end (a group, a panel, a background) is where the route runs, not in its way
                 if (!ownNames.has(id) && (holds(a.c, bx) || holds(b.c, bx))) continue;
                 if (fb && !((bx.x0 + bx.x1) / 2 >= fb.x0 && (bx.x0 + bx.x1) / 2 <= fb.x1 && (bx.y0 + bx.y1) / 2 >= fb.y0 && (bx.y0 + bx.y1) / 2 <= fb.y1)) continue;

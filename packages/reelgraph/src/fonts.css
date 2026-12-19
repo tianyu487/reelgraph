@@ -3,6 +3,8 @@
 @import '@fontsource-variable/arimo/wght.css';
 @import '@fontsource-variable/arimo/wght-italic.css';
 @import '@fontsource-variable/jetbrains-mono/wght.css';
+@import '@fontsource-variable/source-serif-4/wght.css';
+@import '@fontsource-variable/source-serif-4/wght-italic.css';
 /* Arimo's symbols the fontsource subsets leave out (src/fonts/README.md) */
 @font-face {
   font-family: 'Arimo Variable';

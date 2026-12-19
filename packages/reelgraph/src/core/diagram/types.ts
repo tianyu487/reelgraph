@@ -88,7 +88,7 @@ export interface TextStyle {
   /** Font size in pt. */
   size?: number;
   weight?: number;
-  family?: 'sans' | 'mono';
+  family?: 'sans' | 'mono' | 'serif';
   color?: string;
   /** Which point of the text sits at `at`. */
   anchor?: 'start' | 'middle' | 'end';
@@ -969,6 +969,23 @@ export type Shape =
       cols?: number;
     })
   /**
+   * Tinted bands behind the figure, one per stage (stages.ts): `edges` mm along the page (n + 1 for n bands, columns
+   * by default, `dir: 'rows'`), `fills` one colour each, `texts` the stage names in bold at the foot ('bottom', default)
+   * or head; `extent` [from, to] mm across (default the whole page), `gap` mm between bands. Drawn beneath everything;
+   * lines, text and 'auto' routes cross them freely.
+   */
+  | (Base & {
+      type: 'stages';
+      dir?: 'columns' | 'rows';
+      edges: number[];
+      extent?: readonly [number, number];
+      fills: string[];
+      texts?: string[];
+      textAt?: 'bottom' | 'top' | 'left' | 'right';
+      gap?: number;
+      radius?: number;
+    } & TextStyle)
+  /**
    * A row (`dir: 'row'`, default) or column of token boxes: `items` are texts or { text, fill } ('{#}' in a text is
    * its number from 1, '{#0}' from 0); or `count` boxes with one `text` ('x_{#}' → x₁, x₂, …). `at` with `origin`
    * (default 'left': the first box's left middle; 'center': the row's middle) places the row. Boxes are `box`
@@ -1208,9 +1225,16 @@ export interface DiagramAsset {
   /**
    * `math`: how `$…$` is set. 'sans' (default): in the italic of the text font (Arimo), as journals set symbols,
    * for the subset sansmath.ts covers (letters, Greek, scripts, operators); anything else falls back to TeX.
-   * 'tex': always TeX (New Computer Modern), to match a LaTeX manuscript.
+   * 'tex': always TeX (New Computer Modern), to match a LaTeX manuscript (the default when `family` is 'serif').
+   * `family`: the text font of every object that names none: 'sans' (Arimo, default) or 'serif' (Source Serif 4).
    */
-  style?: Style & { textSize?: number; math?: 'sans' | 'tex' };
+  style?: Style & {
+    textSize?: number;
+    math?: 'sans' | 'tex';
+    family?: 'sans' | 'serif';
+    /** Defaults per object type, under each object's own fields: `{ node: { lineWidth: 0.6 }, connector: { width: 1 } }` (looks.ts). */
+    defaults?: Partial<Record<string, Record<string, unknown>>>;
+  };
   /** Time shown in a static export, seconds. */
   at?: number;
   /**

@@ -12,6 +12,7 @@ const PACKAGES: [pkg: string, family: string, stem: string][] = [
   ['@fontsource-variable/arimo', 'Arimo Variable', 'arimo'],
   ['@fontsource-variable/noto-sans-sc', 'Noto Sans SC Variable', 'noto-sans-sc'],
   ['@fontsource-variable/jetbrains-mono', 'JetBrains Mono Variable', 'jetbrains-mono'],
+  ['@fontsource-variable/source-serif-4', 'Source Serif 4 Variable', 'source-serif-4'],
 ];
 
 function ranges(text: string): [number, number][] {
@@ -33,7 +34,7 @@ export function nodeFaceSources(from = import.meta.url): FaceSource[] {
       const file = path.join(dir, 'files', `${stem}-${subset}-wght-normal.woff2`);
       if (!fs.existsSync(file)) continue;
       out.push({ family, ranges: ranges(range), load: async () => fs.promises.readFile(file) });
-      // italic files where the family has them (Arimo)
+      // italic files where the family has them (Arimo, Source Serif 4)
       const italic = path.join(dir, 'files', `${stem}-${subset}-wght-italic.woff2`);
       if (fs.existsSync(italic)) out.push({ family, italic: true, ranges: ranges(range), load: async () => fs.promises.readFile(italic) });
     }

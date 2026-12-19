@@ -1,13 +1,14 @@
 /**
  * Built-in line icons for method figures (data, models, people, media, tools), drawn for ReelGraph
  * (licence 'own': no credit line). 24 × 24 units, strokes 1.8 wide with round ends, in one colour that
- * the icon object chooses (`color`, default a dark gray). Used by name in an `icon` object when the
+ * the icon object chooses (`stroke`, default a dark gray), with its closed shapes filled when it gives a `fill`. Used by name in an `icon` object when the
  * diagram's `icons` has no icon of that name.
  */
 
 const C = 'CURRENT';
+const F = 'FILLING';
 const line = (body: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="${C}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg>`;
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="${F}" stroke="${C}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg>`;
 const solid = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="${C}" stroke="none">${body}</g></svg>`;
 
 export const BUILTIN_ICONS: Record<string, string> = {
@@ -64,7 +65,8 @@ export const BUILTIN_ICONS: Record<string, string> = {
 export const BUILTIN_LICENSE = 'own';
 
 /** A built-in icon's SVG in a colour. */
-export function builtinIcon(name: string, color: string): string | undefined {
+/** The icon's SVG in `color`; `fill` paints its closed shapes (a solid, clip-art look), default none. */
+export function builtinIcon(name: string, color: string, fill = 'none'): string | undefined {
   const svg = BUILTIN_ICONS[name];
-  return svg && svg.split(C).join(color);
+  return svg && svg.split(C).join(color).split(F).join(fill);
 }

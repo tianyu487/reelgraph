@@ -182,6 +182,12 @@ arc-walked strokes in `textCollisions` (`segsOf` uses `outlineOf(d, true, true)`
 frames (`groupOverlaps` with frame boxes), arrow tips inside shapes and boxes over each other (`layoutNotes`), crops
 rounded down (`scripts/icons.mjs`), follow-on errors last (`buildScene`).
 
+Looks against the machine-made house style (`tests/diagram-style-tools.test.ts`, `tests/diagram-style-notes.test.ts`):
+`looks.ts` (`LOOKS`, `look()`, `applyTypeDefaults` for `style.defaults`, applied in `compileLaidOut` before `stages`),
+`stages.ts` (bands written out as `backdrop` rects first in the drawing order, skipped by `route: 'auto'`), serif text
+(`TextFamily` in `text.ts`, Source Serif 4 from fontsource, `mathOf` makes serif figures use TeX), filled built-in
+icons (`builtinIcon(name, color, fill)`), and `styleNotes` in `audit.ts` (credits in the figure, explanatory phrases,
+dashed group frames, flat or small text in method schematics).
 
 ## Final round (0.7.0) pieces
 

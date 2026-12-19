@@ -65,7 +65,9 @@ suggests where an object's text is all under 5 pt).
 - Height: the targets are wide, median width:height 2.1 (10–90 %: 1.15–2.9). A full-width overview
   is usually 55–90 mm tall.
 - Draw at the final size: `size` equal to the width it is printed at, so `textSize` is the real
-  size. 6–7.5 pt for labels, 7–8 pt bold for stage titles, never below 5 pt; at most three sizes.
+  size. 7–9 pt for labels, stage titles and the contribution's module names bold and about 1.4× the labels
+  (10–12 pt), never below 6 pt; at most three sizes. Text that is all one small size reads as machine-made
+  (`check` says so); if the labels do not fit at 7 pt, there are too many of them.
 - Sentence case labels ("Task head", not "TASK HEAD"); bold only for stage titles and the
   contribution's module names.
 
@@ -91,7 +93,46 @@ letter sits above the panel, the panel's title goes on its own line below it (an
 line: `titles: ['Pretraining', 'Fine-tuning']`; never type the letter into a `label`). A single comparison figure needs
 no letters: titles alone ("Retrieve once", "Ours: retrieve, check, retry").
 
-## 4. Colour
+## 4. Colour and look
+
+Start from a look, not from the palette below. In blind tests readers picked our rebuilt figures out of pairs
+18 times in 20, not because they were worse but because every one shared the same house style (pastel fill with a
+same-hue edge, thin grey lines, dashed rounded group frames, small uniform Arial, right-angle arrows, a little
+explanation everywhere), while people's figures each have their author's habits. Choose the look that fits the
+paper's field and the brief's description, and vary it between figures:
+
+```ts
+import { look } from 'reelgraph/diagram';
+const L = look('latex');           // L.style for the diagram, L.palette for fills
+diagram({ size, style: L.style, objects: { … fill: L.palette[0] … } })
+```
+
+| Look | What it is | Typical of |
+| --- | --- | --- |
+| `latex` | serif text and TeX formulas, square boxes, thin black outlines, white or light grey | theory and ML papers drawn in TikZ |
+| `office` | solid dark-blue/orange boxes, white bold text, thick grey arrows | applied papers drawn in PowerPoint |
+| `bold` | large bold labels, outline-free rounded boxes, thick curves | ICML/NeurIPS figure 1s, talk-style teasers |
+| `blocks` | saturated blocks with black outlines, tensor slabs (`depth`) | vision and time-series architectures |
+| `bands` | tinted stage bands (`stages`) named in bold at the foot | bioinformatics, agent and systems papers |
+| `mono` | greys only, one accent colour | black-and-white journals, minimalist authors |
+| `sketch` | light fills, dark grey outlines, light solid group panels, curved arrows | Figma / draw.io figures |
+| `plain` | the old default described below | — |
+
+`style.defaults` sets more per object type (`{ node: { lineWidth: 1 }, connector: { width: 1.2 } }`); `style.family:
+'serif'` alone switches the text to Source Serif 4. When the brief describes the original's look (serif, colours,
+3-D blocks, photos), follow it over any look.
+
+Further habits that give generated figures away, which `check` points out where it can:
+
+- A credit, licence or link inside the figure: it goes in the paper's caption.
+- Explanations on every step ("each kernel slides along the trend", "not inspected"): leave out what the brief
+  does not ask for; the caption and the text explain.
+- More than two dashed group frames: group with `stages` bands, a light solid panel or white space instead.
+- Every arrow orthogonal: people use straight arrows and curves (`route: 'curve'`, `bend`) at least as often.
+- Flat icons where the original has pictures: put the picture in (`images`, `picture`), or a 3-D block
+  (`depth`) for a tensor, rather than a small line icon.
+
+The rest of this section describes the `plain` look.
 
 Measured on the targets: of the coloured pixels, a median 80 % are light tints (HSL lightness
 > 0.75): colour is mostly in fills, rarely in lines or text. Each figure uses 3–4 hue families
@@ -205,7 +246,8 @@ entry per meaning; nothing that is self-explanatory.
 ## 7. Arrows
 
 - The main path is straight and in the reading direction; side paths branch off at right angles
-  (`route: 'elbow'` or `'corner'`).
+  (`route: 'elbow'` or `'corner'`) or bow round (`route: 'curve'` with `bend`), whichever the look and the
+  original use; a long skip or feedback path usually reads better as a curve.
 - Every arrow starts and ends on an outline (`connector` between nodes). When one end is a polygon,
   a token row or a point, compute that point; then look at the export to see it lands there. A `line`
   fixed at one end whose arrow stops 0.3–3 mm short of a box fails the check (left hanging); an arrow
@@ -225,4 +267,7 @@ entry per meaning; nothing that is self-explanatory.
 4. Rows and columns line up; spacing between boxes is even; panels have the same inner margin.
 5. Nothing is left as a placeholder without saying so.
 6. Names, symbols and numbers match the paper word for word; nothing is made up to fill space.
-7. All text ≥ 6 pt at print size, at most three sizes, at most four hue families, a key for every code.
+7. All text ≥ 6 pt at print size, at most three sizes with the titles clearly larger, at most four hue families,
+   a key for every code.
+8. Set it beside a real figure from the same venue: if it is the one that looks generated, change the look,
+   take out explanations, make the titles bigger.

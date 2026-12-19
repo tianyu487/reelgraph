@@ -10,7 +10,10 @@
  *
  * Loading is async; shaping is synchronous once the characters are loaded.
  */
-import { FIGURE_LATIN_FAMILY, MONO_FAMILY, SANS_FAMILY } from '../fonts';
+import { FIGURE_LATIN_FAMILY, MONO_FAMILY, SANS_FAMILY, SERIF_FAMILY } from '../fonts';
+
+/** The text families of figures. */
+export type TextFamily = 'sans' | 'mono' | 'serif';
 import { pathData } from './svgpath';
 
 export interface FaceSource {
@@ -68,17 +71,18 @@ export function setFaceSources(list: FaceSource[]) {
 /**
  * The files a figure family draws from, in order: a character comes from the first that has it.
  * sans: Latin, Greek and Cyrillic in Arimo (Arial's widths), the rest (Chinese) in Noto Sans SC;
- * mono: JetBrains Mono, then the same as sans.
+ * mono: JetBrains Mono, then the same as sans; serif: Source Serif 4, then the same as sans.
  */
-const FACE_ORDER: Record<'sans' | 'mono', string[]> = {
+const FACE_ORDER: Record<TextFamily, string[]> = {
   sans: [FIGURE_LATIN_FAMILY, SANS_FAMILY],
   mono: [MONO_FAMILY, FIGURE_LATIN_FAMILY, SANS_FAMILY],
+  serif: [SERIF_FAMILY, FIGURE_LATIN_FAMILY, SANS_FAMILY],
 };
 
 /** The name a family's text is recorded under (exports name their embedded fonts after it). */
-export const familyName = (family: 'sans' | 'mono') => (family === 'mono' ? MONO_FAMILY : SANS_FAMILY);
+export const familyName = (family: TextFamily) => (family === 'mono' ? MONO_FAMILY : family === 'serif' ? SERIF_FAMILY : SANS_FAMILY);
 /** The family a recorded name stands for. */
-export const familyOf = (name: string): 'sans' | 'mono' => (name === MONO_FAMILY ? 'mono' : 'sans');
+export const familyOf = (name: string): TextFamily => (name === MONO_FAMILY ? 'mono' : name === SERIF_FAMILY ? 'serif' : 'sans');
 
 const WHITESPACE: Record<string, number> = { ' ': 1, ' ': 1, ' ': 0.6, ' ': 0.6 };
 
@@ -90,7 +94,7 @@ function inFamily(family: string, cp: number, italic: boolean): FaceSource | und
  * The file a character of a figure family is drawn from (the export embeds exactly that one). Italic text
  * takes a family's italic file where it has one, else its upright one (Chinese has no italic).
  */
-export function faceOf(family: 'sans' | 'mono', cp: number, italic = false): FaceSource | undefined {
+export function faceOf(family: TextFamily, cp: number, italic = false): FaceSource | undefined {
   for (const name of FACE_ORDER[family]) {
     const face = (italic && inFamily(name, cp, true)) || inFamily(name, cp, false);
     if (face) return face;
@@ -106,7 +110,7 @@ const ROMAN: Record<string, string> = { 'Ⅰ': 'I', 'Ⅱ': 'II', 'Ⅲ': 'III', '
 export const fontText = (text: string) => (/[\u2160-\u217F]/u.test(text) ? text.replace(/[\u2160-\u217F]/gu, (c) => ROMAN[c] ?? c) : text);
 
 /** Whether everything needed to shape these characters is already loaded (no waiting). */
-export function textReady(family: 'sans' | 'mono', text0: string, italic = false): boolean {
+export function textReady(family: TextFamily, text0: string, italic = false): boolean {
   const text = fontText(text0);
   for (const ch of text) {
     if (ch in WHITESPACE) continue;
@@ -119,14 +123,14 @@ export function textReady(family: 'sans' | 'mono', text0: string, italic = false
 }
 
 /** Loads whatever is needed to shape these characters. */
-export async function loadText(family: 'sans' | 'mono', text0: string, italic = false): Promise<void> {
+export async function loadText(family: TextFamily, text0: string, italic = false): Promise<void> {
   const text = fontText(text0);
   // load, note what the loaded files lack, and load again for those characters until nothing is missing
   for (let round = 0; round < 16; round++) if (!(await loadRound(family, text, italic))) return;
 }
 
 /** One round of loadText: whether a loaded file turned out to lack a character it was chosen for. */
-async function loadRound(family: 'sans' | 'mono', text: string, italic: boolean): Promise<boolean> {
+async function loadRound(family: TextFamily, text: string, italic: boolean): Promise<boolean> {
   const need = new Set<FaceSource>();
   for (const ch of text) {
     if (ch in WHITESPACE) continue;
@@ -167,12 +171,12 @@ async function loadRound(family: 'sans' | 'mono', text: string, italic: boolean)
  * lacks is a fraction of its word space (WHITESPACE).
  */
 const spaces = new Map<string, number>();
-function spaceEm(ch: string, family: 'sans' | 'mono', italic: boolean, weight: number): number {
+function spaceEm(ch: string, family: TextFamily, italic: boolean, weight: number): number {
   const key = `${ch}|${family}|${italic ? 'i' : ''}|${weight}`;
   const hit = spaces.get(key);
   if (hit !== undefined) return hit;
   const face = faceOf(family, 0x20, italic);
-  if (!face || !loaded.has(face)) return WHITESPACE[ch] * (family === 'mono' ? 0.6 : 569 / 2048);
+  if (!face || !loaded.has(face)) return WHITESPACE[ch] * (family === 'mono' ? 0.6 : family === 'serif' ? 0.23 : 569 / 2048);
   const font = instance(face, weight);
   const own = font.layout(ch);
   const word = font.layout(' ').positions[0].xAdvance / font.unitsPerEm;
@@ -214,7 +218,7 @@ export interface ShapedText {
 /** Shaped lines by text and style: the same label is drawn many times while scanning and dragging. */
 const shaped = new Map<string, ShapedText>();
 
-export function shapeText(text: string, opts: { family: 'sans' | 'mono'; weight: number; size: number; italic?: boolean }): ShapedText {
+export function shapeText(text: string, opts: { family: TextFamily; weight: number; size: number; italic?: boolean }): ShapedText {
   const key = `${opts.family}|${opts.weight}|${opts.italic ? 'i' : ''}|${opts.size}|${text}`;
   const hit = shaped.get(key);
   if (hit) return hit;
@@ -224,7 +228,7 @@ export function shapeText(text: string, opts: { family: 'sans' | 'mono'; weight:
   return result;
 }
 
-function shapeUncached(text: string, opts: { family: 'sans' | 'mono'; weight: number; size: number; italic?: boolean }): ShapedText {
+function shapeUncached(text: string, opts: { family: TextFamily; weight: number; size: number; italic?: boolean }): ShapedText {
   const it = !!opts.italic;
   const parts: string[] = [];
   let x = 0;

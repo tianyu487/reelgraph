@@ -446,10 +446,12 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   Built-in line icons need no declaration or credit: `icon({ icon: 'database', stroke: 'blue', … })` with database,
   document, image, text, chat, user, users, robot, model, layers, network, brain, gear, search, lightbulb, globe, cloud,
   server, chart, code, camera, video, audio, microphone, table, folder, check, cross, warning, star, snowflake, fire,
-  lock, filter, clock, tag, link, eye, play, target, tool, web, phone, car, arm, molecule, dna.
+  lock, filter, clock, tag, link, eye, play, target, tool, web, phone, car, arm, molecule, dna; `fill: '#9ec5fe'` paints
+  their closed shapes (a solid, clip-art look).
   Never draw an icon yourself, copy SVG from elsewhere, or change `license`/`author`: they are what the credit says.
   An icon with text, bitmaps or filters is refused (choose another). CC BY, MIT and BSD icons need a credit:
-  `{icons:credit}` in a label writes it (or put the line `reelgraph figure` suggests in the legend); prefer CC0.
+  put the line `reelgraph figure` suggests in the paper's figure caption, not inside the figure (`{icons:credit}`
+  writes it, for a caption kept with the figure); prefer CC0.
 - Fit confidence band: `band({ fit: 'damp', level: 0.95 })` (Student t with the fit's degrees of
   freedom when no σ column was given, the normal quantile when it was) or `sigma: 1` (±1σ).
   Say in the figure or caption which one it is.
@@ -523,6 +525,14 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   Colour is a suggestion (`（建议）` warnings): text contrast below 4.5:1, and data series that differ only
   by colour but look alike in grayscale or for red–green colour-blind readers (give one a dash or marker).
 - Figure text is Arimo (Arial's metrics) with Noto Sans SC for Chinese; the PDF embeds both and keeps text as text.
+  `style: { family: 'serif' }` (or `family: 'serif'` on one object) sets text in Source Serif 4, with TeX formulas.
+- Method figures should not all look alike: start from a look that suits the field, `look('latex' | 'office' | 'bold' |
+  'blocks' | 'bands' | 'mono' | 'sketch' | 'plain')` from 'reelgraph/diagram' (`style: L.style`, fills from `L.palette`);
+  `style.defaults: { node: { lineWidth: 1 }, connector: { width: 1.2 } }` sets defaults per object type.
+  `stages({ edges: [0, 60, 120, 174], fills, texts: ['encoder', 'decoder', 'head'] })` draws tinted stage bands behind
+  everything, named in bold at their foot, instead of dashed group frames. `check` suggests (`（建议）`) where a figure
+  looks machine-made: a credit or link inside it, many explanatory phrases, more than two dashed group frames, text all
+  of one small size.
 - `npx reelgraph values <id> [--at s] [--out file.json]` writes a diagram's quantities (SI and shown unit) as
   JSON, so an outside program (a Manim scene) uses exactly the same numbers. Import its rendered MP4 with `video()`.
 - Give every figure an `alt` text describing what it shows.

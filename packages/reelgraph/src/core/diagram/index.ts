@@ -4,13 +4,13 @@
  *   const osc = diagram({ size: { width: 120, height: 60, unit: 'mm' }, params: {...}, objects: {...} });
  */
 import { type BoxFrameSpec, type CellFrameSpec, type InsetFrameSpec, FIT_METHOD_TEXT, constantQuantity, dimsEqual, describeDims, parseUnit, toSI, param, type DerivedSpec, type FitSpec, type FrameSpec, type MapFrameSpec, type OdeSpec, type ParamSpec } from '../expr';
-import { buildFigure, compileDiagram, italicRuns, scriptRuns, type CompiledDiagram } from './build';
+import { buildFigure, compileDiagram, italicRuns, mathOf, scriptRuns, type CompiledDiagram } from './build';
 import { formulasOf, sansMath, sansMathNeeds } from './sansmath';
 import { loadNaturalEarth, naturalEarthReady, parseNaturalEarthName } from './geo';
 import { measureMargins, measureTitles, sameMargins, sameTitles } from './layout';
 import { loadMath, mathReady, prepareFormulas } from './math';
 import { browserFaceSources } from './fonts-browser';
-import { loadText, setFaceSources, textReady } from './text';
+import { loadText, setFaceSources, textReady, type TextFamily } from './text';
 import type { AxisSpec, Check, DataTable, DiagramAsset, DiagramObject, Expr, IconSpec, ImageSpec, PictureChannel, Point, PointOn, Shape, Style, TextStyle } from './types';
 
 const LENGTH_DIMS = parseUnit('m').dims;
@@ -118,6 +118,8 @@ export const intervals = make('intervals');
 export const group = make('group');
 /** Boxes or icons in a row or column, evenly apart: arrange({ items: ['a', 'b', 'c'], at: ['10 mm', '20 mm'], gap: 6 }). */
 export const arrange = make('arrange');
+export const stages = make('stages');
+export { look, LOOKS, type Look } from './looks';
 /** A row (or column) of token boxes: tokens({ at: [...], items: ['[CLS]', 'The', 'cat'] }). */
 export const tokens = make('tokens');
 /** A grid of cells coloured by category (an attention mask): matrix({ at: [...], rows: ['1000', '1100', '1110'], colors: { 1: 'blue', 0: '#eeeeee' } }). */
@@ -253,12 +255,15 @@ function needs(c: CompiledDiagram) {
       .join(''),
   );
   // formulas set in the text font (style.math 'sans', the default): their upright and italic characters
-  const sm = (c.asset.style?.math ?? 'sans') === 'sans' ? sansMathNeeds(c.texts) : { upright: '', italic: '' };
+  const sm = mathOf(c.asset.style) === 'sans' ? sansMathNeeds(c.texts) : { upright: '', italic: '' };
   const chars = runs.filter((r) => !r.italic).map((r) => r.text).join('') + sm.upright;
   // italic text (<i>…</i>) and the numbers and letters a placeholder inside it may print
   const italic = runs.some((r) => r.italic) || sm.italic ? ALWAYS + runs.filter((r) => r.italic).map((r) => r.text).join('') + sm.italic : '';
-  const families = new Set<'sans' | 'mono'>(['sans']);
-  for (const o of Object.values(c.asset.objects ?? {})) if ((o as TextStyle).family === 'mono') families.add('mono');
+  const families = new Set<TextFamily>(['sans', c.asset.style?.family ?? 'sans']);
+  for (const o of Object.values(c.asset.objects ?? {})) {
+    const f = (o as TextStyle).family;
+    if (f === 'mono' || f === 'serif') families.add(f);
+  }
   return { chars, italic, families: [...families] };
 }
 
@@ -280,7 +285,7 @@ export async function prepareDiagram(c: CompiledDiagram): Promise<void> {
   await Promise.all([...families.map((f) => loadText(f, chars)), ...families.map((f) => loadText(f, italic, true)), c.hasMath ? loadMath() : Promise.resolve()]);
   // formulas MathJax sets: typeset once here, so the glyph ranges it loads on demand are there when drawing
   if (c.hasMath) {
-    const tex = (c.asset.style?.math ?? 'sans') === 'tex';
+    const tex = mathOf(c.asset.style) === 'tex';
     await prepareFormulas(c.texts.flatMap((t) => formulasOf(t)).filter((f) => tex || !sansMath(f)));
   }
   settleLayout(c);

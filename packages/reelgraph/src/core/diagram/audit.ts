@@ -873,7 +873,8 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>, relatio
       if (pts.length < 6 || pts.length > 10) continue;
       const ux = [...new Set(pts.map((p) => p[0]))];
       const uy = [...new Set(pts.map((p) => p[1]))];
-      if (ux.length !== 2 || uy.length !== 2) continue;
+      // a rectangle, or one with rounded corners (its straight sides span the whole box)
+      if (ux.length < 2 || uy.length < 2 || ux.length > 4 || uy.length > 4 || (ux.length + uy.length > 4 && !/[CQA]/i.test(sub))) continue;
       rects.push({ k, fill: i.fill.toLowerCase(), x0: Math.min(...ux), x1: Math.max(...ux), y0: Math.min(...uy), y1: Math.max(...uy) });
     }
   });
@@ -909,8 +910,11 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>, relatio
     const content = i.text?.content;
     // the record this run belongs to: same object and text, and the run's origin inside its box
     const at = /translate\(([-\d.e]+)[ ,]+([-\d.e]+)\)/.exec(i.transform ?? '');
-    const cands = records.filter((t) => t.id === i.id && (content === undefined || t.content.includes(content)));
-    const rec = (at ? cands.find((t) => +at[1] >= t.box.x0 - 0.5 && +at[1] <= t.box.x1 + 0.5 && +at[2] >= t.box.y0 - 2 && +at[2] <= t.box.y1 + 2) : undefined) ?? (cands.length === 1 ? cands[0] : undefined);
+    const mine = records.filter((t) => t.id === i.id);
+    // a formula's pieces (an accent) are not in the record's text as written ($\hat y$): any record of the object
+    const named = mine.filter((t) => content === undefined || t.content.includes(content));
+    const cands = named.length ? named : mine;
+    const rec = (at ? cands.find((t) => +at[1] >= t.box.x0 - 0.5 && +at[1] <= t.box.x1 + 0.5 && +at[2] >= t.box.y0 - 2 && +at[2] <= t.box.y1 + 2) : undefined) ?? (cands.length === 1 ? cands[0] : undefined) ?? ((i.body || !named.length) && cands.length ? cands[0] : undefined);
     const box = rec?.box;
     const inside = (r: { k: number; x0: number; y0: number; x1: number; y1: number }) => !!box && r.k < k && box.x0 >= r.x0 && box.x1 <= r.x1 && box.y0 >= r.y0 && box.y1 <= r.y1;
     const under = box ? [...rects].reverse().find(inside) : undefined;
@@ -979,7 +983,7 @@ export function iconAudit(icons: { name: string; title: string; license: string;
   const needs = icons.filter((i) => LICENCES[i.license]?.credit);
   if (needs.length) {
     const line = creditLine(needs);
-    if (!figureText.includes(line)) notes.push(`图标需要署名：在图注（或图里用 {icons:credit}）写上 “${line}”`);
+    if (!figureText.includes(line)) notes.push(`图标需要署名：在图注里写上 “${line}”（写在论文图注，不写进图里：图里的署名一眼就让人看出是工具生成的）`);
   }
   const sa = icons.filter((i) => LICENCES[i.license]?.shareAlike);
   if (sa.length) notes.push(`图标 ${sa.map((i) => i.name).join('、')} 是 ${[...new Set(sa.map((i) => i.license))].join('、')}（相同方式共享）：用了它的图也要以同样的许可发布，多数期刊的 CC BY 图做不到；换一个 CC0 或 CC BY 的图标`);
@@ -1173,5 +1177,52 @@ export function groupOverlaps(scene: Scene, written: DiagramAsset, frameBoxes: R
       const h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
       if (w > 0.2 && h > 0.2 && !holds(a, b) && !holds(b, a)) out.push(`组 ${an} 和 ${bn} 的框互相压住（重叠 ${w.toFixed(1)} × ${h.toFixed(1)} mm）`);
     }
+  return out;
+}
+
+/** Object types whose text is data furniture (ticks, legends, tables), left out of the schematic-text screens. */
+const DATA_TYPES = new Set(['axes', 'plot', 'points', 'dataLine', 'bars', 'histogram', 'heatmap', 'pie', 'pies', 'boxplot', 'summary', 'significance', 'legend', 'colorbar', 'contour', 'survival', 'letters', 'groupText', 'directLabels', 'geo', 'graticule', 'mapScale', 'scaleBar', 'sparkline', 'table', 'band', 'span', 'events', 'intervals', 'panelLabels', 'scatter', 'guide', 'dimension']);
+const CREDIT = /(licen[cs]ed under|creativecommons|\bCC[- ]?BY\b|\bCC0\b|\bicons? by\b|©|\bcopyright\b|https?:\/\/|www\.)/i;
+const DASHED_FRAMES = new Set(['group', 'panel', 'rect', 'hull']);
+/** Free text and text on lines: where explanatory phrases go (node and box names are not counted). */
+const NOTE_TYPES = new Set(['label', 'connector', 'callout', 'brace', 'line', 'polyline', 'arc', 'expand']);
+
+/**
+ * Habits that make a schematic read as machine-made next to figures people draw (blind tests of
+ * rebuilt main figures): credits and links inside the figure, many small explanatory phrases, many
+ * dashed group frames, and text all of one small size. Suggestions only.
+ */
+export function styleNotes(scene: Scene, written: DiagramAsset): string[] {
+  const out: string[] = [];
+  const objects = (written.objects ?? {}) as Record<string, Record<string, unknown> & { type?: string }>;
+  const objectOf = (id: string) => objects[id] ?? objects[baseOf(id)];
+  const texts = new Map<string, { id: string; content: string; size: number; weight: number }>();
+  for (const i of scene.items) {
+    if (!i.text || i.aux) continue;
+    const o = objectOf(i.id);
+    if (o?.aux) continue;
+    const key = `${i.id}\u0000${i.text.content}`;
+    if (!texts.has(key)) texts.set(key, { id: baseOf(i.id), content: i.text.content, size: i.text.size / PT_MM, weight: i.text.weight });
+    if (o && DATA_TYPES.has(o.type ?? '')) texts.get(key)!.id = '';
+  }
+  const all = [...texts.values()];
+  const credits = [...new Set(all.filter((t) => CREDIT.test(t.content)).map((t) => t.id || '(数据图)'))];
+  if (credits.length) out.push(`${credits.join('、')} 在图里写了署名、许可或网址：论文图几乎从不这样做，一眼就像工具生成的；署名放到图注里`);
+  const schem = all.filter((t) => t.id);
+  // the size screens are for method schematics (boxes joined by connectors), not physics or data drawings
+  const method = Object.values(objects).filter((o) => o.type === 'node').length >= 3 && Object.values(objects).some((o) => o.type === 'connector');
+  if (method && schem.length >= 8) {
+    const sizes = schem.map((t) => t.size).sort((a, b) => a - b);
+    const median = sizes[Math.floor(sizes.length / 2)];
+    const max = sizes[sizes.length - 1];
+    const words = (c: string) => (c.match(/[A-Za-z0-9]+/g) ?? []).length + (c.match(/[\u4e00-\u9fff]/g) ?? []).length / 2;
+    const phrases = [...new Set(schem.filter((t) => NOTE_TYPES.has(objectOf(t.id)?.type ?? '') && t.weight < 600 && words(t.content) >= 4).map((t) => t.id))];
+    if (phrases.length > 4)
+      out.push(`说明性的短句有 ${phrases.length} 处（${phrases.slice(0, 6).join('、')}${phrases.length > 6 ? ' 等' : ''}）：人画的论文图很少一步步解释，这是生成图最明显的特征之一；brief 没要求的说明删掉，留给正文或图注`);
+    if (max / median < 1.3) out.push(`示意图的文字几乎一样大（最大 ${max.toFixed(1)} pt，中位 ${median.toFixed(1)} pt）：缺少层次，像自动排版；把阶段名、模块名加大加粗（中位的 1.4 倍以上）`);
+    if (median < 6 - 1e-6) out.push(`示意图多数文字只有 ${median.toFixed(1)} pt：内容塞得太多；删掉次要的字，让主要标签至少 7 pt`);
+  }
+  const dashed = Object.entries(objects).filter(([, o]) => DASHED_FRAMES.has(o.type ?? '') && o.dash && !o.aux).map(([id]) => id);
+  if (dashed.length > 2) out.push(`虚线分组框有 ${dashed.length} 个（${dashed.slice(0, 6).join('、')}${dashed.length > 6 ? ' 等' : ''}）：处处用虚线圆角框分组是生成图的常见样子；只留最需要的一两个，其余改用底色块、实线或留白分组`);
   return out;
 }

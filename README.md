@@ -569,6 +569,11 @@ plot 坐标系里的 `line` 端点出框会报错（`clip: true` 裁到框内）
 时间线画在 x 轴为时间的坐标系里（单位可用 `d`、`week` 等）：`intervals` 画处理阶段，`events` 标出给药、取材等时刻，
 重叠的标注自动错开一行；超出时间轴的时间会报错。示例见 `examples/figures/protocol.ts`。
 
+方法总览图不要都画成一个样子：`look('latex')`、`'office'`、`'bold'`、`'blocks'`、`'bands'`、`'mono'`、`'sketch'` 各是一套画法
+（字体、字号、线宽、框形、配色），按论文领域选一套写进 `style`，填充色取它的 `palette`；`style.defaults` 可再按对象类型改默认值。
+`style: { family: 'serif' }` 用衬线字体（Source Serif 4，公式用 TeX）。`stages` 在最底层按阶段铺整列底色并在底部写段名，
+可替代虚线分组框。`check` 会提示图里像生成图的地方：图内署名、说明短句过多、虚线框过多、字号没有层次。
+
 ### 图标（Bioicons）
 
 `npx reelgraph icons search mouse` 在 [Bioicons](https://bioicons.com) 里找图标，`npx reelgraph icons add <名字>`

@@ -187,7 +187,10 @@ Looks against the machine-made house style (`tests/diagram-style-tools.test.ts`,
 `stages.ts` (bands written out as `backdrop` rects first in the drawing order, skipped by `route: 'auto'`), serif text
 (`TextFamily` in `text.ts`, Source Serif 4 from fontsource, `mathOf` makes serif figures use TeX), filled built-in
 icons (`builtinIcon(name, color, fill)`), and `styleNotes` in `audit.ts` (credits in the figure, explanatory phrases,
-dashed group frames, flat or small text in method schematics).
+dashed group frames, flat or small text in method schematics). Carlito (`'carlito'`, static files: `FaceSource.weight`, `faceOf(…, weight)` picks the
+nearest; `fontFaceRules` embeds such files whole) and node `image`/`placeholder` (cover crop in the node's draw) are tested
+in `tests/diagram-gaps5.test.ts` with the connector check on touching boxes, `groupOverlaps` on ellipses and circles
+(`ROUND_SHAPES`), the `{{ }}` hint and arrangement `at` messages.
 
 ## Final round (0.7.0) pieces
 

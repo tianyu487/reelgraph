@@ -129,8 +129,11 @@ Further habits that give generated figures away, which `check` points out where 
   does not ask for; the caption and the text explain.
 - More than two dashed group frames: group with `stages` bands, a light solid panel or white space instead.
 - Every arrow orthogonal: people use straight arrows and curves (`route: 'curve'`, `bend`) at least as often.
-- Flat icons where the original has pictures: put the picture in (`images`, `picture`), or a 3-D block
-  (`depth`) for a tensor, rather than a small line icon.
+- Flat icons where the original has pictures: put the picture in a node (`images: { x: image(png) }`,
+  `node({ image: 'x', width })`), or a 3-D block (`depth`) for a tensor, rather than a small line icon. When the
+  picture is not at hand, `node({ placeholder: 'photo' | 'video' | 'render', width })` marks where it goes and
+  `check` reminds you; never draw a fake photo.
+- One font everywhere: `style.family: 'serif'` or `'carlito'` (Calibri's widths) where the look calls for it.
 
 The rest of this section describes the `plain` look.
 

@@ -88,7 +88,7 @@ export interface TextStyle {
   /** Font size in pt. */
   size?: number;
   weight?: number;
-  family?: 'sans' | 'mono' | 'serif';
+  family?: 'sans' | 'mono' | 'serif' | 'carlito';
   color?: string;
   /** Which point of the text sits at `at`. */
   anchor?: 'start' | 'middle' | 'end';
@@ -786,10 +786,15 @@ export type Shape =
    * A box with text (flowcharts, pipelines, cartoons): sized to its text plus `padding` unless `width`/`height`
    * (mm) are given. Placed at `at`, or next to another node: `after` (to its right), `before`, `below`, `above`,
    * `gap` mm apart (default 6), centred on it. Lines in `text` are separated by '\n'.
+   * `image: 'name'` (from `images`) fills the box with that picture, cut to the box's proportions (height from the
+   * picture's when not given); `placeholder: 'photo' | 'video' | 'render'` stands in for a picture still to come
+   * (grey, with a pictogram; `check` reminds you to replace it). Both need `width`; `text` is then optional.
    */
   | (Base & {
       type: 'node';
-      text: string;
+      text?: string;
+      image?: string;
+      placeholder?: 'photo' | 'video' | 'render';
       at?: Point;
       after?: string;
       before?: string;
@@ -1226,12 +1231,13 @@ export interface DiagramAsset {
    * `math`: how `$…$` is set. 'sans' (default): in the italic of the text font (Arimo), as journals set symbols,
    * for the subset sansmath.ts covers (letters, Greek, scripts, operators); anything else falls back to TeX.
    * 'tex': always TeX (New Computer Modern), to match a LaTeX manuscript (the default when `family` is 'serif').
-   * `family`: the text font of every object that names none: 'sans' (Arimo, default) or 'serif' (Source Serif 4).
+   * `family`: the text font of every object that names none: 'sans' (Arimo, default), 'serif' (Source Serif 4) or
+   *   'carlito' (Calibri's widths: PowerPoint's and Word's default text).
    */
   style?: Style & {
     textSize?: number;
     math?: 'sans' | 'tex';
-    family?: 'sans' | 'serif';
+    family?: 'sans' | 'serif' | 'carlito';
     /** Defaults per object type, under each object's own fields: `{ node: { lineWidth: 0.6 }, connector: { width: 1 } }` (looks.ts). */
     defaults?: Partial<Record<string, Record<string, unknown>>>;
   };

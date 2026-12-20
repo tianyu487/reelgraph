@@ -5,6 +5,10 @@
 @import '@fontsource-variable/jetbrains-mono/wght.css';
 @import '@fontsource-variable/source-serif-4/wght.css';
 @import '@fontsource-variable/source-serif-4/wght-italic.css';
+@import '@fontsource/carlito/400.css';
+@import '@fontsource/carlito/700.css';
+@import '@fontsource/carlito/400-italic.css';
+@import '@fontsource/carlito/700-italic.css';
 /* Arimo's symbols the fontsource subsets leave out (src/fonts/README.md) */
 @font-face {
   font-family: 'Arimo Variable';

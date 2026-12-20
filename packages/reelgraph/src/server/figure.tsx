@@ -42,7 +42,7 @@ export interface Figure {
 }
 
 /** The family name a static subset is installed under: one per bundled family and weight. */
-const staticName = (family: string, weight: number, italic = false) => `ReelGraph ${family.includes('Mono') ? 'Mono' : family.includes('Serif') ? 'Serif' : 'Sans'} ${weight}${italic ? ' Italic' : ''}`;
+const staticName = (family: string, weight: number, italic = false) => `ReelGraph ${family.includes('Mono') ? 'Mono' : family.includes('Serif') ? 'Serif' : family.includes('Carlito') ? 'Carlito' : 'Sans'} ${weight}${italic ? ' Italic' : ''}`;
 
 /**
  * @font-face rules for the text of a scene: for every font file and weight used,
@@ -66,16 +66,20 @@ async function fontFaceRules(scene: Scene): Promise<string> {
     // every character from the file it was shaped with (Latin from Arimo, Chinese from Noto Sans SC)
     const byFace = new Map<FaceSource, string[]>();
     for (const ch of chars) {
-      const face = faceOf(familyOf(family), ch.codePointAt(0)!, italic);
+      const face = faceOf(familyOf(family), ch.codePointAt(0)!, italic, weight);
       if (face) byFace.set(face, [...(byFace.get(face) ?? []), ch]);
     }
     for (const [source, mine] of byFace) {
       const raw = await source.load();
       const font = fontkit.create(raw instanceof Uint8Array ? raw : new Uint8Array(raw));
-      const ttf = staticSubset(font as Parameters<typeof staticSubset>[0], weight, mine, staticName(family, weight, italic));
+      // a static subset of a variable file; a file of one weight (Carlito) goes in whole, as it is: fontkit's
+      // subsets of its composite glyphs are refused by Chrome (or fail), and the file is small (~30 kB)
+      const whole = source.weight !== undefined;
+      const data = whole ? (raw instanceof Uint8Array ? raw : new Uint8Array(raw)) : staticSubset(font as Parameters<typeof staticSubset>[0], weight, mine, staticName(family, weight, italic));
+      const format = whole ? 'woff2' : 'truetype';
       const range = mine.map((ch) => `U+${ch.codePointAt(0)!.toString(16)}`).join(',');
       // declared italic, so the renderer uses this face as is (no slanting a face it takes for upright)
-      rules.push(`@font-face{font-family:'${staticName(family, weight, italic)}';${italic ? 'font-style:italic;' : ''}src:url(data:font/ttf;base64,${Buffer.from(ttf).toString('base64')}) format('truetype');unicode-range:${range};}`);
+      rules.push(`@font-face{font-family:'${staticName(family, weight, italic)}';${italic ? 'font-style:italic;' : ''}src:url(data:font/${format === 'woff2' ? 'woff2' : 'ttf'};base64,${Buffer.from(data).toString('base64')}) format('${format}');unicode-range:${range};}`);
     }
   }
   return rules.length ? `  <style>${rules.join('')}</style>` : '';

@@ -1022,6 +1022,8 @@ function segmentInBox([x0, y0, x1, y1]: readonly number[], b: Box): boolean {
 
 /** Objects whose box a line should not cross unless it ends there. */
 const SOLID_BOXES = new Set(['node', 'icon', 'tokens', 'matrix', 'sparkline', 'neurons', 'table']);
+/** Ellipses and circles: a group's frame cutting into one is checked against the curve, not its bounding box. */
+const ROUND_SHAPES = new Set(['ellipse', 'circle']);
 /** 1 pt in mm. */
 const PT_MM = 25.4 / 72;
 
@@ -1157,15 +1159,24 @@ export function groupOverlaps(scene: Scene, written: DiagramAsset, frameBoxes: R
     return seen;
   };
   const others: [string, Box][] = [
-    ...Object.entries(scene.boxes ?? {}).filter(([id]) => SOLID_BOXES.has(objects[baseOf(id)]?.type ?? '') && objects[baseOf(id)]?.overlap !== true),
+    ...Object.entries(scene.boxes ?? {}).filter(([id]) => (SOLID_BOXES.has(objects[baseOf(id)]?.type ?? '') || ROUND_SHAPES.has(objects[id]?.type ?? '')) && objects[baseOf(id)]?.overlap !== true),
     ...Object.entries(frameBoxes),
   ];
+  // a group's rectangle reaching into an ellipse or circle by more than 0.2 mm (not merely its bounding box's corner)
+  const intoRound = (g: Box, b: Box) => {
+    const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+    const rx = (b.x1 - b.x0) / 2 - 0.2, ry = (b.y1 - b.y0) / 2 - 0.2;
+    if (rx <= 0 || ry <= 0) return false;
+    const px = Math.min(Math.max(cx, g.x0), g.x1), py = Math.min(Math.max(cy, g.y0), g.y1);
+    return ((px - cx) / rx) ** 2 + ((py - cy) / ry) ** 2 < 1;
+  };
   for (const [gn, g] of groups) {
     const mine = members(gn);
     for (const [on, b] of others) {
       if (mine.has(baseOf(on))) continue;
       const w = Math.min(g.x1, b.x1) - Math.max(g.x0, b.x0);
       const h = Math.min(g.y1, b.y1) - Math.max(g.y0, b.y0);
+      if (ROUND_SHAPES.has(objects[on]?.type ?? '') && !intoRound(g, b)) continue;
       if (w > 0.2 && h > 0.2 && !holds(g, b) && !holds(b, g)) out.push(`组 ${gn} 的框压在 ${baseOf(on)} 上（重叠 ${w.toFixed(1)} × ${h.toFixed(1)} mm，它不是组员）`);
     }
   }
@@ -1222,6 +1233,8 @@ export function styleNotes(scene: Scene, written: DiagramAsset): string[] {
     if (max / median < 1.3) out.push(`示意图的文字几乎一样大（最大 ${max.toFixed(1)} pt，中位 ${median.toFixed(1)} pt）：缺少层次，像自动排版；把阶段名、模块名加大加粗（中位的 1.4 倍以上）`);
     if (median < 6 - 1e-6) out.push(`示意图多数文字只有 ${median.toFixed(1)} pt：内容塞得太多；删掉次要的字，让主要标签至少 7 pt`);
   }
+  const stand = Object.entries(objects).filter(([, o]) => o.type === 'node' && o.placeholder !== undefined).map(([id]) => id);
+  if (stand.length) out.push(`${stand.join('、')} 还是占位图：换成真实图片（images 里加上，节点写 image: '名字'），占位图会让人一眼看出图没画完`);
   const dashed = Object.entries(objects).filter(([, o]) => DASHED_FRAMES.has(o.type ?? '') && o.dash && !o.aux).map(([id]) => id);
   if (dashed.length > 2) out.push(`虚线分组框有 ${dashed.length} 个（${dashed.slice(0, 6).join('、')}${dashed.length > 6 ? ' 等' : ''}）：处处用虚线圆角框分组是生成图的常见样子；只留最需要的一两个，其余改用底色块、实线或留白分组`);
   return out;

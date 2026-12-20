@@ -292,8 +292,8 @@ export interface CheckResult {
   margin?: number;
 }
 
-/** How `$…$` is set: style.math, else TeX for serif figures (Arimo's italic would not match), else the text font. */
-export const mathOf = (style?: { math?: 'sans' | 'tex'; family?: 'sans' | 'serif' }): 'sans' | 'tex' => style?.math ?? (style?.family === 'serif' ? 'tex' : 'sans');
+/** How `$…$` is set: style.math, else TeX for serif and Carlito figures (Arimo's italic would not match), else the text font. */
+export const mathOf = (style?: { math?: 'sans' | 'tex'; family?: 'sans' | 'serif' | 'carlito' }): 'sans' | 'tex' => style?.math ?? (style?.family === 'serif' || style?.family === 'carlito' ? 'tex' : 'sans');
 
 export interface Scene {
   width: number;
@@ -458,6 +458,8 @@ export function markerPath(marker: Marker, x: number, y: number, R: number, n: (
 const SIZED = new Set(['bars', 'boxplot', 'summary', 'node', 'icon', 'panel']);
 /** Objects with a box outline that connectors cut at and `after`/`below` place against. */
 const BOXED = new Set(['node', 'icon', 'group', 'tokens', 'matrix']);
+/** What a node's `placeholder` stands for: a photograph or frame, a video, a 3-D rendering. */
+const PLACEHOLDERS = ['photo', 'video', 'render'];
 /** What `after`/`below`/… may chain from: anything drawn with center, left, right, top and bottom anchors. */
 const CHAINABLE = new Set([...BOXED, 'rect', 'panel', 'circle', 'ellipse', 'sparkline', 'neurons', 'scatter', 'graph', 'molecule']);
 
@@ -507,7 +509,8 @@ function compileLaidOut(source: DiagramAsset, options: { margins?: Record<string
 
 function compileAsset(input: DiagramAsset): CompiledDiagram {
   const errors: string[] = [];
-  const err = (path: string, message: string) => errors.push(`${path}：${message}`);
+  // the hidden mark an arrangement writes for its `at` (`a·at`, a rect with `center`) is reported as the arrangement's `at`
+  const err = (path: string, message: string) => errors.push(`${path.replace(/^objects\.([^.]+)·at\.center/, 'objects.$1.at')}：${message}`);
   // rows selected with `where`, series split with `by`: views of the tables, one object per group
   // insets placed in their parent's box (after the layout has placed the cells)
   // rows and columns (`arrange`) written out as placements and an invisible group
@@ -5030,8 +5033,16 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
           if (!t || !CHAINABLE.has(t.type)) err(`${path}.${rel[0]}`, `${next} 不能接着排：after/below 等只能接 node、icon、group、tokens、matrix、rect、panel、circle、ellipse、sparkline、neurons、scatter、graph、molecule`);
           else deps.push(next);
         }
-        const text = textOf(`${path}.text`, o.text);
+        // a picture in the box (image), or a stand-in for one (placeholder): the text, if any, goes over it
+        const pictured = o.image !== undefined || o.placeholder !== undefined;
+        const text = pictured && o.text === undefined ? '' : textOf(`${path}.text`, o.text);
         if (text === null) err(`${path}.text`, '缺少文字');
+        const pic = o.image !== undefined ? imageOf(`${path}.image`, o.image) : null;
+        if (o.image !== undefined && o.placeholder !== undefined) err(`${path}.placeholder`, 'image（真实图片）和 placeholder（占位）只写一个');
+        if (o.placeholder !== undefined && !PLACEHOLDERS.includes(o.placeholder)) err(`${path}.placeholder`, `placeholder 写 ${PLACEHOLDERS.map((x) => `'${x}'`).join('、')} 之一`);
+        if (pictured && !['rect', 'round', undefined].includes(o.shape)) err(`${path}.shape`, "放图片的框只能是 shape: 'rect' 或 'round'");
+        if (pictured && o.width === undefined) err(`${path}.width`, '放图片的框要写 width（mm）；height 不写时按图片比例（占位图按 4:3）');
+        if (pictured && o.depth !== undefined) err(`${path}.depth`, '放图片的框不能写 depth');
         const [px, py] = o.padding ?? [2, 1.2];
         const gap = o.gap ?? 6;
         const NODE_ANCH: Record<string, [number, number]> = {
@@ -5080,6 +5091,8 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             const disc = shape === 'circle' ? Math.hypot(tw, th) + 1.2 : 0;
             let W = o.width ?? (shape === 'circle' ? disc : (tw + 2 * px) * k + (shape === 'pill' ? th : 0));
             let H = o.height ?? (shape === 'circle' ? disc : (th + 2 * py) * k + 2 * cap);
+            // a picture's box: its width, and the height its proportions give (a stand-in: 4:3)
+            if (pictured && o.height === undefined) H = pic ? (W * pic.d.height) / pic.d.width : (W * 3) / 4;
             if (shape === 'trapezoid') {
               // the text sits in the narrow end's span
               if (sideways && o.height === undefined) H = (th + 2 * py) / narrow;
@@ -5162,7 +5175,41 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
               out.item({ ...nst, d: F.side, fill: base === 'none' ? 'none' : shadeHex(base ?? '#FFFFFF', 0.22) });
               out.extend([F.reach], (st.width ?? 0) / 2);
             }
-            out.item({ ...nst, d });
+            if (pic) {
+              // the image fills the box, cut to its proportions (the middle kept), then the outline over it
+              const IW = pic.d.width;
+              const IH = pic.d.height;
+              const wide = IW / IH > W / H;
+              const vw = wide ? (IH * W) / H : IW;
+              const vh = wide ? IH : (IW * H) / W;
+              const view: [number, number, number, number] = [(IW - vw) / 2, (IH - vh) / 2, vw, vh];
+              const ax = Math.floor(view[0] + 1e-9);
+              const ay = Math.floor(view[1] + 1e-9);
+              const win: [number, number, number, number] = [ax, ay, Math.ceil(view[0] + vw - 1e-9) - ax, Math.ceil(view[1] + vh - 1e-9) - ay];
+              const pixels = renderWindow({ x0: win[0], y0: win[1], w: win[2], h: win[3] }, { img: pic.d, lo: 0, hi: fullScale(pic.d) });
+              out.item({ image: { href: pngDataUri(pixels.data, win[2], win[3], pixels.channels), box: [cx - W / 2, cy - H / 2, W, H], view, at: win, ppi: (25.4 * vw) / W } });
+              out.item({ ...nst, d, fill: 'none' });
+            } else if (o.placeholder !== undefined) {
+              // a stand-in for a picture still to come: grey, with a pictogram of what goes there (check reminds)
+              out.item({ ...nst, d, fill: typeof o.fill === 'string' ? nst.fill : '#e9ecef' });
+              const s0 = Math.min(W, H) * 0.42;
+              const ink = '#adb5bd';
+              const x0 = cx - s0 / 2;
+              const y0 = cy - s0 / 2;
+              if (o.placeholder === 'video') {
+                out.item({ d: `M${n(cx + s0 / 2)} ${n(cy)}A${n(s0 / 2)} ${n(s0 / 2)} 0 1 0 ${n(cx - s0 / 2)} ${n(cy)}A${n(s0 / 2)} ${n(s0 / 2)} 0 1 0 ${n(cx + s0 / 2)} ${n(cy)}Z`, fill: ink });
+                out.item({ d: `M${n(cx - s0 * 0.14)} ${n(cy - s0 * 0.22)}L${n(cx + s0 * 0.24)} ${n(cy)}L${n(cx - s0 * 0.14)} ${n(cy + s0 * 0.22)}Z`, fill: '#ffffff' });
+              } else if (o.placeholder === 'render') {
+                out.item({ d: `M${n(cx + s0 / 2)} ${n(cy)}A${n(s0 / 2)} ${n(s0 / 2)} 0 1 0 ${n(cx - s0 / 2)} ${n(cy)}A${n(s0 / 2)} ${n(s0 / 2)} 0 1 0 ${n(cx + s0 / 2)} ${n(cy)}Z`, fill: ink });
+                out.item({ d: `M${n(cx + s0 / 2)} ${n(cy)}A${n(s0 / 2)} ${n(s0 * 0.16)} 0 1 1 ${n(cx - s0 / 2)} ${n(cy)}`, fill: 'none', stroke: '#e9ecef', width: 0.4 * PT });
+              } else {
+                // mountains and a sun
+                out.item({ d: `M${n(x0)} ${n(y0 + s0)}L${n(x0 + s0 * 0.38)} ${n(y0 + s0 * 0.4)}L${n(x0 + s0 * 0.62)} ${n(y0 + s0 * 0.72)}L${n(x0 + s0 * 0.76)} ${n(y0 + s0 * 0.55)}L${n(x0 + s0)} ${n(y0 + s0)}Z`, fill: ink });
+                const sr = s0 * 0.11;
+                out.item({ d: `M${n(x0 + s0 * 0.82 + sr)} ${n(y0 + s0 * 0.18)}A${n(sr)} ${n(sr)} 0 1 0 ${n(x0 + s0 * 0.82 - sr)} ${n(y0 + s0 * 0.18)}A${n(sr)} ${n(sr)} 0 1 0 ${n(x0 + s0 * 0.82 + sr)} ${n(y0 + s0 * 0.18)}Z`, fill: ink });
+              }
+              out.item({ ...nst, d, fill: 'none' });
+            } else out.item({ ...nst, d });
             if (lid) out.item({ ...nst, d: lid });
             const corners: [number, number][] = [[cx - W / 2, cy - H / 2], [cx + W / 2, cy - H / 2], [cx + W / 2, cy + H / 2], [cx - W / 2, cy + H / 2]];
             out.extend(corners, (st.width ?? 0) / 2);
@@ -5660,6 +5707,20 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             };
             const a = geo(A!);
             const b = geo(B!);
+            // two boxes that touch or overlap: an outline-to-outline join has no length, or runs backwards
+            if (a.box && b.box && a.shape !== 'poly' && b.shape !== 'poly' && !(fanIn || fanOut)) {
+              const gx = Math.max(a.box.x0, b.box.x0) - Math.min(a.box.x1, b.box.x1);
+              const gy = Math.max(a.box.y0, b.box.y0) - Math.min(a.box.y1, b.box.y1);
+              const holds = (p: Box, q: Box) => p.x0 <= q.x0 && p.y0 <= q.y0 && p.x1 >= q.x1 && p.y1 >= q.y1;
+              if (gx < 0.05 && gy < 0.05 && !holds(a.box, b.box) && !holds(b.box, a.box)) {
+                const icons = [o.from, o.to].some((e) => typeof e === 'string' && (asset.objects[e.split('.')[0]] as { type?: string } | undefined)?.type === 'icon');
+                throw new Error(
+                  `${path}：${String(o.from)} 和 ${String(o.to)} 的框${gx > -0.05 || gy > -0.05 ? '首尾相接' : '互相重叠'}，从框边连到框边没有长度或会画反` +
+                    (icons ? '（图标的框是 width × height 的整块，图形本身可能只占一部分）' : '') +
+                    '：把它们拉开，或连到锚点上',
+                );
+              }
+            }
             // where the ray from the centre towards `to` leaves the outline
             const cut = (g: ReturnType<typeof geo>, toward: [number, number]): [number, number] => {
               if (!g.box) return g.c;

@@ -97,6 +97,11 @@ export function expandArrangements(asset: DiagramAsset, err: (path: string, msg:
     const place = a.place ?? 'first';
     if (place !== 'first' && place !== 'all') err(`${path}.place`, "place 写 'first'（origin 是第一个对象的点，默认）或 'all'（origin 是整个排列的点）");
     if (place === 'all' && a.at === undefined) err(`${path}.at`, "place: 'all' 要写 at（整个排列的 origin 点放在这里）");
+    // on the page (no frame) a point is written in mm: say so here, not at the item it would be copied to
+    if (Array.isArray(a.at) && (a as { frame?: string }).frame === undefined)
+      (a.at as unknown[]).forEach((v, k) => {
+        if (typeof v === 'number' && v !== 0) err(`${path}.at[${k}]`, `${v} 缺少单位：页面上的点写 '${v} mm'（或给 arrange 写 frame，用那个坐标系的数）`);
+      });
     // any label, matrix, … in it: every next item placed by its side (centred), not by after/below
     const sided = items.some((x) => SIDED.has((objects[x] as { type?: string })?.type ?? ''));
     if (sided && a.step !== undefined) err(`${path}.step`, '排列里有 label、matrix、tokens 或 sparkline 时用 gap（框之间的空隙），不用 step');

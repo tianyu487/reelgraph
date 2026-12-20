@@ -37,6 +37,8 @@ export function browserFaceSources(): FaceSource[] {
       out.push({
         family,
         italic: /italic|oblique/.test(rule.style.getPropertyValue('font-style')),
+        // a static file declares one weight; a variable one a range ("100 900")
+        ...(/^\d+$/.test(rule.style.getPropertyValue('font-weight').trim()) && family === 'Carlito' ? { weight: Number(rule.style.getPropertyValue('font-weight').trim()) } : {}),
         ranges: range ? parseRanges(range) : [[0, 0x10ffff]],
         load: async () => {
           const res = await fetch(href);

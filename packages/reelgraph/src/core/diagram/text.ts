@@ -10,10 +10,10 @@
  *
  * Loading is async; shaping is synchronous once the characters are loaded.
  */
-import { FIGURE_LATIN_FAMILY, MONO_FAMILY, SANS_FAMILY, SERIF_FAMILY } from '../fonts';
+import { CARLITO_FAMILY, FIGURE_LATIN_FAMILY, MONO_FAMILY, SANS_FAMILY, SERIF_FAMILY } from '../fonts';
 
 /** The text families of figures. */
-export type TextFamily = 'sans' | 'mono' | 'serif';
+export type TextFamily = 'sans' | 'mono' | 'serif' | 'carlito';
 import { pathData } from './svgpath';
 
 export interface FaceSource {
@@ -23,6 +23,8 @@ export interface FaceSource {
   ranges: [number, number][];
   /** An italic face (Arimo has them; Chinese and mono text stay upright). */
   italic?: boolean;
+  /** A static file's weight (Carlito 400, 700); variable files have none and take any weight on their axis. */
+  weight?: number;
   /** The font file. */
   load(): Promise<ArrayBuffer | Uint8Array>;
 }
@@ -71,32 +73,44 @@ export function setFaceSources(list: FaceSource[]) {
 /**
  * The files a figure family draws from, in order: a character comes from the first that has it.
  * sans: Latin, Greek and Cyrillic in Arimo (Arial's widths), the rest (Chinese) in Noto Sans SC;
- * mono: JetBrains Mono, then the same as sans; serif: Source Serif 4, then the same as sans.
+ * mono: JetBrains Mono, then the same as sans; serif: Source Serif 4, then the same as sans; carlito: Carlito
+ * (Calibri's widths, static 400 and 700 files: the nearest weight is used), then the same as sans.
  */
 const FACE_ORDER: Record<TextFamily, string[]> = {
   sans: [FIGURE_LATIN_FAMILY, SANS_FAMILY],
   mono: [MONO_FAMILY, FIGURE_LATIN_FAMILY, SANS_FAMILY],
   serif: [SERIF_FAMILY, FIGURE_LATIN_FAMILY, SANS_FAMILY],
+  carlito: [CARLITO_FAMILY, FIGURE_LATIN_FAMILY, SANS_FAMILY],
 };
 
 /** The name a family's text is recorded under (exports name their embedded fonts after it). */
-export const familyName = (family: TextFamily) => (family === 'mono' ? MONO_FAMILY : family === 'serif' ? SERIF_FAMILY : SANS_FAMILY);
+export const familyName = (family: TextFamily) => (family === 'mono' ? MONO_FAMILY : family === 'serif' ? SERIF_FAMILY : family === 'carlito' ? CARLITO_FAMILY : SANS_FAMILY);
 /** The family a recorded name stands for. */
-export const familyOf = (name: string): TextFamily => (name === MONO_FAMILY ? 'mono' : name === SERIF_FAMILY ? 'serif' : 'sans');
+export const familyOf = (name: string): TextFamily => (name === MONO_FAMILY ? 'mono' : name === SERIF_FAMILY ? 'serif' : name === CARLITO_FAMILY ? 'carlito' : 'sans');
+
+/** The weights loaded for each character: static files come in 400 and 700. */
+const STATIC_WEIGHTS = [400, 700];
 
 const WHITESPACE: Record<string, number> = { ' ': 1, ' ': 1, ' ': 0.6, ' ': 0.6 };
 
-function inFamily(family: string, cp: number, italic: boolean): FaceSource | undefined {
-  return sources.find((s) => s.family === family && !!s.italic === italic && !lacks.get(s)?.has(cp) && s.ranges.some(([a, b]) => cp >= a && cp <= b));
+function inFamily(family: string, cp: number, italic: boolean, weight: number): FaceSource | undefined {
+  const all = sources.filter((s) => s.family === family && !!s.italic === italic && !lacks.get(s)?.has(cp) && s.ranges.some(([a, b]) => cp >= a && cp <= b));
+  // static files: the nearest weight, the heavier of two as near (600 → 700)
+  if (all.length > 1 && all.some((s) => s.weight !== undefined))
+    return all.reduce((best, s) => {
+      const d = Math.abs((s.weight ?? 400) - weight) - Math.abs((best.weight ?? 400) - weight);
+      return d < 0 || (d === 0 && (s.weight ?? 400) > (best.weight ?? 400)) ? s : best;
+    });
+  return all[0];
 }
 
 /**
  * The file a character of a figure family is drawn from (the export embeds exactly that one). Italic text
  * takes a family's italic file where it has one, else its upright one (Chinese has no italic).
  */
-export function faceOf(family: TextFamily, cp: number, italic = false): FaceSource | undefined {
+export function faceOf(family: TextFamily, cp: number, italic = false, weight = 400): FaceSource | undefined {
   for (const name of FACE_ORDER[family]) {
-    const face = (italic && inFamily(name, cp, true)) || inFamily(name, cp, false);
+    const face = (italic && inFamily(name, cp, true, weight)) || inFamily(name, cp, false, weight);
     if (face) return face;
   }
   return undefined;
@@ -115,9 +129,12 @@ export function textReady(family: TextFamily, text0: string, italic = false): bo
   for (const ch of text) {
     if (ch in WHITESPACE) continue;
     const cp = ch.codePointAt(0)!;
-    const face = faceOf(family, cp, italic);
-    // not loaded, or loaded and found to lack it (loadText then moves on to the next file)
-    if (face && (!loaded.has(face) || !loaded.get(face)!.hasGlyphForCodePoint(cp))) return false;
+    // both weights of static files (the text's weight is not known here)
+    for (const w of STATIC_WEIGHTS) {
+      const face = faceOf(family, cp, italic, w);
+      // not loaded, or loaded and found to lack it (loadText then moves on to the next file)
+      if (face && (!loaded.has(face) || !loaded.get(face)!.hasGlyphForCodePoint(cp))) return false;
+    }
   }
   return true;
 }
@@ -134,8 +151,10 @@ async function loadRound(family: TextFamily, text: string, italic: boolean): Pro
   const need = new Set<FaceSource>();
   for (const ch of text) {
     if (ch in WHITESPACE) continue;
-    const face = faceOf(family, ch.codePointAt(0)!, italic);
-    if (face && !loaded.has(face)) need.add(face);
+    for (const w of STATIC_WEIGHTS) {
+      const face = faceOf(family, ch.codePointAt(0)!, italic, w);
+      if (face && !loaded.has(face)) need.add(face);
+    }
   }
   if (need.size && !fontkitModule) fontkitModule = (await import('fontkit')) as unknown as { create(data: Uint8Array): unknown };
   await Promise.all(
@@ -155,11 +174,13 @@ async function loadRound(family: TextFamily, text: string, italic: boolean): Pro
   for (const ch of new Set(text)) {
     if (ch in WHITESPACE) continue;
     const cp = ch.codePointAt(0)!;
-    const face = faceOf(family, cp, italic);
-    const font = face && loaded.get(face);
-    if (font && !font.hasGlyphForCodePoint(cp)) {
-      lacks.set(face, (lacks.get(face) ?? new Set()).add(cp));
-      missing = true;
+    for (const w of STATIC_WEIGHTS) {
+      const face = faceOf(family, cp, italic, w);
+      const font = face && loaded.get(face);
+      if (face && font && !font.hasGlyphForCodePoint(cp)) {
+        lacks.set(face, (lacks.get(face) ?? new Set()).add(cp));
+        missing = true;
+      }
     }
   }
   return missing;
@@ -175,8 +196,8 @@ function spaceEm(ch: string, family: TextFamily, italic: boolean, weight: number
   const key = `${ch}|${family}|${italic ? 'i' : ''}|${weight}`;
   const hit = spaces.get(key);
   if (hit !== undefined) return hit;
-  const face = faceOf(family, 0x20, italic);
-  if (!face || !loaded.has(face)) return WHITESPACE[ch] * (family === 'mono' ? 0.6 : family === 'serif' ? 0.23 : 569 / 2048);
+  const face = faceOf(family, 0x20, italic, weight);
+  if (!face || !loaded.has(face)) return WHITESPACE[ch] * (family === 'mono' ? 0.6 : family === 'serif' ? 0.23 : family === 'carlito' ? 0.226 : 569 / 2048);
   const font = instance(face, weight);
   const own = font.layout(ch);
   const word = font.layout(' ').positions[0].xAdvance / font.unitsPerEm;
@@ -186,7 +207,7 @@ function spaceEm(ch: string, family: TextFamily, italic: boolean, weight: number
 }
 
 function instance(face: FaceSource, weight: number): FkFont {
-  const key = `${face.family}|${face.italic ? 'i' : ''}|${face.ranges[0]?.[0]}|${weight}`;
+  const key = `${face.family}|${face.italic ? 'i' : ''}|${face.weight ?? ''}|${face.ranges[0]?.[0]}|${weight}`;
   let font = instances.get(key);
   if (!font) {
     const base = loaded.get(face)!;
@@ -249,11 +270,11 @@ function shapeUncached(text: string, opts: { family: TextFamily; weight: number;
       continue;
     }
     const cp = ch.codePointAt(0)!;
-    const face = faceOf(opts.family, cp, it);
+    const face = faceOf(opts.family, cp, it, opts.weight);
     if (!face) throw new FontError(`内置字体里没有字符 "${ch}"（U+${cp.toString(16).toUpperCase().padStart(4, '0')}）`);
     if (!loaded.has(face)) throw new FontError(`字符 "${ch}" 所在的字体文件还没有加载`);
     let j = i + 1;
-    while (j < chars.length && !(chars[j] in WHITESPACE) && (faceOf(opts.family, chars[j].codePointAt(0)!, it) ?? face) === face) j++;
+    while (j < chars.length && !(chars[j] in WHITESPACE) && (faceOf(opts.family, chars[j].codePointAt(0)!, it, opts.weight) ?? face) === face) j++;
     const font = instance(face, opts.weight);
     const scale = opts.size / font.unitsPerEm;
     ascent = Math.max(ascent, font.ascent * scale);

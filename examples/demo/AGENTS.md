@@ -525,10 +525,14 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   Colour is a suggestion (`（建议）` warnings): text contrast below 4.5:1, and data series that differ only
   by colour but look alike in grayscale or for red–green colour-blind readers (give one a dash or marker).
 - Figure text is Arimo (Arial's metrics) with Noto Sans SC for Chinese; the PDF embeds both and keeps text as text.
-  `style: { family: 'serif' }` (or `family: 'serif'` on one object) sets text in Source Serif 4, with TeX formulas.
+  `style: { family: 'serif' }` (or `family: 'serif'` on one object) sets text in Source Serif 4, `'carlito'` in Carlito
+  (Calibri's widths, PowerPoint's default); both set formulas in TeX.
 - Method figures should not all look alike: start from a look that suits the field, `look('latex' | 'office' | 'bold' |
   'blocks' | 'bands' | 'mono' | 'sketch' | 'plain')` from 'reelgraph/diagram' (`style: L.style`, fills from `L.palette`);
   `style.defaults: { node: { lineWidth: 1 }, connector: { width: 1.2 } }` sets defaults per object type.
+  A picture in a pipeline (an input photo, a video frame, a rendering): `images: { cat: image(catPng) }` and
+  `node({ …, image: 'cat', width: 18 })` (cut to the box when `height` is given too; `text` optional, over it). Until
+  the real picture is there, `node({ …, placeholder: 'photo' | 'video' | 'render', width })` (grey, `check` reminds).
   `stages({ edges: [0, 60, 120, 174], fills, texts: ['encoder', 'decoder', 'head'] })` draws tinted stage bands behind
   everything, named in bold at their foot, instead of dashed group frames. `check` suggests (`（建议）`) where a figure
   looks machine-made: a credit or link inside it, many explanatory phrases, more than two dashed group frames, text all

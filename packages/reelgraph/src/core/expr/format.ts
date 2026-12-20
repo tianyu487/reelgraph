@@ -276,7 +276,7 @@ export function formatTemplate(template: string, model: CompiledModel, values: R
     if (whole === '}}') return '}';
     // the unit may hold spaces, as journals write them ({J in mA cm^-2:.2f}): everything up to the format's ':'
     const m = /^\s*([\p{L}_][\p{L}\p{N}_]*)\s*(?:in\s+([^:]*?))?\s*(?::\s*(\S+))?\s*$/u.exec(inner ?? '');
-    if (!m) throw new FormatError(`占位符 {${inner}} 写法不对，例如 {T in s:.2f}`);
+    if (!m) throw new FormatError(`{${inner}} 不是占位符（占位符写 {T in s:.2f}）；要写花括号本身，写成 {{${inner}}}`);
     const [, name, unitWritten, formatWritten] = m;
     // '#': the number alone (a table column whose header names the unit), with any format after it: #.2f, #u, #ci
     const bare = formatWritten?.startsWith('#') ?? false;

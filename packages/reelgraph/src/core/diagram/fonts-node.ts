@@ -23,6 +23,9 @@ function ranges(text: string): [number, number][] {
   });
 }
 
+/** Families with one static file per weight: package, family name, file stem, weights. */
+const STATIC_PACKAGES: [string, string, string, number[]][] = [['@fontsource/carlito', 'Carlito', 'carlito', [400, 700]]];
+
 export function nodeFaceSources(from = import.meta.url): FaceSource[] {
   const require = createRequire(from);
   const out: FaceSource[] = [];
@@ -37,6 +40,19 @@ export function nodeFaceSources(from = import.meta.url): FaceSource[] {
       // italic files where the family has them (Arimo, Source Serif 4)
       const italic = path.join(dir, 'files', `${stem}-${subset}-wght-italic.woff2`);
       if (fs.existsSync(italic)) out.push({ family, italic: true, ranges: ranges(range), load: async () => fs.promises.readFile(italic) });
+    }
+  }
+  // static families: one file per weight and style (Carlito 400/700, upright/italic)
+  for (const [pkg, family, stem, weights] of STATIC_PACKAGES) {
+    const dir = path.dirname(require.resolve(`${pkg}/package.json`));
+    const table: Record<string, string> = JSON.parse(fs.readFileSync(path.join(dir, 'unicode.json'), 'utf8'));
+    for (const [key, range] of Object.entries(table)) {
+      const subset = key.replace(/^\[(\d+)\]$/, '$1');
+      for (const weight of weights)
+        for (const italic of [false, true]) {
+          const file = path.join(dir, 'files', `${stem}-${subset}-${weight}-${italic ? 'italic' : 'normal'}.woff2`);
+          if (fs.existsSync(file)) out.push({ family, weight, ...(italic ? { italic: true } : {}), ranges: ranges(range), load: async () => fs.promises.readFile(file) });
+        }
     }
   }
   // Arimo's symbols the fontsource subsets leave out (src/fonts/README.md)

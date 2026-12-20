@@ -42,8 +42,9 @@ export const LOOKS: Record<string, Look> = {
     palette: ['#ffffff', '#f0f0f0', '#e3ecf7', '#fbe9d9', '#e8f3e4'],
   },
   office: {
-    about: 'PowerPoint defaults: solid blue boxes with white bold text, darker blue outline, thick grey arrows; very common in applied papers',
+    about: 'PowerPoint defaults: Calibri-width text (Carlito), solid blue boxes with white bold text, darker blue outline, thick grey arrows; very common in applied papers',
     style: {
+      family: 'carlito',
       textSize: 9,
       defaults: {
         node: { shape: 'rect', fill: '#4472c4', stroke: '#2f528f', lineWidth: 1, color: '#ffffff', weight: 700 },

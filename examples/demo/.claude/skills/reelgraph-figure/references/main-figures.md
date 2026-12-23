@@ -110,12 +110,12 @@ diagram({ size, style: L.style, objects: { … fill: L.palette[0] … } })
 | Look | What it is | Typical of |
 | --- | --- | --- |
 | `latex` | serif text and TeX formulas, square boxes, thin black outlines, white or light grey | theory and ML papers drawn in TikZ |
-| `office` | solid dark-blue/orange boxes, white bold text, thick grey arrows | applied papers drawn in PowerPoint |
+| `office` | Carlito (Calibri) text, solid dark-blue/orange boxes, white bold text, thick grey arrows | applied papers drawn in PowerPoint |
 | `bold` | large bold labels, outline-free rounded boxes, thick curves | ICML/NeurIPS figure 1s, talk-style teasers |
 | `blocks` | saturated blocks with black outlines, tensor slabs (`depth`) | vision and time-series architectures |
-| `bands` | tinted stage bands (`stages`) named in bold at the foot | bioinformatics, agent and systems papers |
+| `bands` | Source Sans text, tinted stage bands (`stages`) named in bold at the foot | bioinformatics, agent and systems papers |
 | `mono` | greys only, one accent colour | black-and-white journals, minimalist authors |
-| `sketch` | light fills, dark grey outlines, light solid group panels, curved arrows | Figma / draw.io figures |
+| `sketch` | Source Sans text, light fills, dark grey outlines, light solid group panels, curved arrows | Figma / draw.io figures |
 | `plain` | the old default described below | — |
 
 `style.defaults` sets more per object type (`{ node: { lineWidth: 1 }, connector: { width: 1.2 } }`); `style.family:
@@ -133,7 +133,8 @@ Further habits that give generated figures away, which `check` points out where 
   `node({ image: 'x', width })`), or a 3-D block (`depth`) for a tensor, rather than a small line icon. When the
   picture is not at hand, `node({ placeholder: 'photo' | 'video' | 'render', width })` marks where it goes and
   `check` reminds you; never draw a fake photo.
-- One font everywhere: `style.family: 'serif'` or `'carlito'` (Calibri's widths) where the look calls for it.
+- One font everywhere: the looks set different ones (`latex` serif, `office` Carlito, `bands`/`sketch` Source Sans 3);
+  `style.family: 'serif' | 'carlito' | 'sourcesans'` sets one yourself.
 
 The rest of this section describes the `plain` look.
 

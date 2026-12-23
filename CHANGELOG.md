@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 第五轮判别器测试之后
+
+- Source Sans 3 字体（与 Illustrator 默认的 Myriad 同类）：`style.family: 'sourcesans'`；`bands`、`sketch` 两种 look 改用它。Carlito 和 Source Sans 的公式改用各自的斜体（不再换成 TeX 衬线）。
+- 给了 `width` 的节点，文字离框边不到 0.4 mm（加半个线宽）时报错：看起来像溢出。
+- `connector` 的 `route: 'over' | 'under'` 可写 `level`（一个点或锚点，取它的 y）把跳连横段放在指定高度，而不是越过两端之间的所有框。
+- 修复：多个源连到一个目标（扇入）用 curve 或 straight 时，汇到同一点的箭头只画一个（取最直的一支）；token 行的省略号不再沿用白色文字色；梯形等直边形状里的文字按形状填充色检查对比度（之前当成白底误报）；`office`、`blocks`、`mono` 的配色在各自的文字色下都过 4.5:1。
+
 ### 让主图不像生成的（人工盲判 18/20 认出原图之后）
 
 - 风格（look）：`look('latex' | 'office' | 'bold' | 'blocks' | 'bands' | 'mono' | 'sketch' | 'plain')` 给出一整套画法（字体、字号、各类对象的线宽/颜色/形状）和配套填充色 `palette`；`style.defaults` 按对象类型设默认值，对象自己写的字段优先（`looks.ts`）。

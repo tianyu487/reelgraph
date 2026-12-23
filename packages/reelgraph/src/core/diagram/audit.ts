@@ -864,7 +864,7 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>, relatio
   );
   // opaque axis-aligned rectangles (bars, timeline periods, rect nodes) in drawing order: text lying wholly
   // inside the last one drawn before it is read against its fill, not the page
-  const rects: { k: number; fill: string; x0: number; y0: number; x1: number; y1: number }[] = [];
+  const rects: { k: number; fill: string; x0: number; y0: number; x1: number; y1: number; poly?: [number, number][] }[] = [];
   scene.items.forEach((i, k) => {
     if (i.text || i.body || i.image || i.transform || !i.d || !i.fill || !hex(i.fill) || (i.opacity ?? 1) < 1) return;
     // one rectangle per subpath (heat-map cells of one colour share a path): M x y L… or M x yHxVyHxZ
@@ -874,7 +874,14 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>, relatio
       const ux = [...new Set(pts.map((p) => p[0]))];
       const uy = [...new Set(pts.map((p) => p[1]))];
       // a rectangle, or one with rounded corners (its straight sides span the whole box)
-      if (ux.length < 2 || uy.length < 2 || ux.length > 4 || uy.length > 4 || (ux.length + uy.length > 4 && !/[CQA]/i.test(sub))) continue;
+      if (ux.length < 2 || uy.length < 2 || ux.length > 4 || uy.length > 4 || (ux.length + uy.length > 4 && !/[CQA]/i.test(sub))) {
+        // any other closed straight-sided shape (a trapezoid, an arrow block): text inside the polygon itself
+        if (!/[CQA]/i.test(sub) && /Z/i.test(sub)) {
+          const poly = segmentsOf(sub).map(([a, b]) => [a, b] as [number, number]);
+          rects.push({ k, fill: i.fill.toLowerCase(), x0: Math.min(...ux), x1: Math.max(...ux), y0: Math.min(...uy), y1: Math.max(...uy), poly });
+        }
+        continue;
+      }
       rects.push({ k, fill: i.fill.toLowerCase(), x0: Math.min(...ux), x1: Math.max(...ux), y0: Math.min(...uy), y1: Math.max(...uy) });
     }
   });
@@ -916,7 +923,18 @@ export function colourAudit(scene: Scene, kinds: Record<string, string>, relatio
     const cands = named.length ? named : mine;
     const rec = (at ? cands.find((t) => +at[1] >= t.box.x0 - 0.5 && +at[1] <= t.box.x1 + 0.5 && +at[2] >= t.box.y0 - 2 && +at[2] <= t.box.y1 + 2) : undefined) ?? (cands.length === 1 ? cands[0] : undefined) ?? ((i.body || !named.length) && cands.length ? cands[0] : undefined);
     const box = rec?.box;
-    const inside = (r: { k: number; x0: number; y0: number; x1: number; y1: number }) => !!box && r.k < k && box.x0 >= r.x0 && box.x1 <= r.x1 && box.y0 >= r.y0 && box.y1 <= r.y1;
+    const inPoly = (poly: [number, number][], [x, y]: [number, number]) => {
+      let c = false;
+      for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) {
+        const [xa, ya] = poly[a];
+        const [xb, yb] = poly[b];
+        if (ya > y !== yb > y && x < ((xb - xa) * (y - ya)) / (yb - ya) + xa) c = !c;
+      }
+      return c;
+    };
+    const inside = (r: { k: number; x0: number; y0: number; x1: number; y1: number; poly?: [number, number][] }) =>
+      !!box && r.k < k && box.x0 >= r.x0 && box.x1 <= r.x1 && box.y0 >= r.y0 && box.y1 <= r.y1 &&
+      (!r.poly || ([[box.x0, box.y0], [box.x1, box.y0], [box.x1, box.y1], [box.x0, box.y1]] as [number, number][]).every((q) => inPoly(r.poly!, q)));
     const under = box ? [...rects].reverse().find(inside) : undefined;
     const overGrad = box ? [...grads].reverse().find(inside) : undefined;
     // a gradient drawn after the plain rectangle is what lies under the text: its worst colour

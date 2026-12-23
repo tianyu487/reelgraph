@@ -74,7 +74,7 @@ export interface TableSpec {
   size?: number;
   weight?: number;
   headerWeight?: number;
-  family?: 'sans' | 'mono' | 'serif' | 'carlito';
+  family?: 'sans' | 'mono' | 'serif' | 'carlito' | 'sourcesans';
   color?: string;
 }
 
@@ -95,7 +95,7 @@ export interface TableOut {
 export interface TableTextStyle {
   size?: number;
   weight?: number;
-  family?: 'sans' | 'mono' | 'serif' | 'carlito';
+  family?: 'sans' | 'mono' | 'serif' | 'carlito' | 'sourcesans';
   color?: string;
 }
 

@@ -135,12 +135,14 @@ describe('looks and style.defaults', () => {
           a: node({ at: ['20 mm', '20 mm'], text: 'Encoder', width: 22, height: 10, fill: L.palette[0] }),
           b: node({ at: ['70 mm', '20 mm'], text: 'Output $\\hat y$', width: 22, height: 10, fill: L.palette[1] }),
           c: connector({ from: 'a', to: 'b' }),
+          // every fill of the palette, with the look's own text colour
+          ...Object.fromEntries(L.palette.map((p, k) => [`p${k}`, node({ at: [`${14 + k * 17} mm`, '45 mm'], text: 'Text', fill: p })])),
         },
       });
-      seen.add(JSON.stringify(s.items.filter((i) => i.id !== 't').map((i) => [i.fill, i.stroke, i.width, i.text?.family, i.text?.size])));
+      seen.add(JSON.stringify(s.items.filter((i) => ['a', 'b', 'c'].includes(i.id)).map((i) => [i.fill, i.stroke, i.width, i.text?.family, i.text?.size])));
       // the looks own palette is readable with its own text colour
-      const kinds = { a: 'node', b: 'node', c: 'connector' };
-      expect(colourAudit(s, kinds).filter((m) => m.includes('对比度') && !m.includes('4.'))).toEqual([]);
+      const kinds = { a: 'node', b: 'node', c: 'connector', ...Object.fromEntries(L.palette.map((_, k) => [`p${k}`, 'node'])) };
+      expect(colourAudit(s, kinds).filter((m) => m.includes('对比度'))).toEqual([]);
     }
     expect(seen.size).toBe(Object.keys(LOOKS).length);
     expect(() => look('nope')).toThrow('可用');

@@ -10,10 +10,10 @@
  *
  * Loading is async; shaping is synchronous once the characters are loaded.
  */
-import { CARLITO_FAMILY, FIGURE_LATIN_FAMILY, MONO_FAMILY, SANS_FAMILY, SERIF_FAMILY } from '../fonts';
+import { CARLITO_FAMILY, FIGURE_LATIN_FAMILY, MONO_FAMILY, SANS_FAMILY, SERIF_FAMILY, SOURCE_SANS_FAMILY } from '../fonts';
 
 /** The text families of figures. */
-export type TextFamily = 'sans' | 'mono' | 'serif' | 'carlito';
+export type TextFamily = 'sans' | 'mono' | 'serif' | 'carlito' | 'sourcesans';
 import { pathData } from './svgpath';
 
 export interface FaceSource {
@@ -74,19 +74,21 @@ export function setFaceSources(list: FaceSource[]) {
  * The files a figure family draws from, in order: a character comes from the first that has it.
  * sans: Latin, Greek and Cyrillic in Arimo (Arial's widths), the rest (Chinese) in Noto Sans SC;
  * mono: JetBrains Mono, then the same as sans; serif: Source Serif 4, then the same as sans; carlito: Carlito
- * (Calibri's widths, static 400 and 700 files: the nearest weight is used), then the same as sans.
+ * (Calibri's widths, static 400 and 700 files: the nearest weight is used), then the same as sans; sourcesans:
+ * Source Sans 3 (Myriad's sibling, Illustrator's default), then the same as sans.
  */
 const FACE_ORDER: Record<TextFamily, string[]> = {
   sans: [FIGURE_LATIN_FAMILY, SANS_FAMILY],
   mono: [MONO_FAMILY, FIGURE_LATIN_FAMILY, SANS_FAMILY],
   serif: [SERIF_FAMILY, FIGURE_LATIN_FAMILY, SANS_FAMILY],
   carlito: [CARLITO_FAMILY, FIGURE_LATIN_FAMILY, SANS_FAMILY],
+  sourcesans: [SOURCE_SANS_FAMILY, FIGURE_LATIN_FAMILY, SANS_FAMILY],
 };
 
 /** The name a family's text is recorded under (exports name their embedded fonts after it). */
-export const familyName = (family: TextFamily) => (family === 'mono' ? MONO_FAMILY : family === 'serif' ? SERIF_FAMILY : family === 'carlito' ? CARLITO_FAMILY : SANS_FAMILY);
+export const familyName = (family: TextFamily) => (family === 'mono' ? MONO_FAMILY : family === 'serif' ? SERIF_FAMILY : family === 'carlito' ? CARLITO_FAMILY : family === 'sourcesans' ? SOURCE_SANS_FAMILY : SANS_FAMILY);
 /** The family a recorded name stands for. */
-export const familyOf = (name: string): TextFamily => (name === MONO_FAMILY ? 'mono' : name === SERIF_FAMILY ? 'serif' : name === CARLITO_FAMILY ? 'carlito' : 'sans');
+export const familyOf = (name: string): TextFamily => (name === MONO_FAMILY ? 'mono' : name === SERIF_FAMILY ? 'serif' : name === CARLITO_FAMILY ? 'carlito' : name === SOURCE_SANS_FAMILY ? 'sourcesans' : 'sans');
 
 /** The weights loaded for each character: static files come in 400 and 700. */
 const STATIC_WEIGHTS = [400, 700];
@@ -197,7 +199,7 @@ function spaceEm(ch: string, family: TextFamily, italic: boolean, weight: number
   const hit = spaces.get(key);
   if (hit !== undefined) return hit;
   const face = faceOf(family, 0x20, italic, weight);
-  if (!face || !loaded.has(face)) return WHITESPACE[ch] * (family === 'mono' ? 0.6 : family === 'serif' ? 0.23 : family === 'carlito' ? 0.226 : 569 / 2048);
+  if (!face || !loaded.has(face)) return WHITESPACE[ch] * (family === 'mono' ? 0.6 : family === 'serif' ? 0.23 : family === 'carlito' ? 0.226 : family === 'sourcesans' ? 0.2 : 569 / 2048);
   const font = instance(face, weight);
   const own = font.layout(ch);
   const word = font.layout(' ').positions[0].xAdvance / font.unitsPerEm;

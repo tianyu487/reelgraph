@@ -193,10 +193,10 @@ describe('groups and braces', () => {
 
 describe('blocks, stacks, highlights', () => {
   it('node depth: top and right faces behind, square corners, the reach up and right by depth / √2', async () => {
-    const s = await build({ objects: { n: node({ frame: 's', at: [30, 30], text: 'C×H×W', width: 12, height: 10, depth: 4, fill: '#D5EBD0' }) } });
+    const s = await build({ objects: { n: node({ frame: 's', at: [30, 30], text: 'C×H×W', width: 13, height: 10, depth: 4, fill: '#D5EBD0' }) } });
     const faces = s.items.filter((i) => i.id === 'n' && i.d && !i.text);
     expect(faces.length).toBe(3);
-    expect(s.boxes.n.x1).toBeCloseTo(36 + 4 * Math.SQRT1_2 + 0.5 * PT / 2, 3);
+    expect(s.boxes.n.x1).toBeCloseTo(36.5 + 4 * Math.SQRT1_2 + 0.5 * PT / 2, 3);
   });
   it('tokens stack: copies behind; matrix depth and highlight', async () => {
     const s = await build({

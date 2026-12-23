@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { arrange, buildFigure, compileDiagram, connector, diagram, ellipse, frame, group, icon, image, label, look, markFaceSourcesSet, node, prepareDiagram, setFaceSources, type DiagramAsset } from '../src/core/diagram';
-import { groupOverlaps, styleNotes } from '../src/core/diagram/audit';
+import { arrange, buildFigure, compileDiagram, connector, diagram, ellipse, frame, group, icon, image, label, look, LOOKS, markFaceSourcesSet, node, prepareDiagram, setFaceSources, tokens, type DiagramAsset } from '../src/core/diagram';
+import { colourAudit, groupOverlaps, styleNotes } from '../src/core/diagram/audit';
 import { mathOf } from '../src/core/diagram/build';
 import { faceOf, shapeText } from '../src/core/diagram/text';
 import { nodeFaceSources } from '../src/core/diagram/fonts-node';
@@ -50,8 +50,11 @@ describe('Carlito', () => {
     expect(faceOf('carlito', '编'.codePointAt(0)!)!.family).toBe('Noto Sans SC Variable');
   });
 
-  it('formulas in Carlito figures are TeX; the office look uses Carlito', () => {
-    expect(mathOf({ family: 'carlito' })).toBe('tex');
+  it("formulas in Carlito figures are set in Carlito's italic; the office look uses Carlito", async () => {
+    expect(mathOf({ family: 'carlito' })).toBe('sans');
+    const { s } = await build({ style: { family: 'carlito' }, objects: { a: label({ at: ['5 mm', '10 mm'], text: 'Video $S_L$' }) } });
+    const runs = s.items.filter((i) => i.id === 'a' && i.text).map((i) => [i.text!.content, i.text!.family, !!i.text!.italic]);
+    expect(runs).toContainEqual(['S', 'Carlito', true]);
     expect(look('office').style.family).toBe('carlito');
   });
 });
@@ -127,5 +130,79 @@ describe('builder bugs', () => {
     const errors = compile({ frames: F, objects: { a: node({ text: 'A' }), b: node({ text: 'B' }), in1: arrange({ items: ['a', 'b'], at: [3, 18] as never }) } }).errors.join('\n');
     expect(errors).toContain('objects.in1.at[0]');
     expect(errors).not.toContain('·at');
+  });
+});
+
+describe('fifth round', () => {
+  const errs = async (objects: DiagramAsset['objects'], extra: Partial<DiagramAsset> = {}) => {
+    const c = compile({ objects, ...extra });
+    if (c.errors.length) return c.errors.join('\n');
+    await prepareDiagram(c);
+    return buildFigure(c).errors.join('\n');
+  };
+
+  it('a fixed-width node whose text comes within 0.4 mm of its outline is refused', async () => {
+    const tw = (await build({ objects: { a: node({ at: ['30 mm', '20 mm'], text: 'Graph neural network', size: 8 }) } })).s.texts!.find((t) => t.id === 'a')!;
+    const w = tw.box.x1 - tw.box.x0;
+    expect(await errs({ a: node({ at: ['30 mm', '20 mm'], text: 'Graph neural network', size: 8, width: w + 0.5 }) })).toContain('看起来像溢出');
+    expect(await errs({ a: node({ at: ['30 mm', '20 mm'], text: 'Graph neural network', size: 8, width: w + 1.3 }) })).toBe('');
+    // sized to its text (no width): the padding keeps it off the edge already
+    expect(await errs({ a: node({ at: ['30 mm', '20 mm'], text: 'Graph neural network', size: 8 }) })).toBe('');
+  });
+
+  it('white text on a filled trapezoid is read against the fill; a fan-in draws one head; the ellipsis stays visible', async () => {
+    const { s } = await build({ style: look('office').style, objects: { g: node({ at: ['30 mm', '20 mm'], text: 'G', shape: 'trapezoid', fill: '#2f5597', color: '#ffffff', width: 14, height: 12 }) } });
+    expect(colourAudit(s, { g: 'node' })).toEqual([]);
+    for (const route of ['curve', 'elbow'] as const) {
+      const { s: f } = await build({
+        objects: {
+          t1: node({ at: ['20 mm', '20 mm'], text: 'tools' }), q1: node({ at: ['20 mm', '35 mm'], text: 'state' }), i1: node({ at: ['20 mm', '50 mm'], text: 'prompt' }),
+          r1: icon({ icon: 'robot', at: ['60 mm', '35 mm'], width: 8 }), k: connector({ from: ['t1', 'q1', 'i1'], to: 'r1', route }),
+        },
+      });
+      const heads = f.items.filter((i) => i.id === 'k' && i.fill && i.fill !== 'none');
+      expect(heads.length).toBe(1);
+      // pointing straight in (the middle branch)
+      expect(heads[0].d).toBe('M56 35L54.4 35.512L54.4 34.488Z');
+    }
+    const { s: t } = await build({ objects: { t: tokens({ at: ['10 mm', '10 mm'], count: 6, text: 'x', ellipsis: 3, fill: '#2f5597', color: '#ffffff' }) } });
+    expect(t.items.find((i) => i.id === 't' && i.text?.content === '⋯')!.fill).toBe('#333333');
+  });
+
+  it("over/under at a height of one's own (level)", async () => {
+    const objects = {
+      a: node({ at: ['20 mm', '50 mm'], text: 'A' }), b: node({ at: ['90 mm', '50 mm'], text: 'B' }),
+      m: node({ at: ['55 mm', '50 mm'], text: 'M' }), top: node({ at: ['55 mm', '20 mm'], text: 'upper row', width: 80 }),
+    };
+    const { s } = await build({ objects: { ...objects, k: connector({ from: 'a', to: 'b', route: 'over', level: 'm.top + 3 mm' }) } });
+    // the run along the top is at the level
+    const line = s.items.filter((i) => i.id === 'k' && i.d).map((i) => i.d).join(' ');
+    const ys = [...line.matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].map((m) => Number(m[2]));
+    expect(Math.min(...ys)).toBeCloseTo(s.boxes.m.y0 + (0.5 * 25.4) / 72 / 2 - 3, 3); // m's top outline, 3 mm up
+    expect(await errs({ ...objects, k: connector({ from: 'a', to: 'b', route: 'over', level: 'm.bottom - 3 mm' }) })).toContain('上边之上');
+    expect(await errs({ ...objects, k: connector({ from: 'a', to: 'b', level: 'm.top' }) })).toContain("route: 'over'");
+  });
+
+  it('look palettes pass the contrast screen with white text', () => {
+    const lum = (h: string) => {
+      const c = [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255).map((u) => (u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    };
+    for (const h of LOOKS.office.palette) expect(1.05 / (lum(h) + 0.05)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('Source Sans 3', () => {
+  it("sets text in Source Sans 3 with its italic; formulas in its italic; the bands and sketch looks use it", async () => {
+    const { s } = await build({ style: { family: 'sourcesans' }, objects: { a: label({ at: ['5 mm', '10 mm'], text: 'Encoder <i>x</i> $S_L$', size: 9 }) } });
+    const runs = s.items.filter((i) => i.id === 'a' && i.text).map((i) => [i.text!.content, i.text!.family, !!i.text!.italic]);
+    expect(runs[0][1]).toBe('Source Sans 3 Variable');
+    expect(runs).toContainEqual(['S', 'Source Sans 3 Variable', true]);
+    const sz = 9 * (25.4 / 72);
+    const w = shapeText('Encoder', { family: 'sourcesans', weight: 400, size: sz }).width;
+    expect(Math.abs(w - shapeText('Encoder', { family: 'sans', weight: 400, size: sz }).width)).toBeGreaterThan(0.2);
+    expect(faceOf('sourcesans', '编'.codePointAt(0)!)!.family).toBe('Noto Sans SC Variable');
+    expect(look('bands').style.family).toBe('sourcesans');
+    expect(look('sketch').style.family).toBe('sourcesans');
   });
 });

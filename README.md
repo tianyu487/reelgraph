@@ -571,7 +571,7 @@ plot 坐标系里的 `line` 端点出框会报错（`clip: true` 裁到框内）
 
 方法总览图不要都画成一个样子：`look('latex')`、`'office'`、`'bold'`、`'blocks'`、`'bands'`、`'mono'`、`'sketch'` 各是一套画法
 （字体、字号、线宽、框形、配色），按论文领域选一套写进 `style`，填充色取它的 `palette`；`style.defaults` 可再按对象类型改默认值。
-`style: { family: 'serif' }` 用衬线字体（Source Serif 4），`'carlito'` 用与 Calibri 等宽的 Carlito（公式都用 TeX）。
+`style: { family: 'serif' }` 用衬线字体（Source Serif 4，公式用 TeX），`'carlito'` 用与 Calibri 等宽的 Carlito，`'sourcesans'` 用 Source Sans 3（与 Illustrator 默认的 Myriad 同类），后两者的公式用各自的斜体。
 流程图里的照片、视频帧、渲染图放进节点：`node({ image: '名字', width })`；还没有图时用 `placeholder: 'photo'` 占位，`check` 会提醒替换。`stages` 在最底层按阶段铺整列底色并在底部写段名，
 可替代虚线分组框。`check` 会提示图里像生成图的地方：图内署名、说明短句过多、虚线框过多、字号没有层次。
 

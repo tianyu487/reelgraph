@@ -190,7 +190,9 @@ icons (`builtinIcon(name, color, fill)`), and `styleNotes` in `audit.ts` (credit
 dashed group frames, flat or small text in method schematics). Carlito (`'carlito'`, static files: `FaceSource.weight`, `faceOf(…, weight)` picks the
 nearest; `fontFaceRules` embeds such files whole) and node `image`/`placeholder` (cover crop in the node's draw) are tested
 in `tests/diagram-gaps5.test.ts` with the connector check on touching boxes, `groupOverlaps` on ellipses and circles
-(`ROUND_SHAPES`), the `{{ }}` hint and arrangement `at` messages.
+(`ROUND_SHAPES`), the `{{ }}` hint and arrangement `at` messages; the fifth round (Source Sans 3 `'sourcesans'`, the
+0.4 mm text margin of fixed-width nodes, connector `level`, one head where fan branches meet, polygon fills in
+`colourAudit`, the token ellipsis colour, look palettes against the contrast screen) is in the same file.
 
 ## Final round (0.7.0) pieces
 

@@ -378,7 +378,7 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   way —, else turns twice, `via: 0.3` of the way; 'c.right' to 'd.right' loops out), 'corner' (one bend into
   the target's top or bottom), 'curve' (an S-curve out of the facing sides, or `bend: 5` mm for one bow), 'over' /
   'under' (a skip or residual connection out of the tops, `clearance` mm above every box in its way, into the other's
-  top; a panel holding both ends is not in the way), 'auto' (square turns round every box drawn before it, `margin` mm
+  top; a panel holding both ends is not in the way; `level: 'aux.top + 2 mm'` runs it at that height instead), 'auto' (square turns round every box drawn before it, `margin` mm
   off them (default 2), with as few bends as it can and a lane of its own beside earlier connectors: for crowded
   figures, instead of hand-written polylines). `to: ['e1', 'e2', 'e3']` fans out from one trunk, elbowed by
   default, splitting `via` of the way, towards where the targets all lie (or `from: [...]` fans in); entries may be
@@ -525,8 +525,10 @@ More complete examples (maps, 3-D, multi-panel, tables): https://github.com/tian
   Colour is a suggestion (`（建议）` warnings): text contrast below 4.5:1, and data series that differ only
   by colour but look alike in grayscale or for red–green colour-blind readers (give one a dash or marker).
 - Figure text is Arimo (Arial's metrics) with Noto Sans SC for Chinese; the PDF embeds both and keeps text as text.
-  `style: { family: 'serif' }` (or `family: 'serif'` on one object) sets text in Source Serif 4, `'carlito'` in Carlito
-  (Calibri's widths, PowerPoint's default); both set formulas in TeX.
+  `style: { family: 'serif' }` (or `family: 'serif'` on one object) sets text in Source Serif 4 (formulas in TeX),
+  `'carlito'` in Carlito (Calibri's widths, PowerPoint's default), `'sourcesans'` in Source Sans 3 (Myriad's sibling,
+  Illustrator's default); those two set formulas in their own italic. A node of a given `width` must keep its text 0.4 mm
+  off the outline (else `check` fails: it would look like overflow).
 - Method figures should not all look alike: start from a look that suits the field, `look('latex' | 'office' | 'bold' |
   'blocks' | 'bands' | 'mono' | 'sketch' | 'plain')` from 'reelgraph/diagram' (`style: L.style`, fills from `L.palette`);
   `style.defaults: { node: { lineWidth: 1 }, connector: { width: 1.2 } }` sets defaults per object type.

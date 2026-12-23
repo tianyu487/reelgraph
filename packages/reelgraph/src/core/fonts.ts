@@ -20,6 +20,8 @@ export const FIGURE_LATIN_FAMILY = 'Arimo Variable';
 export const SERIF_FAMILY = 'Source Serif 4 Variable';
 /** Office-style sans text (`style.family: 'carlito'`): Carlito, with Calibri's widths (Office's default font since 2007). Static 400 and 700 files. */
 export const CARLITO_FAMILY = 'Carlito';
+/** Adobe-style sans text (`style.family: 'sourcesans'`): Source Sans 3, a sibling of Myriad, Illustrator's default font. */
+export const SOURCE_SANS_FAMILY = 'Source Sans 3 Variable';
 
 export const fonts = {
   sans: `"${SANS_FAMILY}", sans-serif`,

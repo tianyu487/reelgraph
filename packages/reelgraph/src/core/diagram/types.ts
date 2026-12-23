@@ -88,7 +88,7 @@ export interface TextStyle {
   /** Font size in pt. */
   size?: number;
   weight?: number;
-  family?: 'sans' | 'mono' | 'serif' | 'carlito';
+  family?: 'sans' | 'mono' | 'serif' | 'carlito' | 'sourcesans';
   color?: string;
   /** Which point of the text sits at `at`. */
   anchor?: 'start' | 'middle' | 'end';
@@ -885,6 +885,8 @@ export type Shape =
       text?: string;
       bend?: number;
       clearance?: number;
+      /** 'over' / 'under' at this height (a point or anchor, e.g. 'aux.top + 2 mm': 2 mm above aux; its y) instead of clearing all between. */
+      level?: Point;
       /**
        * Moved sideways by `shift` mm, to the right of its direction for a positive shift (as seen on the page): two
        * connectors between the same boxes, one each way, with the same shift run side by side. For a straight
@@ -1232,12 +1234,13 @@ export interface DiagramAsset {
    * for the subset sansmath.ts covers (letters, Greek, scripts, operators); anything else falls back to TeX.
    * 'tex': always TeX (New Computer Modern), to match a LaTeX manuscript (the default when `family` is 'serif').
    * `family`: the text font of every object that names none: 'sans' (Arimo, default), 'serif' (Source Serif 4) or
-   *   'carlito' (Calibri's widths: PowerPoint's and Word's default text).
+   *   'carlito' (Calibri's widths: PowerPoint's and Word's default text) or 'sourcesans' (Source Sans 3, Myriad's sibling:
+   *   Illustrator's default).
    */
   style?: Style & {
     textSize?: number;
     math?: 'sans' | 'tex';
-    family?: 'sans' | 'serif' | 'carlito';
+    family?: 'sans' | 'serif' | 'carlito' | 'sourcesans';
     /** Defaults per object type, under each object's own fields: `{ node: { lineWidth: 0.6 }, connector: { width: 1 } }` (looks.ts). */
     defaults?: Partial<Record<string, Record<string, unknown>>>;
   };

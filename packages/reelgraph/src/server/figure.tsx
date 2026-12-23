@@ -42,7 +42,7 @@ export interface Figure {
 }
 
 /** The family name a static subset is installed under: one per bundled family and weight. */
-const staticName = (family: string, weight: number, italic = false) => `ReelGraph ${family.includes('Mono') ? 'Mono' : family.includes('Serif') ? 'Serif' : family.includes('Carlito') ? 'Carlito' : 'Sans'} ${weight}${italic ? ' Italic' : ''}`;
+const staticName = (family: string, weight: number, italic = false) => `ReelGraph ${family.includes('Mono') ? 'Mono' : family.includes('Serif') ? 'Serif' : family.includes('Carlito') ? 'Carlito' : family.includes('Source Sans') ? 'SourceSans' : 'Sans'} ${weight}${italic ? ' Italic' : ''}`;
 
 /**
  * @font-face rules for the text of a scene: for every font file and weight used,

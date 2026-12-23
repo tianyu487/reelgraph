@@ -262,7 +262,7 @@ function needs(c: CompiledDiagram) {
   const families = new Set<TextFamily>(['sans', c.asset.style?.family ?? 'sans']);
   for (const o of Object.values(c.asset.objects ?? {})) {
     const f = (o as TextStyle).family;
-    if (f === 'mono' || f === 'serif' || f === 'carlito') families.add(f);
+    if (f && f !== 'sans') families.add(f);
   }
   return { chars, italic, families: [...families] };
 }

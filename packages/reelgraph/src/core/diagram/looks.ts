@@ -52,7 +52,7 @@ export const LOOKS: Record<string, Look> = {
         group: { radius: 0, stroke: '#a5a5a5', width: 1, dash: false },
       },
     },
-    palette: ['#2f5597', '#c55a11', '#548235', '#1f4e79', '#7030a0'],
+    palette: ['#2f5597', '#b4500f', '#4e7a31', '#1f4e79', '#7030a0'],
   },
   bold: {
     about: 'large bold labels, soft rounded boxes without outlines, saturated accents, thick coloured curves; talk-style ICML/NeurIPS figure 1s',
@@ -77,11 +77,12 @@ export const LOOKS: Record<string, Look> = {
         group: { radius: 0, stroke: '#000000', width: 0.8 },
       },
     },
-    palette: ['#3b6fc4', '#f4b183', '#a9d18e', '#ffd966', '#c55a11', '#7f6000'],
+    palette: ['#5b8bd6', '#f4b183', '#a9d18e', '#ffd966', '#e0803a', '#c9a227'],
   },
   bands: {
-    about: 'tinted stage bands behind the figure (stages) named in bold at the foot, grey rounded boxes with dark outlines; bioinformatics and agent papers',
+    about: 'Source Sans text, tinted stage bands behind the figure (stages) named in bold at the foot, grey rounded boxes with dark outlines; bioinformatics and agent papers drawn in Illustrator',
     style: {
+      family: 'sourcesans',
       textSize: 8,
       defaults: {
         node: { shape: 'round', fill: '#f2f2f2', stroke: '#404040', lineWidth: 0.8 },
@@ -101,11 +102,12 @@ export const LOOKS: Record<string, Look> = {
         group: { radius: 0, stroke: '#7f7f7f', width: 0.5 },
       },
     },
-    palette: ['#ffffff', '#e6e6e6', '#bfbfbf', '#8c8c8c', '#c0392b'],
+    palette: ['#ffffff', '#e6e6e6', '#bfbfbf', '#8c8c8c', '#e06055'],
   },
   sketch: {
-    about: 'Helvetica-like text, light fills with dark grey outlines, solid light group panels, curved arrows (route curve on the connectors that bow); figures drawn in Figma or draw.io',
+    about: 'Source Sans text, light fills with dark grey outlines, solid light group panels, curved arrows (route curve on the connectors that bow); figures drawn in Illustrator, Figma or draw.io',
     style: {
+      family: 'sourcesans',
       textSize: 8,
       defaults: {
         node: { shape: 'round', lineWidth: 0.8, stroke: '#4d4d4d' },

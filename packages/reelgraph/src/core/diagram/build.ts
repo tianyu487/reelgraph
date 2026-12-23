@@ -292,8 +292,8 @@ export interface CheckResult {
   margin?: number;
 }
 
-/** How `$…$` is set: style.math, else TeX for serif and Carlito figures (Arimo's italic would not match), else the text font. */
-export const mathOf = (style?: { math?: 'sans' | 'tex'; family?: 'sans' | 'serif' | 'carlito' }): 'sans' | 'tex' => style?.math ?? (style?.family === 'serif' || style?.family === 'carlito' ? 'tex' : 'sans');
+/** How `$…$` is set: style.math, else TeX for serif figures (a LaTeX look), else in the text font (Arimo, Carlito: its italic). */
+export const mathOf = (style?: { math?: 'sans' | 'tex'; family?: 'sans' | 'serif' | 'carlito' | 'sourcesans' }): 'sans' | 'tex' => style?.math ?? (style?.family === 'serif' ? 'tex' : 'sans');
 
 export interface Scene {
   width: number;
@@ -5105,6 +5105,10 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
             if (shape === 'circle' && (o.width === undefined) !== (o.height === undefined)) W = H = o.width ?? o.height!;
             const room = shape === 'trapezoid' ? (sideways ? [W, H * narrow] : [W * narrow, H]) : shape === 'arrow' ? [W - head, H * 0.7] : shape === 'cylinder' ? [W, H - 2 * cap] : [W, H];
             if (room[0] < tw - 1e-9 || room[1] < th - 1e-9) throw new Error(`${path}：文字（${n(tw)} × ${n(th)} mm）放不进 ${n(W)} × ${n(H)} mm 的框`);
+            // a box of a given width: the text keeps off its outline (0.4 mm beyond half the line), or it reads as overflowing
+            const edge = 0.4 + (st.width ?? 0) / 2;
+            if (o.width !== undefined && !o.wrap && tw > 0 && room[0] < tw + 2 * edge - 1e-9)
+              throw new Error(`${path}：文字宽 ${n(tw)} mm，离 ${n(W)} mm 宽的框边不到 ${n(edge)} mm，看起来像溢出：把 width 加到 ${n(W + tw + 2 * edge - room[0])} mm 以上，或缩短、换行（'\\n'）`);
             let cx: number;
             let cy: number;
             if (at) {
@@ -5278,6 +5282,14 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         // a row skips with ⋯, a column with ⋮ (its font is loaded with the rest)
         const skipMark = o.dir === 'column' ? '⋮' : '⋯';
         if (skipAt !== undefined) textOf(`${path}.ellipsis`, skipMark);
+        // the mark sits on the page between boxes, not on a fill: white token text would vanish there
+        const light = (c: string | undefined) => {
+          const h = c && colour(c);
+          if (!h || !/^#[0-9a-f]{6}$/i.test(h)) return false;
+          const [r, g, b] = [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255).map((u) => (u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6;
+        };
+        const skipStyle = light(o.color) ? { ...o, color: typeof o.stroke === 'string' && !light(o.stroke) ? o.stroke : '#333333' } : o;
         if (o.box !== undefined && !(Array.isArray(o.box) && o.box.length === 2 && o.box.every((x) => typeof x === 'number' && x > 0))) err(`${path}.box`, 'box 写格子的 [宽, 高]（mm，正数）');
         const tst = { ...st, fill: 'none' };
         const tStack = o.stack ?? 1;
@@ -5331,7 +5343,7 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                 out.extend([F.reach], (st.width ?? 0) / 2);
               }
               if (k === skipAt) {
-                drawText(skipMark, v, [cx, cy], o, out, { anchor: 'middle', baseline: 'middle' });
+                drawText(skipMark, v, [cx, cy], skipStyle, out, { anchor: 'middle', baseline: 'middle' });
               } else {
                 const d = r > 0
                   ? `M${n(bx + r)} ${n(by)}H${n(bx + W - r)}A${n(r)} ${n(r)} 0 0 1 ${n(bx + W)} ${n(by + r)}V${n(by + H - r)}A${n(r)} ${n(r)} 0 0 1 ${n(bx + W - r)} ${n(by + H)}H${n(bx + r)}A${n(r)} ${n(r)} 0 0 1 ${n(bx)} ${n(by + H - r)}V${n(by + r)}A${n(r)} ${n(r)} 0 0 1 ${n(bx + r)} ${n(by)}Z`
@@ -5657,6 +5669,10 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
         if (bend !== undefined && !(typeof bend === 'number' && Number.isFinite(bend))) err(`${path}.bend`, 'bend 写一个数（mm，曲线偏离直线的距离，正数向前进方向的左边）');
         if (bend !== undefined && route !== 'curve') err(`${path}.bend`, "bend 只和 route: 'curve' 一起用");
         const clearance = o.clearance ?? 3;
+        // over/under at a height of one's own (a point or anchor: its y), instead of clearing everything between
+        const levelAt = o.level !== undefined ? point(`${path}.level`, o.level, f, deps) : null;
+        if (o.level !== undefined && route !== 'over' && route !== 'under') err(`${path}.level`, "level（跳连横段的高度）只和 route: 'over' 或 'under' 一起用");
+        if (o.level !== undefined && o.clearance !== undefined) err(`${path}.level`, 'level 和 clearance 只写一个');
         if (!(typeof clearance === 'number' && clearance >= 0)) err(`${path}.clearance`, 'clearance 写不小于 0 的数（mm）');
         if (o.clearance !== undefined && route !== 'over' && route !== 'under') err(`${path}.clearance`, "clearance 只和 route: 'over' / 'under' 一起用");
         const shift = o.shift ?? 0;
@@ -5808,7 +5824,16 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                 const r = As.length > 1 ? [...r0].reverse() : r0;
                 // an elbow's branches share the trunk, whose head is drawn once; straight and curved branches each
                 // meet the one box at their own point and each get a head
-                const once = route === 'elbow' ? k === 0 : true;
+                // branches meeting the one box at one point (a curve's facing side): one head there, on the straightest
+                const at = (q: [number, number][]) => q[0]; // every route starts on the one box
+                const crowd = routes.map((q, j) => j).filter((j) => Math.hypot(at(routes[j])[0] - at(r0)[0], at(routes[j])[1] - at(r0)[1]) < 1.5);
+                const off = (j: number) => {
+                  const g = others[j];
+                  const [ux, uy] = [g.c[0] - one.c[0], g.c[1] - one.c[1]];
+                  return Math.abs(ux) >= Math.abs(uy) ? Math.abs(uy) : Math.abs(ux);
+                };
+                const lead = crowd.reduce((m, j) => (off(j) < off(m) - 1e-9 ? j : m), crowd[0]);
+                const once = route === 'elbow' ? k === 0 : lead === k;
                 const headAtEnd = As.length > 1 ? (arrow === 'end' || arrow === 'both') && once : arrow === 'end' || arrow === 'both';
                 const headAtStart = As.length > 1 ? arrow === 'start' || arrow === 'both' : (arrow === 'start' || arrow === 'both') && once;
                 strokeRoute(r, headAtStart, headAtEnd, w, out, cst);
@@ -5950,7 +5975,12 @@ function compileAsset(input: DiagramAsset): CompiledDiagram {
                 })
                 .map(([, bx]) => bx);
               let y = level + (up ? -clearance : clearance);
-              for (let moved = true, k = 0; moved && k < 50; k++) {
+              const fixed = levelAt ? levelAt(v, an)[1] : null;
+              if (fixed !== null) {
+                if (up ? fixed > level - 0.5 : fixed < level + 0.5) throw new Error(`${path}：level 的高度（y = ${n(fixed)} mm）要在两端框的${up ? '上' : '下'}边之${up ? '上' : '下'}`);
+                y = fixed;
+              }
+              for (let moved = fixed === null, k = 0; moved && k < 50; k++) {
                 moved = false;
                 for (const bx of blocks)
                   if (bx.y0 - clearance < y && y < bx.y1 + clearance) {

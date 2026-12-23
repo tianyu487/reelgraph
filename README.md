@@ -1,150 +1,152 @@
 # ReelGraph
 
+**English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md)
+
 [![CI](https://github.com/tianyu487/reelgraph/actions/workflows/ci.yml/badge.svg)](https://github.com/tianyu487/reelgraph/actions/workflows/ci.yml)
 
-**用代码写视频，在画布上调整，两边互不覆盖。**
+**Write videos in code, adjust them on a canvas, and neither side overwrites the other.**
 
-ReelGraph 是一个开源的 code-to-video 编辑器：画面组件和时间轴仍然写在代码里（由你或 AI 编写），
-同时提供一张可以自由摆放文本、图片、视频、音频、字幕、组件节点的画布。在画布上拖一下位置、改一句文案、调一段时长，
-不需要回去重写提示词，也不会在下一次重新生成代码时丢失。
+ReelGraph is an open-source code-to-video editor: visual components and the timeline are still written in code (by you or by AI),
+and on top of that there is a canvas where you can freely place text, images, videos, audio, subtitles and component nodes. Drag something to a new position, change a line of copy or adjust a duration on the canvas,
+without going back to rewrite the prompt, and without losing it the next time the code is regenerated.
 
-> 工作名，欢迎改名。当前版本 0.7：核心链路已可用，更新内容见 [CHANGELOG.md](CHANGELOG.md)，见文末「当前限制」。
+> Current version 0.8: both the video-editing and the paper-figure pipelines are usable. See [CHANGELOG.md](CHANGELOG.md) (in Chinese) for what changed, and "Current limitations" at the end for what is not implemented yet.
 
-![流程画布](docs/flow.png)
+![Flow canvas](docs/flow.png)
 
-## 它解决什么问题
+## What problem it solves
 
-程序化渲染（Remotion、Motion Canvas 这一类）的画面由代码精确决定，适合让 AI 生成，但想把标题往右挪
-40 像素，只能改代码，或者改提示词再生成一遍，而重新生成往往连带改掉别的地方。
+In programmatic rendering (Remotion, Motion Canvas and the like), the picture is determined precisely by code, which suits AI generation. But if you want to move a title 40
+pixels to the right, you can only edit the code, or change the prompt and generate again, and regenerating often changes other things along with it.
 
-节点画布（LibTV 这一类）让你亲手搭流程、随手调整，但底层是 AI 生成画面，每次结果不完全可控。
+Node canvases (LibTV and the like) let you build the flow by hand and adjust as you go, but underneath it is AI generating the picture, and the result is never fully under control.
 
-ReelGraph 把两者接在一起：**渲染仍是程序化的、逐帧确定的；调整是手动的、所见即所得的。**
+ReelGraph connects the two: **rendering stays programmatic and deterministic frame by frame; adjustment is manual and WYSIWYG.**
 
-## 核心设计：代码层 + 画布层
+## Core design: code layer + canvas layer
 
 ```
-video.tsx          ─┐  代码层：组件、素材、场景、时间轴。可以随时整份重写
+video.tsx          ─┐  Code layer: components, assets, scenes, timeline. Can be rewritten wholesale at any time
 components/        ─┘
                               ╲
-                               合并（按元素 id，逐字段）  ──▶  预览 / 导出 MP4
+                               merge (by element id, field by field)  ──▶  preview / export MP4
                               ╱
-canvas.json        ───  画布层：只记录你手动改过的字段
+canvas.json        ───  Canvas layer: records only the fields you changed by hand
 ```
 
-画布层是一份针对代码层的 [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396)。
-你把标题拖到新位置，`canvas.json` 里只多出这几行：
+The canvas layer is a [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396) against the code layer.
+When you drag the title to a new position, `canvas.json` gains only these lines:
 
 ```json
 { "scenes": { "intro": { "layers": { "title": { "x": 180, "y": 260 } } } } }
 ```
 
-由此得到几条可预期的规则：
+This gives a few predictable rules:
 
-| 情况 | 结果 |
+| Situation | Result |
 | --- | --- |
-| 代码重写了，某个字段你手动改过，代码里的值没变 | 保留你的值 |
-| 代码改了某个你手动调过的值（例如 AI 把振幅从 3 cm 改成 4 cm，而你手动设成了 2.5 cm） | 编辑器提示「保留哪一个？」，选之前画面继续用你的值 |
-| 代码重写了，某个字段你没碰过 | 跟随新代码 |
-| 你在画布上新增了节点、图层、场景 | 完整存在画布层里，不受代码重写影响 |
-| 代码删掉了一个你调整过的元素 | 这些调整被「搁置」并提示你，不影响成片；元素以原 id 回来时自动恢复 |
-| 想放弃某处调整 | 属性面板里点字段旁的 ↺，或在「调整记录」里逐条还原 |
+| The code was rewritten; you changed a field by hand and the code's value did not change | Your value is kept |
+| The code changed a value you adjusted by hand (e.g. the AI changed the amplitude from 3 cm to 4 cm, while you had set it to 2.5 cm) | The editor asks "Which one should stay?"; until you choose, the picture keeps using your value |
+| The code was rewritten and you never touched a field | It follows the new code |
+| You added nodes, layers or scenes on the canvas | They live entirely in the canvas layer and are unaffected by code rewrites |
+| The code deleted an element you had adjusted | Those adjustments are "set aside" and you are told; they do not affect the video, and they come back automatically when the element returns with its old id |
+| You want to drop an adjustment | Click ↺ next to the field in the properties panel, or revert it entry by entry in "Edits" |
 
-为了能发现「代码改了你调过的值」，`canvas.json` 还会记下每处手动调整当时代码里的值（`$codeAtEdit`），
-这只是记录，不影响画面。
+So that it can notice "the code changed a value you adjusted", `canvas.json` also records, for each manual adjustment, the value the code had at that moment (`$codeAtEdit`).
+This is only a record and does not affect the picture.
 
-所以唯一的约定是：**代码里元素的 id 保持稳定。**
+So the only convention is: **keep the ids of elements in the code stable.**
 
-## 快速开始
+## Quick start
 
-需要 Node.js 20.19+ 或 22.12+。导出 MP4 还需要本机装有 Chrome（或 Chromium / Edge）和 FFmpeg。
+Requires Node.js 20.19+ or 22.12+. Exporting MP4 also requires Chrome (or Chromium / Edge) and FFmpeg installed on the machine.
 
-新建一个视频项目：
+Create a new video project:
 
 ```bash
 npm create reelgraph@latest my-video
 cd my-video
 npm install
-npm run dev        # 打开编辑器，默认 http://localhost:5173
+npm run dev        # opens the editor, by default at http://localhost:5173
 ```
 
-> 两个包还没有发布到 npm。发布之前，请按下文「参与开发」从源码运行，
-> 或用 `npm pack` 打出的包新建项目（见 `.github/workflows/ci.yml` 里的 scaffold 任务）。
+> Both packages are published on npm from 0.8.0. If npm does not find them yet, run from source as described in "Contributing" below,
+> or create a project from packages built with `npm pack` (see the scaffold job in `.github/workflows/ci.yml`).
 
-项目文件夹里只有你自己的东西：
+The project folder contains only your own things:
 
 ```
 my-video/
-  video.tsx       代码层入口
-  components/     代码组件
-  assets/         图片、视频、音频、字幕文件（按需建）
-  canvas.json     画布层（编辑器自动写入，建议纳入版本管理）
-  AGENTS.md       给 AI 编程助手的项目规则
-  package.json    依赖 reelgraph；升级编辑器只要升级这个依赖
+  video.tsx       code layer entry point
+  components/     code components
+  assets/         images, videos, audio, subtitle files (create as needed)
+  canvas.json     canvas layer (written by the editor; worth keeping under version control)
+  AGENTS.md       project rules for AI coding assistants
+  package.json    depends on reelgraph; upgrading the editor means upgrading this dependency
 ```
 
-项目里可用的命令：
+Commands available in the project:
 
 ```bash
-npm run dev        # 打开编辑器
-npm run render     # 导出 out/video.mp4 和 out/video.srt（也可以在编辑器里点「导出 MP4」）
-npm run bake       # 把画布上的手动调整写回 video.tsx（见下文「固化」）
-npm run check      # 检查项目：每个场景都能画出来，图示的检查全部通过（AI 改完代码后运行）
-npm run build      # 打包成单个 HTML 的在线演示（无本地读写，调整存在浏览器里）
+npm run dev        # open the editor
+npm run render     # export out/video.mp4 and out/video.srt (or click "Export MP4" in the editor)
+npm run bake       # write manual canvas adjustments back into video.tsx (see "Baking" below)
+npm run check      # check the project: every scene can be drawn and every diagram check passes (run after AI edits the code)
+npm run build      # build an online demo as a single HTML file (no local file access; adjustments are kept in the browser)
 npm run typecheck
 ```
 
-它们都是 `reelgraph` 命令的简写，也可以直接运行 `npx reelgraph <命令>`，
-用 `--project <目录>` 指定别的项目文件夹，`npx reelgraph --help` 查看全部选项。
-`render` 的参数：`--out 路径`、`--scale 2`（两倍分辨率）、`--crf 18`（画质，越小越好）。
-导出几帧图片（封面、预览图）：`npx reelgraph still --frames 0,90,300`，图片写到 `stills/`。
-找不到浏览器或 FFmpeg 时，用环境变量 `CHROME_PATH`、`FFMPEG_PATH` 指定。
+They are all shorthands for the `reelgraph` command; you can also run `npx reelgraph <command>` directly,
+use `--project <dir>` to point at another project folder, and `npx reelgraph --help` to see all options.
+Options for `render`: `--out path`, `--scale 2` (double resolution), `--crf 18` (quality; lower is better).
+To export a few frames as images (cover, preview images): `npx reelgraph still --frames 0,90,300`; the images are written to `stills/`.
+If the browser or FFmpeg cannot be found, set them with the environment variables `CHROME_PATH` and `FFMPEG_PATH`.
 
-## 编辑器的四个视图
+## The editor's four views
 
-界面语言：右上角的 **EN / 中** 按钮切换英文和中文，选择会记住（默认中文）。图和视频里的文字不受影响，它们按代码里写的语言显示（默认英文）；检查结果和报错信息目前只有中文。
+Interface language: the **EN / 中** button at the top right switches between English and Chinese, and the choice is remembered (Chinese by default). Text in diagrams and videos is not affected; it is shown in the language written in the code (English by default). Check results and error messages are currently only in Chinese.
 
-**流程** — 节点画布。素材（文本、图片、视频、音频、字幕、代码组件）、场景、输出都是可以自由摆放的节点。
+**Flow** — the node canvas. Assets (text, images, videos, audio, subtitles, code components), scenes and the output are all nodes you can place freely.
 
-- 素材 → 场景：连一条线，素材就成为该场景里的一个图层。一份素材可以连到多个场景，改一次全部更新。
-- 场景 → 场景 → 输出：决定播放顺序。没接入输出的场景是草稿，留在画布上但不渲染，换一条线就能替换进成片。
-- 音频或字幕 → 输出：贯穿整片的配乐、旁白或字幕，不受场景切换影响。连到某个场景，则只属于那个场景。
-- 点两个场景之间的连线，设置转场（淡化、闪黑、推入、擦除、缩放）。连线上会标出转场方式。
-- 每个节点右上角标明来源：`代码`、`代码 · 已调整`、`画布新增`。
+- Asset → scene: draw a connection and the asset becomes a layer in that scene. One asset can be connected to several scenes; change it once and all of them update.
+- Scene → scene → output: sets the playback order. Scenes not connected to the output are drafts: they stay on the canvas but are not rendered, and swapping one connection puts them into the video.
+- Audio or subtitles → output: music, narration or subtitles running through the whole video, unaffected by scene changes. Connected to a scene, they belong only to that scene.
+- Click the connection between two scenes to set a transition (Fade, Fade to black, Push, Wipe, Zoom). The connection is labelled with the transition type.
+- The top right of each node shows where it comes from: `code`, `code · edited`, `added on canvas`.
 
-**画面** — 所见即所得地编辑一个场景。
+**Stage** — WYSIWYG editing of one scene.
 
-- 拖动移动（自动吸附到画面边缘和中线，按住 Alt 关闭），拖控制点缩放，拖顶部圆点旋转（Shift 以 15° 吸附）。
-- 选中铺满画面的背景层后，它会画在最上层（方便拖它的控制点），但点一下仍然选中鼠标处位于它上方的图层；按住拖动才移动背景。
-- 多选：Shift 点选，或在空白处（包括铺满画面的背景层上）拖出一个框。选中的图层一起拖动、微调、复制、删除。
-  选框四角可以等比缩放整组（以对角为基准，文字一起放大缩小），顶部圆点整体旋转（Shift 以 15° 吸附）。
-- 对齐：左、中、右、顶、中、底。选中一个图层时对齐到画面，多个时相互对齐；三个以上可以横向或纵向等距分布。
-- 编组：Ctrl/⌘+G 编组，Ctrl/⌘+Shift+G 取消。点编组里的任意图层就选中整组，按住 Alt 点选单个。
-- 锁定：时间轴行上的锁图标，或 Ctrl/⌘+Shift+L。锁定的图层在舞台上点不中、拖不动、删不掉，时间轴上也不能改时间；属性面板仍然可以改。
-- 底部时间轴：拖动色条改变出现时间，拖两端裁剪时长，点标尺定位。声音也在时间轴上，只是舞台上没有框。
-- 关键帧：在属性面板给图层打一个关键帧，把播放头移到别处，再直接拖动、缩放或旋转图层，就会在当前帧自动打点。
-  时间轴上的菱形可以点击定位、左右拖动改时间；舞台上的虚线是图层的运动路径。
-- 播放时视频和声音跟着播放头走，能听到这个场景的声音和此处的整片配乐。
-- 右侧属性面板：文字内容、字号颜色、入场出场动画、组件参数，以及视频和音频的起始位置、音量、淡入淡出。
-- 快捷键：空格播放，方向键微调（Shift ×10），`,` `.` 逐帧，Delete 删除，Ctrl/⌘+D 复制，Ctrl/⌘+A 全选（不含铺满画面的背景层），Esc 取消选择，Ctrl/⌘+Z 撤销。
+- Drag to move (snaps to the frame edges and centre lines; hold Alt to turn this off), drag the handles to resize, drag the dot at the top to rotate (Shift snaps to 15°).
+- When a full-frame background layer is selected it is drawn on top (so you can reach its handles), but a click still selects the layer under the pointer that lies above it; press and drag to move the background.
+- Multiple selection: Shift-click, or drag a box from an empty area (including over a full-frame background layer). Selected layers are dragged, nudged, duplicated and deleted together.
+  The corners of the selection box scale the whole group proportionally (about the opposite corner, text included), and the dot at the top rotates it as a whole (Shift snaps to 15°).
+- Align: left, centre, right, top, middle, bottom. With one layer selected it aligns to the frame; with several they align to each other; with three or more they can be distributed evenly horizontally or vertically.
+- Group: Ctrl/⌘+G groups, Ctrl/⌘+Shift+G ungroups. Clicking any layer in a group selects the whole group; Alt-click selects a single layer.
+- Lock: the lock icon on a timeline row, or Ctrl/⌘+Shift+L. A locked layer cannot be clicked, dragged or deleted on the stage, and its timing cannot be changed on the timeline; it can still be edited in the properties panel.
+- Timeline at the bottom: drag a bar to change when it appears, drag its ends to trim its duration, click the ruler to seek. Sounds are on the timeline too; they just have no box on the stage.
+- Keyframes: set a keyframe on a layer in the properties panel, move the playhead elsewhere, then simply drag, resize or rotate the layer, and a keyframe is added at the current frame automatically.
+  The diamonds on the timeline can be clicked to seek and dragged left and right to change their time; the dashed line on the stage is the layer's motion path.
+- During playback, video and sound follow the playhead: you hear this scene's sound and the whole-video music at this point.
+- Properties panel on the right: text content, font size and colour, enter and exit animations, component parameters, and for video and audio the start position, volume and fade in/out.
+- Shortcuts: Space plays, arrow keys nudge (Shift ×10), `,` `.` step one frame, Delete deletes, Ctrl/⌘+D duplicates, Ctrl/⌘+A selects all (except full-frame background layers), Esc clears the selection, Ctrl/⌘+Z undoes.
 
-![画面编辑](docs/stage.png)
+![Stage editing](docs/stage.png)
 
-![视频图层与配乐](docs/media.png)
+![Video layers and music](docs/media.png)
 
-![关键帧](docs/keyframes.png)
+![Keyframes](docs/keyframes.png)
 
-![多选与对齐](docs/multi.png)
+![Multiple selection and alignment](docs/multi.png)
 
-**预览** — 从头到尾播放成片，带声音。画面由和导出完全相同的代码绘制。
+**Preview** — plays the whole video from start to finish, with sound. The picture is drawn by exactly the same code as the export.
 
-**调整记录** — 列出每一处手动调整：代码中的值、画布上的值、一键还原，以及 `canvas.json` 原文。也可以在这里把调整固化到代码。
+**Edits** — lists every manual adjustment: the value in the code, the value on the canvas, one-click revert, and the raw `canvas.json`. You can also bake the adjustments into the code from here.
 
-![调整记录](docs/record.png)
+![Edits](docs/record.png)
 
-## 用代码写视频
+## Writing videos in code
 
-`video.tsx` 是普通的 TypeScript，可以计算时间、遍历数据、引入组件：
+`video.tsx` is plain TypeScript: you can compute times, loop over data and import components:
 
 ```tsx
 import { component, defineVideo, layer, scene, text } from 'reelgraph';
@@ -177,109 +179,109 @@ export default defineVideo({
 });
 ```
 
-组件是普通的 React 组件，唯一的时钟是 `useFrame()`：
+Components are ordinary React components, and the only clock is `useFrame()`:
 
 ```tsx
 import { interpolate, easing, useFrame } from 'reelgraph';
 
 export function Bar({ value = 50 }: { value?: number }) {
-  const { frame } = useFrame(); // 从图层出现的那一帧开始计数
+  const { frame } = useFrame(); // counts from the frame the layer appears on
   const t = interpolate(frame, [0, 24], [0, 1], easing.outCubic);
   return <div style={{ width: `${value * t}%`, height: 40, background: '#3dd6c4' }} />;
 }
 ```
 
-**一条硬性规则：每一帧的画面只能由帧号决定。** 不要用 `setTimeout`、CSS 动画/过渡、`Date.now()`、
-`Math.random()`。导出是逐帧截图，不是实时录屏；遵守这条规则，预览和成片才逐帧一致。
+**One hard rule: each frame's picture may depend only on the frame number.** Do not use `setTimeout`, CSS animations/transitions, `Date.now()`
+or `Math.random()`. Export takes a screenshot frame by frame; it is not a real-time screen recording. Only if you follow this rule do the preview and the video match frame by frame.
 
-数据模型一共五个概念：
+The data model has five concepts in total:
 
-- **素材 asset**：内容本身。`text`、`image`、`video`、`audio`、`captions`、`component` 六种。
-- **图层 layer**：素材在某个场景里的一次摆放：位置、尺寸、旋转、出现时间、动画、样式。音频图层只有时间，没有位置。
-- **场景 scene**：一段有时长的画面，包含若干图层。
-- **序列 sequence**：场景的播放顺序。
-- **整片轨 track**：贯穿整片的声音或字幕，时间相对整片计算。
+- **asset**: the content itself. Six kinds: `text`, `image`, `video`, `audio`, `captions`, `component`.
+- **layer**: one placement of an asset in a scene: position, size, rotation, when it appears, animation, style. Audio layers have only timing, no position.
+- **scene**: a stretch of picture with a duration, containing a number of layers.
+- **sequence**: the playback order of the scenes.
+- **track**: sound or subtitles running through the whole video, timed relative to the whole video.
 
-### 字体
+### Fonts
 
-ReelGraph 自带两套字体，导出时不依赖电脑上装了什么：
+ReelGraph ships two font families, so exports do not depend on what is installed on the computer:
 
-- `fonts.sans`：思源黑体（Noto Sans SC），中英文，字重 100–900。没指定字体的文字默认用它。
-- `fonts.mono`：JetBrains Mono，适合数字和代码；其中的中文落到思源黑体。
+- `fonts.sans`: Source Han Sans (Noto Sans SC), Chinese and Latin, weights 100–900. Text without a specified font uses it by default.
+- `fonts.mono`: JetBrains Mono, suited to numbers and code; Chinese characters in it fall back to Source Han Sans.
 
 ```tsx
 import { fonts } from 'reelgraph';
 layer('price', { /* … */ style: { fontFamily: fonts.mono } });
-// 组件里：<div style={{ font: `700 28px ${fonts.mono}` }}>
+// in a component: <div style={{ font: `700 28px ${fonts.mono}` }}>
 ```
 
-导出每一帧之前，会先等这一帧文字需要的字体文件加载完成。同一台机器上重复导出逐像素相同。
-在 Linux 上，导出用的浏览器会固定文字的平滑方式（灰度抗锯齿、不做微调），不跟随系统设置，
-所以不同 Linux 机器上同版本的 Chrome 导出逐像素相同。Mac、Windows 的 Chrome 各用自己的文字光栅化，
-字形、排版和换行相同，文字边缘的抗锯齿可能有细微差别。
-如果给文字指定了只装在你电脑上的字体，换机器就可能变样，所以请优先用 `fonts.*`。
-两套字体都采用 SIL Open Font License。
+Before each frame is exported, export waits for the font files that frame's text needs to finish loading. Repeated exports on the same machine are pixel-identical.
+On Linux, the export browser fixes how text is smoothed (greyscale anti-aliasing, no hinting) instead of following the system settings,
+so the same Chrome version exports pixel-identical results on different Linux machines. Chrome on Mac and Windows each use their own text rasterisation:
+glyphs, layout and line breaks are the same, but the anti-aliasing of text edges may differ slightly.
+If you give text a font that is installed only on your computer, it may look different on another machine, so prefer `fonts.*`.
+Both font families are under the SIL Open Font License.
 
-### 字幕
+### Subtitles
 
 ```tsx
 import { captions, track } from 'reelgraph';
-import srt from './assets/talk.srt?raw';      // 也可以直接读 .srt / .vtt 文件
+import srt from './assets/talk.srt?raw';      // you can also read .srt / .vtt files directly
 
 assets: {
   subs: captions([
-    { start: 0.4, end: 2.8, text: '第一句' },    // 时间单位是秒
+    { start: 0.4, end: 2.8, text: '第一句' },    // times are in seconds
     { start: 3.4, end: 6.2, text: '第二句' },
   ]),
   talk: captions(srt),
 },
 tracks: {
-  // 贯穿整片的字幕。x y w h 是显示区域（默认在画面底部），style 是文字样式
+  // subtitles running through the whole video. x y w h is the display area (bottom of the frame by default), style is the text style
   subs: track('subs', { style: { fontSize: 28 } }),
 },
 ```
 
-- 字幕既可以是整片轨（连到「输出」），也可以是某个场景里的图层（跟着场景走，可以拖动、做关键帧）。
-- 在编辑器里可以逐条改时间和文字、在播放头处添加、导入 SRT / VTT；整片字幕的显示区域可以在舞台上直接拖。
-- 时间轴上每条字幕是一个色块：拖动整体移动，拖两端改开始或结束时间（按帧吸附），单击把播放头移到这一句。
-- 导出时字幕烧录进画面，同时在视频旁边写一份同名的 `.srt`（时间已换算到成片时间轴），供播放器或平台使用。
-- 手动改过的句子按「开始时间」逐条保留：AI 重新生成字幕后，你改过的那几句仍然是你的版本。
+- Subtitles can be either a whole-video track (connected to "Output") or a layer in a scene (moving with the scene, draggable, keyframeable).
+- In the editor you can change the time and text of each line, add a line at the playhead, and import SRT / VTT; the display area of whole-video subtitles can be dragged directly on the stage.
+- On the timeline each subtitle line is a coloured block: drag it to move it, drag its ends to change the start or end time (snapping to frames), click it to move the playhead to that line.
+- On export, subtitles are burned into the picture, and a `.srt` with the same name is also written next to the video (times converted to the final video's timeline) for players and platforms.
+- Lines you edited by hand are kept one by one by their "start time": after the AI regenerates the subtitles, the lines you changed are still your version.
 
-![字幕](docs/subtitles.png)
+![Subtitles](docs/subtitles.png)
 
-### 关键帧和转场
+### Keyframes and transitions
 
 ```tsx
 scenes: {
   intro: scene({ duration: sec(3), layers: {
     logo: layer('logo', {
       x: 96, y: 250, w: 224, h: 88,
-      // 键是帧号，从图层出现的那一帧算起；只写要变化的属性
+      // keys are frame numbers, counted from the frame the layer appears on; write only the properties that change
       keyframes: {
         0: { x: 96, scale: 1 },
-        [sec(1)]: { x: 400, scale: 1.3, ease: 'outBack' },   // ease：怎样到达这个关键帧
+        [sec(1)]: { x: 400, scale: 1.3, ease: 'outBack' },   // ease: how this keyframe is reached
         [sec(2)]: { opacity: 0.2 },
       },
     }),
   } }),
   next: scene({
     duration: sec(4),
-    transition: { type: 'fade', duration: sec(0.5) },   // 这个场景如何接替上一个
+    transition: { type: 'fade', duration: sec(0.5) },   // how this scene takes over from the previous one
     layers: { /* … */ },
   }),
 },
 ```
 
-- 可以做关键帧的属性：`x` `y` `w` `h` `rotation` `opacity` `scale`。每个属性只在提到它的关键帧之间变化，
-  没有任何关键帧提到的属性保持图层自己的值。
-- 缓动 `ease`：`inOutCubic`（默认）、`outCubic`、`inCubic`、`linear`、`outBack`、`hold`（到点才跳变）等。
-- 转场类型：`fade` `fadeBlack` `slideLeft` `slideRight` `slideUp` `slideDown` `wipe` `zoom`。
-- **转场期间两个场景同时播放**，所以成片会缩短一个转场的时长；场景里的声音跟着场景一起前移。
-  重叠最多占两个场景中较短者的一半。第一个场景的转场不生效。
-- 关键帧以帧号为键存放，所以手动调整是逐个关键帧、逐个属性保留的：你拖动了 1 秒处的位置，
-  代码之后改它的缩放，两者都生效。
+- Keyframeable properties: `x` `y` `w` `h` `rotation` `opacity` `scale`. Each property changes only between the keyframes that mention it;
+  properties no keyframe mentions keep the layer's own value.
+- Easing `ease`: `inOutCubic` (default), `outCubic`, `inCubic`, `linear`, `outBack`, `hold` (jumps only when the point is reached), and more.
+- Transition types: `fade` `fadeBlack` `slideLeft` `slideRight` `slideUp` `slideDown` `wipe` `zoom`.
+- **Both scenes play at the same time during a transition**, so the video becomes shorter by the transition's duration; the scene's sounds move earlier along with the scene.
+  The overlap is at most half of the shorter of the two scenes. A transition on the first scene has no effect.
+- Keyframes are stored keyed by frame number, so manual adjustments are kept per keyframe and per property: if you dragged the position at 1 second
+  and the code later changes its scale, both take effect.
 
-### 视频和音频
+### Video and audio
 
 ```tsx
 import { audio, audioLayer, layer, track, video } from 'reelgraph';
@@ -296,48 +298,48 @@ scenes: {
   demo: scene({
     duration: sec(6),
     layers: {
-      // 视频是舞台上的图层；media 的单位是秒
+      // a video is a layer on the stage; media is in seconds
       clip: layer('clip', { x: 96, y: 120, w: 1088, h: 480, media: { from: 2, volume: 0.3 } }),
-      // 只在这个场景里响的声音
+      // a sound heard only in this scene
       voice: audioLayer('voice', { start: sec(0.5), fadeOut: 0.3 }),
     },
   }),
 },
-// 贯穿整片的声音
+// sound running through the whole video
 tracks: {
   music: track('music', { volume: 0.5, fadeIn: 1.5, fadeOut: 2 }),
 },
 ```
 
-预览时，视频和声音由播放头驱动：播放中自由运行并在漂移时拉回，暂停和拖动时停在准确的那一帧。
-导出时，画面逐帧 seek 到位后再截图；声音不经过浏览器，由 FFmpeg 按同一份时间表裁剪、淡入淡出、混音后封装进 MP4。
+In the preview, video and sound are driven by the playhead: during playback they run freely and are pulled back when they drift; when paused or scrubbing they stop on the exact frame.
+On export, the picture is seeked into place frame by frame before each screenshot; sound does not go through the browser: FFmpeg trims, fades and mixes it according to the same timetable and muxes it into the MP4.
 
-格式取决于导出用的浏览器能解码什么：MP4（H.264/AAC）和 WebM 在 Chrome 里都可以；
-不带专利编解码器的 Chromium 只能用 WebM。不要在自己的组件里直接写 `<video>` / `<audio>`，
-它们不会跟时间轴同步，声音也不会进成片。
+Which formats work depends on what the export browser can decode: MP4 (H.264/AAC) and WebM both work in Chrome;
+Chromium without patented codecs can only use WebM. Do not write `<video>` / `<audio>` directly in your own components:
+they will not stay in sync with the timeline, and their sound will not reach the video.
 
-### 按字幕自动配音
+### Automatic voice-over from subtitles
 
-`npx reelgraph voiceover` 把视频的每一句字幕交给语音合成服务，生成一段 MP3，放在这句字幕开始的时刻。
-支持阿里云百炼（CosyVoice / Qwen-Audio-TTS）和 OpenAI（`gpt-4o-mini-tts`），在项目的 `.env.local`（已在 `.gitignore` 里）设置：
+`npx reelgraph voiceover` sends each subtitle line of the video to a speech synthesis service, generates an MP3 clip, and places it at the moment that subtitle line starts.
+Alibaba Cloud Model Studio (CosyVoice / Qwen-Audio-TTS) and OpenAI (`gpt-4o-mini-tts`) are supported; set them in the project's `.env.local` (already in `.gitignore`):
 
 ```bash
-# 阿里云百炼：业务空间地址，写控制台给的任何一种都行（含 /compatible-mode/v1 的也可以）
+# Alibaba Cloud Model Studio: the workspace address; any form the console gives works (including one with /compatible-mode/v1)
 DASHSCOPE_API_KEY=sk-...
 DASHSCOPE_BASE_URL=https://<WorkspaceId>.cn-beijing.maas.aliyuncs.com
-# 或 OpenAI：OPENAI_API_KEY=sk-...
-REELGRAPH_TTS_VOICE=longanyang          # 可选：音色（默认 longanyang / coral）
-REELGRAPH_TTS_MODEL=cosyvoice-v3-flash  # 可选：模型
-REELGRAPH_TTS_RATE=1.0                  # 可选：语速
-REELGRAPH_TTS_INSTRUCTION=平稳清晰的讲解语气   # 可选：语气
+# or OpenAI: OPENAI_API_KEY=sk-...
+REELGRAPH_TTS_VOICE=longanyang          # optional: voice (default longanyang / coral)
+REELGRAPH_TTS_MODEL=cosyvoice-v3-flash  # optional: model
+REELGRAPH_TTS_RATE=1.0                  # optional: speaking rate
+REELGRAPH_TTS_INSTRUCTION=平稳清晰的讲解语气   # optional: tone (here "a calm, clear explanatory tone")
 ```
 
 ```bash
-npx reelgraph voiceover --dry-run   # 列出要合成的句子和字数，不调用服务
-npx reelgraph voiceover             # 生成 voiceover/ 下的配音
+npx reelgraph voiceover --dry-run   # list the lines to synthesise and their character counts, without calling the service
+npx reelgraph voiceover             # generate the voice-over under voiceover/
 ```
 
-然后在 `video.tsx` 里接上：
+Then hook it up in `video.tsx`:
 
 ```tsx
 import { voiceAssets, voiceTracks } from './voiceover/voiceover';
@@ -345,31 +347,31 @@ assets: { ...voiceAssets, /* … */ },
 tracks: { ...voiceTracks, /* … */ },
 ```
 
-- `voiceover/script.json` 每句有一个 `say`：实际朗读的文字，默认等于字幕。把数字和符号改成读法（“0.355(11)” → “零点三五五，误差零点零一一”）再运行一次，只有改过的句子会重新合成。
-- 已合成的句子按文字和音色设置缓存在 `voiceover/clips/`，不会重复花钱。
-- 一句配音比到下一句字幕的间隔还长时，命令列出是哪一句、长多少，并以退出码 1 结束：加长画面、挪后字幕或缩短 `say`。
-- 改了字幕或场景时长之后，`npx reelgraph check` 会提醒配音已经对不齐，重新运行 `voiceover` 即可。
-- 配音是合成语音，发布时建议在片尾或说明里注明。
+- Each line in `voiceover/script.json` has a `say`: the text actually spoken, equal to the subtitle by default. Change numbers and symbols into how they are read (“0.355(11)” → “zero point three five five, uncertainty zero point zero one one”) and run it again; only the changed lines are synthesised again.
+- Synthesised lines are cached in `voiceover/clips/` by their text and voice settings, so you never pay twice.
+- When a line's voice-over is longer than the gap to the next subtitle line, the command lists which line and by how much, and exits with code 1: lengthen the picture, move the subtitle later or shorten `say`.
+- After changing subtitles or scene durations, `npx reelgraph check` warns that the voice-over no longer lines up; just run `voiceover` again.
+- The voice-over is synthetic speech; when publishing, it is advisable to say so at the end of the video or in its description.
 
-## 参数化图示（论文插图）
+## Parametric diagrams (paper figures)
 
-`reelgraph/diagram` 用数据描述科研示意图：物理量带单位，几何关系由表达式算出，同一份描述既能导出投稿用的
-SVG / PDF / PNG，也能作为素材放进视频、随时间 `t` 动起来。图和视频里的文字默认用英文（期刊语言），需要时再换成中文等其他语言。从数据到论文插图再到讲解视频的完整流程见 `examples/showcase`（剂量-反应实验，含演示步骤）；全部功能的介绍视频见 `examples/tour`（这段视频本身就是用 ReelGraph 做的）。完整示例见 `examples/figures`（弹簧振子、阻尼振动曲线 + CSV 数据点、斜面受力、斜轨与光电门、大角度单摆（微分方程）、阻尼振动拟合，以及数据图：伯德图、直方图、衰减与置信带、电偶极子电势的热图和等势线，以及四面板组图）。
+`reelgraph/diagram` describes scientific schematics with data: physical quantities carry units and geometric relations are computed from expressions. The same description can be exported as
+SVG / PDF / PNG for submission, and can also be placed in a video as an asset and animated over time `t`. Text in diagrams and videos is English by default (the language of journals); switch to Chinese or another language when needed. For the complete workflow from data to paper figure to explainer video, see `examples/showcase` (a dose–response experiment, with demo steps); for a video introducing every feature, see `examples/tour` (the video itself was made with ReelGraph). Complete examples are in `examples/figures` (spring oscillator, damped oscillation curve + CSV data points, forces on an inclined plane, inclined track with photogates, large-angle pendulum (differential equation), damped oscillation fit, and data plots: Bode plot, histogram, decay with confidence band, heat map and equipotential lines of an electric dipole's potential, and a four-panel figure).
 
 ```ts
 import { attached, diagram, frame, ground, param, rect, spring } from 'reelgraph/diagram';
 
 export const oscillator = diagram({
   label: '弹簧振子',
-  size: { width: 120, height: 60, unit: 'mm' },          // 成图尺寸
-  alt: '水平弹簧振子……',                                 // 无障碍描述，写进 SVG/PDF
+  size: { width: 120, height: 60, unit: 'mm' },          // size of the figure
+  alt: '水平弹簧振子……',                                 // accessibility description, written into the SVG/PDF
   params: {
     k: param(20, 'N/m', { min: 1, max: 100, label: '劲度系数' }),
     m: param(0.5, 'kg'),
     A: param(3, 'cm', { show: 'cm' }),
   },
   derived: { omega: 'sqrt(k / m)', T: { expr: '2 * pi / omega', unit: 's' }, x: 'A * cos(omega * t)' },
-  frames: { lab: frame({ origin: [12, 33], scale: '1 cm = 7 mm', yUp: true }) }, // 物理坐标 → 页面 mm
+  frames: { lab: frame({ origin: [12, 33], scale: '1 cm = 7 mm', yUp: true }) }, // physical coordinates → page mm
   objects: {
     floor: ground({ frame: 'lab', from: [0, 0], to: ['14 cm', 0] }),
     block: rect({ frame: 'lab', center: ['6 cm + x', '1 cm'], size: ['2 cm', '2 cm'] }),
@@ -379,33 +381,33 @@ export const oscillator = diagram({
 });
 ```
 
-精确性规则（详见设计文档）：
+Precision rules (see the design document for details):
 
-- **量纲在编译时检查**：`'6 cm + x'` 里 `x` 必须是长度；需要长度的地方写裸数字（0 除外）会报错，并指出是哪个对象的哪个字段。
-  错误都在绘制之前一次性报告，绝不画出一张“差不多”的图。
-- **曲线自适应采样**，与真实曲线的偏差不超过 0.01 mm；遇到间断点和定义域外的值会断开，不会连成一条假线。
-- **CSV 数据逐点保留**：`csv(text, { columns: { t: 's', x: 'cm' } })` 严格解析，任何一格不是数字、列数不对都会报出文件里的行号；
-  测试会把画出的每个点换算回物理量，与原始数据逐一比对。
-- **检查**：`holds('L0 - A > 1 cm')`、`attached`、`inside`（不出画面）、`noOverlap`（标注不重叠）。它们不只在当前画面上运行：
-  - **整段时间**：依赖 `t` 的检查在图示出现的整段时间上检查。除了均匀取样，还会细找每个取样之间余量最小的时刻，
-    比取样间隔还短的失败也能找到，失败时刻精确到 1 ms。
-  - **整个取值范围**：在参数的 min–max 范围内检查，包括当前值、范围的各个角，以及 64 组固定种子的随机值，
-    每次结果相同。失败时报出具体的参数组合，例如“弹簧原长 L0 = 4.0 cm、振幅 A = 5.0 cm 时：弹簧被压穿”。
-    出现在检查里的参数都要写 min–max。
-- **路径上的点**：`pointOn('rail', 's')` 把点放在另一个对象（直线、折线、矩形、圆、圆弧、地面、曲线）轮廓长度的比例 s 处。
-- **重复**：`repeat({ of: line({...}), count: 'n', step: ['gap', 0] })`。个数和间距仍是参数，锚点是 `name` 和 `name_k`。
-- **频闪图**：`snapshots: { at: ['0 s', 'T/4', 'T/2'] }`，静态导出时把这几个时刻叠在一张图里，越早越淡，不动的对象只画一次。
-- 文字里 `{T in s:.2f}` 插入数值（四舍五入、负号用 U+2212、数和单位之间用窄空格）；`$…$` 是 TeX 公式（MathJax）。
+- **Dimensions are checked at compile time**: in `'6 cm + x'`, `x` must be a length; writing a bare number (other than 0) where a length is needed is an error that names the object and the field.
+  All errors are reported at once before drawing; a figure that is "roughly right" is never drawn.
+- **Curves are sampled adaptively** and deviate from the true curve by no more than 0.01 mm; they break at discontinuities and at values outside the domain instead of being joined into a false line.
+- **CSV data is kept point by point**: `csv(text, { columns: { t: 's', x: 'cm' } })` parses strictly; any cell that is not a number, or a wrong number of columns, is reported with its line number in the file;
+  the tests convert every drawn point back into physical quantities and compare them one by one with the original data.
+- **Checks**: `holds('L0 - A > 1 cm')`, `attached`, `inside` (stays within the frame), `noOverlap` (labels do not overlap). They do not run only on the current picture:
+  - **Over the whole time span**: checks that depend on `t` are checked over the whole time the diagram is shown. Besides uniform sampling, the moment with the smallest margin between each pair of samples is searched for,
+    so failures shorter than the sampling interval are found too, and the failure time is given to within 1 ms.
+  - **Over the whole parameter range**: checks run over the parameters' min–max range, including the current values, the corners of the range, and 64 random sets from a fixed seed,
+    with the same result every time. A failure reports the exact parameter combination, e.g. "With spring rest length L0 = 4.0 cm and amplitude A = 5.0 cm: the spring is compressed through itself".
+    Every parameter that appears in a check must have a min–max.
+- **Points on a path**: `pointOn('rail', 's')` places a point at fraction s of the outline length of another object (line, polyline, rectangle, circle, arc, ground, curve).
+- **Repetition**: `repeat({ of: line({...}), count: 'n', step: ['gap', 0] })`. Count and spacing remain parameters; anchors are `name` and `name_k`.
+- **Strobe figures**: `snapshots: { at: ['0 s', 'T/4', 'T/2'] }` overlays these moments in one picture on static export, earlier ones fainter, with objects that do not move drawn only once.
+- In text, `{T in s:.2f}` inserts a value (rounded, minus sign as U+2212, a thin space between number and unit); `$…$` is a TeX formula (MathJax).
 
-### 数值仿真：微分方程和参数拟合
+### Numerical simulation: differential equations and parameter fitting
 
 ```ts
 odes: {
   swing: ode({
     init: { theta: 'theta0', omega: '0 rad/s' },
-    rates: { theta: 'omega', omega: '-g / L * sin(theta)' },   // 不用小角近似
+    rates: { theta: 'omega', omega: '-g / L * sin(theta)' },   // no small-angle approximation
     to: '4.2 s',
-    events: { T: { when: 'omega', direction: 'down' } },       // ω 由正变负的时刻 = 周期
+    events: { T: { when: 'omega', direction: 'down' } },       // the moment ω turns from positive to negative = the period
   }),
 },
 fits: {
@@ -414,19 +416,19 @@ fits: {
 },
 ```
 
-- **常微分方程**：Dormand–Prince 5(4)，默认 rtol = 1e-10，状态量在任意时刻由连续输出插值；事件时刻用 Brent 求根。
-  每个含微分方程的图都自动加一项检查：容差减为十分之一再算一遍，图上相差不得超过 0.01 mm。
-  步长缩到时间的分辨率以下、变化率不是有限数、t 超出求解区间、事件没有发生，都会报错并指出位置，不画近似的图。
-  `plot({ fn: 'theta', var: 't', range })` 画出解随时间的曲线。
-- **参数拟合**：Levenberg–Marquardt（用 Householder QR 解阻尼方程，不形成 JᵀJ），在 NIST StRD 低、中难度数据集上
-  从两组起点都达到认证值（至少 6 位有效数字）；收敛不到或参数无法确定（数据区分不了它们）时报错，不给出看起来很小的误差。
-  给了 σ 列时不确定度按 σ 计算，没给时按约化 χ² 缩放（与 SciPy `absolute_sigma` 的两种约定相同），`{damp:method}` 在图上写明是哪一种（英文；中文图用 `{damp:method_zh}`）。
-  `{gamma in 1/s:u}` 写成 `0.452(7) 1/s`（不确定度按粒子数据组的规则保留 1–2 位）。
-  `plot({ fit: 'damp' })` 画拟合曲线，`points({ …, residual: 'damp' })` 画残差，`points({ …, yerr: 'dx' })` 画误差棒。
-- **特殊函数**：`ellipk(m)`、`ellipe(m)`（参数 m = k²）、`besselj0`、`besselj1`、`fresnelc`、`fresnels`，
-  与 mpmath 50 位精度的参考值对照：相对误差 ≤ 1e-12（贝塞尔函数在零点附近用绝对误差 ≤ 1e-15）。
+- **Ordinary differential equations**: Dormand–Prince 5(4), default rtol = 1e-10; state values at any time are interpolated from the dense output; event times are found with Brent's root finding.
+  Every diagram containing a differential equation automatically gets one more check: it is computed again with a tenth of the tolerance, and the figure may not differ by more than 0.01 mm.
+  A step size shrinking below the time resolution, a rate that is not a finite number, t outside the solution interval, or an event that never happens are all reported with their location, and no approximate figure is drawn.
+  `plot({ fn: 'theta', var: 't', range })` draws the solution as a curve over time.
+- **Parameter fitting**: Levenberg–Marquardt (solving the damped equations with Householder QR, without forming JᵀJ); on the NIST StRD lower- and average-difficulty datasets
+  it reaches the certified values (at least 6 significant digits) from both starting points. When it does not converge or a parameter cannot be determined (the data cannot tell them apart), it reports an error rather than giving an uncertainty that looks small.
+  When a σ column is given, uncertainties are computed from σ; when not, they are scaled by the reduced χ² (the same two conventions as SciPy's `absolute_sigma`), and `{damp:method}` states on the figure which one was used (in English; for Chinese figures use `{damp:method_zh}`).
+  `{gamma in 1/s:u}` is written as `0.452(7) 1/s` (the uncertainty keeps 1–2 digits by the Particle Data Group's rule).
+  `plot({ fit: 'damp' })` draws the fitted curve, `points({ …, residual: 'damp' })` draws residuals, `points({ …, yerr: 'dx' })` draws error bars.
+- **Special functions**: `ellipk(m)`, `ellipe(m)` (parameter m = k²), `besselj0`, `besselj1`, `fresnelc`, `fresnels`,
+  compared with 50-digit mpmath reference values: relative error ≤ 1e-12 (for Bessel functions near their zeros, absolute error ≤ 1e-15).
 
-### 数据图
+### Data plots
 
 ```ts
 frames: {
@@ -441,383 +443,387 @@ objects: {
 }
 ```
 
-- **数据坐标系**：`frame({ box, x: { range, log? }, y: { range, log? } })`，数据画在 box 里；同一个 box 上再放一个坐标系、
-  `axes` 写 `side: 'right'` 就是右侧第二纵轴。对数轴上的位置与独立的 log10 计算相差不超过 1e-9 mm（测试核对），
-  主刻度在 10 的整数次幂，次刻度在 2…9 倍处；不足一个数量级时在 1、2、5 倍处。
-- **不悄悄裁掉数据**：数据点、误差带、柱子落在坐标范围外，或在对数轴上 ≤ 0，都报错并指出是哪个对象的第几行；
-  只有函数曲线（`plot`、函数误差带、等高线）在框边被截断。
-- **图例**：`legend({ at, entries: [{ of, text }] })`，每一项必须对应一个画出来的对象，样例的颜色、线宽、虚线、标记与对象一致。
-- **误差带** `band`（数据列 lo/hi，或两个函数）、**柱状图** `bars`（可带误差棒）、**直方图** `histogram`
-  （分箱 `[a, b)`、最后一箱含右端；落在分箱外的值报错并给出个数；`density: true` 时总面积为 1；计数在测试中逐箱核对）。
-- **热图** `heatmap`（函数或规则网格数据）+ **色标** `colorbar` + **等高线** `contour`：每个格子的颜色就是它中心处数值在色表中的那一项
-  （色表 viridis、cividis、magma、coolwarm、gray 取自 matplotlib）；数值超出 `range` 报错并给出实际最小、最大值，
-  所以色标一定覆盖图上所有数值；等高线用 marching squares 找到后沿梯度投影到等值线上，并加密到与真实曲线相差不超过 0.01 mm。
+- **Data coordinate systems**: `frame({ box, x: { range, log? }, y: { range, log? } })`; data is drawn inside the box. Put another coordinate system on the same box and
+  write `side: 'right'` on its `axes`, and you have a second y axis on the right. Positions on a log axis differ from an independent log10 calculation by no more than 1e-9 mm (checked by tests);
+  major ticks are at integer powers of 10 and minor ticks at 2…9 times; for less than one decade, at 1, 2 and 5 times.
+- **Data is never silently clipped**: data points, error bands or bars falling outside the coordinate range, or ≤ 0 on a log axis, are errors that name the object and the row;
+  only function curves (`plot`, function error bands, contour lines) are cut at the box edge.
+- **Legends**: `legend({ at, entries: [{ of, text }] })`; each entry must correspond to a drawn object, and the sample's colour, line width, dashes and marker match the object.
+- **Error bands** `band` (data columns lo/hi, or two functions), **bar charts** `bars` (optionally with error bars), **histograms** `histogram`
+  (bins `[a, b)`, the last bin includes its right end; values outside the bins are an error that gives how many; with `density: true` the total area is 1; the counts are checked bin by bin in the tests).
+- **Heat maps** `heatmap` (functions or regular grid data) + **colour bars** `colorbar` + **contour lines** `contour`: each cell's colour is the colour-map entry for the value at its centre
+  (the colour maps viridis, cividis, magma, coolwarm and gray are taken from matplotlib); values outside `range` are an error that gives the actual minimum and maximum,
+  so the colour bar always covers every value in the figure; contour lines are found with marching squares, projected onto the level set along the gradient, and refined until they differ from the true curve by no more than 0.01 mm.
 
-- **组图**：`panels({ box, rows, cols, gap })` 一次算出所有面板的框，同一列的左右边、同一行的上下边完全对齐；
-  `x: { same: 'a' }` 让面板共用另一个面板的坐标轴（范围、对数、断轴都一样）；内侧面板 `labels: false` 去掉重复的刻度数字；
-  `panelLabels` 按列左对齐、按行同一基线写 a、b、c（默认 8 pt 粗体小写，符合 Nature 规定，期刊预设会检查）。
-- **拟合置信带**：`band({ fit: 'damp', level: 0.95 })`，宽度为 k·√(gᵀCg)（g 为模型对参数的导数，C 为协方差）；
-  没给 σ 时 k 取自由度 ν 的 t 分布分位数，给了 σ 时取正态分布分位数，也可直接写 `sigma: 1`。
-  t 分布和正态分布的分位数自己实现，与 mpmath 50 位参考值相差不超过 1e-12；直线拟合的置信带与闭式解逐点核对。
-- **箱线图**：四分位数用线性插值（与 numpy、R 默认一致），须按 Tukey 1.5 倍四分位距，其余画成离群点；
-  分组来自文字列，每一组都必须列出，否则报错，不会悄悄漏掉数据。坐标轴 `categories` 在 1、2、… 处写组名。
-- **断轴**：`y: { range: [0, 100], breaks: [[15, 80]] }`，各段比例相同，断口两侧画斜线；
-  数据落在断口里报错，柱子和连线跨过断口时在两边精确截断。
+- **Multi-panel figures**: `panels({ box, rows, cols, gap })` computes all panels' boxes at once; the left and right edges of the same column and the top and bottom edges of the same row align exactly;
+  `x: { same: 'a' }` makes a panel share another panel's axis (same range, log setting and breaks); inner panels with `labels: false` drop repeated tick numbers;
+  `panelLabels` writes a, b, c left-aligned per column and on one baseline per row (8 pt bold lowercase by default, as Nature requires; the journal presets check this).
+- **Fit confidence bands**: `band({ fit: 'damp', level: 0.95 })`, with width k·√(gᵀCg) (g is the model's derivative with respect to the parameters, C the covariance);
+  without σ, k is the t-distribution quantile with ν degrees of freedom; with σ, the normal-distribution quantile; you can also write `sigma: 1` directly.
+  The t and normal quantiles are implemented in ReelGraph and differ from 50-digit mpmath references by no more than 1e-12; the confidence band of a straight-line fit is checked point by point against the closed-form solution.
+- **Box plots**: quartiles use linear interpolation (the same as the numpy and R defaults), whiskers follow Tukey's 1.5 times the interquartile range, and the rest are drawn as outliers;
+  groups come from a text column, and every group must be listed or it is an error, so no data is silently left out. The axis `categories` writes the group names at 1, 2, ….
+- **Broken axes**: `y: { range: [0, 100], breaks: [[15, 80]] }`; all segments have the same scale, and slashes are drawn on both sides of the break;
+  data falling in the break is an error, and bars and connecting lines that cross the break are cut exactly on both sides.
 
-导出：
+Export:
 
 ```bash
-npx reelgraph figure                      # 导出项目里所有图示：figures/<id>.svg 和 .pdf
+npx reelgraph figure                      # export every diagram in the project: figures/<id>.svg and .pdf
 npx reelgraph figure oscillator --format svg,pdf,png --dpi 600 --strict
 ```
 
-- **SVG**：文字和公式都转成轮廓，任何电脑上看起来都一样。
-- **PDF**：纯矢量，正文文字**保留为文字**（自带字体以 TrueType 子集嵌入，可复制、可检索；Nature 等期刊要求不要把文字转成轮廓），
-  公式是轮廓。页面就是图的精确尺寸。
-- **PNG**：按 `--dpi` 输出，文件里写明分辨率，像素尺寸 = 毫米 ÷ 25.4 × dpi。
-- 设 `preset: 'nature-single'` 等期刊预设，导出时检查宽度、高度上限、字号、字号种类数、线宽和面板字母。已有
-  Nature（89 / 120–136 / 183 mm；面板字母 8 pt 粗体小写）、Science（按 2025 版制图指南：90 / 183 mm，文字 6–9 pt、最多 3 种字号，
-  面板字母 10 pt 粗体大写；旧版三栏 57 / 121 / 184 mm 为 `science-legacy-1/2/3`）、Cell（85 / 114 / 174 mm，文字 6–8 pt，
-  线宽 0.5–1.5 pt，面板字母大写）、Elsevier（90 / 140 / 190 mm）、IEEE（88.9 / 182 mm），数值和出处写在 `src/core/diagram/presets.ts`。
-- 图中的英文、希腊字母用 Arimo（与 Arial 字宽完全相同的开源字体），中文用思源黑体（Noto Sans SC）。三家期刊都要求 Arial 或
-  Helvetica 一类的标准无衬线字体；PDF 里嵌入的字体名不是 "Arial"，如果编辑部严格要求字体名，需要在排版软件里替换。
-  `--strict` 时有任何检查不通过（包括整个取值范围内的检查）就不写文件。
+- **SVG**: text and formulas are converted to outlines and look the same on any computer.
+- **PDF**: pure vector; body text is **kept as text** (the bundled fonts are embedded as TrueType subsets, so it can be copied and searched; Nature and other journals ask that text not be converted to outlines),
+  and formulas are outlines. The page is exactly the size of the figure.
+- **PNG**: output at `--dpi`, with the resolution written in the file; pixel size = millimetres ÷ 25.4 × dpi.
+- Set a journal preset such as `preset: 'nature-single'`, and export checks the width, maximum height, font sizes, number of distinct font sizes, line widths and panel letters. Available:
+  Nature (89 / 120–136 / 183 mm; panel letters 8 pt bold lowercase), Science (per the 2025 figure guidelines: 90 / 183 mm, text 6–9 pt, at most 3 font sizes,
+  panel letters 10 pt bold uppercase; the older three-column 57 / 121 / 184 mm is `science-legacy-1/2/3`), Cell (85 / 114 / 174 mm, text 6–8 pt,
+  line widths 0.5–1.5 pt, uppercase panel letters), Elsevier (90 / 140 / 190 mm), IEEE (88.9 / 182 mm); the values and their sources are in `src/core/diagram/presets.ts`.
+- Latin text and Greek letters in figures use Arimo by default (an open-source font with exactly the same character widths as Arial), and Chinese uses Source Han Sans (Noto Sans SC). All three journals ask for Arial or
+  a similar standard sans-serif such as Helvetica; the font name embedded in the PDF is not "Arial", so if the editorial office strictly requires that font name, it has to be replaced in layout software.
+  You can also switch to the serif Source Serif 4, Carlito (metric-compatible with Calibri) or Source Sans 3 (`style.family`; see method overview figures below, under "Schematics: flowcharts and timelines").
+  With `--strict`, if any check fails (including checks over the whole parameter range), no files are written.
 
-每张图还有两项自动审查（借鉴 nature-figure 与 scientific-visualization 两个开源 skill 的做法，在 ReelGraph 的几何上重新实现）：
+Every figure also gets two automatic reviews (borrowing the approach of two open-source skills, nature-figure and scientific-visualization, reimplemented on ReelGraph's geometry):
 
-- **文字碰撞**（检查，不通过即失败）：文字被其他对象的线条穿过、与别的文字重叠、或超出画幅。确实要压在线上的文字
-  （例如沿尺寸线书写）在那个对象上写 `overlap: true`。
-- **配色**（建议，不算失败）：文字与白底对比度低于 WCAG 的 4.5:1；只靠颜色区分的两组数据在灰度下亮度差 ΔL* < 10，
-  或按 Machado 2009 模拟红绿色盲后 ΔE < 10。已经用虚线或不同标记区分的不提示。
+- **Text collisions** (a check; failing it is a failure): text crossed by another object's lines, overlapping other text, or extending beyond the canvas. Text that really should sit on a line
+  (for example written along a dimension line) gets `overlap: true` on that object.
+- **Colours** (advice, not a failure): text with a contrast against a white background below WCAG's 4.5:1; two data series told apart only by colour whose lightness differs by ΔL* < 10 in greyscale,
+  or by ΔE < 10 under a Machado 2009 simulation of red–green colour blindness. Series already told apart by dashes or different markers are not flagged.
 
-把图示里的数交给外部程序（例如 Manim 动画）：
+Handing the numbers in a diagram to an external program (for example a Manim animation):
 
 ```bash
-npx reelgraph values pendulum --at 1 --out manim/pendulum.json   # 每个量的 SI 值、显示单位下的值、单位和名称
+npx reelgraph values pendulum --at 1 --out manim/pendulum.json   # each quantity's SI value, value in its display unit, unit and name
 ```
 
-Manim 渲染出的 MP4 用 `video()` 素材放进场景，和图示用的是同一组数。
+Put the MP4 that Manim renders into a scene as a `video()` asset; it uses the same set of numbers as the diagram.
 
-### 版式：多面板自动排版
+### Layout: automatic multi-panel layout
 
-组图不必手算每个坐标框的位置。写一个网格，坐标系用 `cell` 指定格子：
+Multi-panel figures do not need the position of each plot box computed by hand. Write a grid and assign coordinate systems to cells with `cell`:
 
 ```ts
 layout: { cols: [2.6, 1, 1.5], rows: [1, 1], gap: [4, 4],
-          cells: { a: [0, 0, 2, 1], b: [0, 1], c: [1, 1], d: [0, 2, 2, 1] } },   // [行, 列, 跨行, 跨列]
+          cells: { a: [0, 0, 2, 1], b: [0, 1], c: [1, 1], d: [0, 2, 2, 1] } },   // [row, column, row span, column span]
 frames: {
   whole: imageFrame(nuclei, { cell: 'a' }),
   quant: frame({ cell: 'd', x: { range: [...] }, y: { range: [...] } }),
 }
 ```
 
-ReelGraph 先按估计的边距排一次，字体加载后量出每个格子画在数据区外面的东西（刻度数字、轴标题、色标、面板字母），
-再重新排，直到不再变化。对齐的是数据区本身：同一列的坐标框左右边完全对齐，同一行的上下边对齐，权重相同的格子
-数据区一样大；只放图像的列按行高和图像比例定宽，图像正好填满格子。放不下时报错并说明标签需要多少空间。
-同一列的 y 轴标题、同一行的 x 轴标题也会对齐到同一位置。示例见 `examples/figures/panels.ts` 和 `micrograph.ts`。
+ReelGraph first lays out with estimated margins; once fonts are loaded it measures what each cell draws outside its data area (tick numbers, axis titles, colour bars, panel letters),
+and lays out again until nothing changes. What gets aligned is the data area itself: the left and right edges of plot boxes in the same column align exactly, the top and bottom edges in the same row align, and cells with equal weights
+get data areas of the same size; a column holding only images gets its width from the row height and the image's aspect ratio, so the image fills the cell exactly. When things do not fit, it reports an error saying how much space the labels need.
+The y-axis titles of a column and the x-axis titles of a row are also aligned to the same position. See `examples/figures/panels.ts` and `micrograph.ts` for examples.
 
-### 曲线旁的名字与指示箭头
+### Names beside curves and callout arrows
 
-`directLabels` 把名字写在曲线末端（用曲线的颜色），挤在一起的名字按顺序推开并加引线，可以代替图例；
-`callout` 画一段带箭头的说明，默认在八个方向（不够再加长箭头）里找第一个不压线、不压字的位置。
-示例见 `examples/figures/kinetics.ts`。
+`directLabels` writes names at the ends of curves (in the curve's colour); names crowded together are pushed apart in order and given leader lines, and can replace a legend;
+`callout` draws a note with an arrow, by default searching eight directions (lengthening the arrow if none fit) for the first position that does not cover lines or text.
+See `examples/figures/kinetics.ts` for an example.
 
-### 选行、分组与标记
+### Selecting rows, grouping and markers
 
-同一个表里的数据不用再拆成多个文件：`where` 按文字列（组名）或数值列的区间（带单位，含两端）选行，可用于散点、折线、
-带、柱、箱线图、显著性和拟合；`by` 把散点、折线、带或柱按组画成几条系列，每组一种颜色，折线各组分开；图例写
-`{ of: 'pts' }` 就列出全部组。箱线图可以每组用不同的边框色和填充色，散点可以按数值从色表取色（`colorBy`），并配色标。
-标记有圆、方、菱形、正反三角、星形（实心标记面积相等）、叉、加号，`edge` 加描边，`fill: 'none'` 即空心标记。
-坐标轴标题可以用 `\n` 换行，`hidden: true` 可以整根轴不画，图例可以加标题。示例见 `examples/replicas`。
+Data in the same table no longer has to be split into several files: `where` selects rows by a text column (group name) or by an interval of a numeric column (with units, both ends included), and works for scatter plots, line plots,
+bands, bars, box plots, significance and fits; `by` draws scatter points, lines, bands or bars as several series by group, one colour per group, with lines kept separate per group; a legend entry
+`{ of: 'pts' }` lists all the groups. Box plots can use a different outline and fill colour per group, and scatter points can take colours from a colour map by value (`colorBy`), with a colour bar.
+Markers include circle, square, diamond, upward and downward triangles, star (filled markers have equal areas), cross and plus; `edge` adds an outline, and `fill: 'none'` gives hollow markers.
+Axis titles can break lines with `\n`, `hidden: true` leaves out a whole axis, and legends can have titles. See `examples/replicas` for examples.
 
-### 文字、插图与面板字母
+### Text, insets and panel letters
 
-文字里写 `<i>E. coli</i>` 即为斜体（物种名、基因名，用 Arimo Italic）；‰ 等内置拉丁字体缺的字符会自动从思源黑体取。
-刻度数字可按千分位分组：坐标轴写 `format: ','`，或在格式前加逗号（`',.0f'` → 12,500）。类别名太长时 `rotate: 45` 斜排，
-`groups` 在类别下方画分组括号并写组名。插图（inset）是放在另一个坐标系框内的坐标系：`frame({ inset: { in: 'a', box: [左, 上, 宽, 高] } })`，
-四个数是父框的比例；`imageFrame(img, { inset })` 按图像比例定高。`panelLabels` 可用 `letters` 指定每个面板的字母（如 a、b、c、f、g），
-`colorbar({ frame, of })` 不写 box 时放在该坐标系右侧，并计入网格布局。示例见 `examples/replicas`。
+Writing `<i>E. coli</i>` in text makes it italic (species and gene names, using Arimo Italic); characters such as ‰ that the bundled Latin font lacks are taken from Source Han Sans automatically.
+Tick numbers can be grouped by thousands: write `format: ','` on the axis, or put a comma before the format (`',.0f'` → 12,500). When category names are too long, `rotate: 45` slants them, and
+`groups` draws grouping brackets under the categories with group names. An inset is a coordinate system placed inside another coordinate system's box: `frame({ inset: { in: 'a', box: [left, top, width, height] } })`,
+where the four numbers are fractions of the parent box; `imageFrame(img, { inset })` takes its height from the image's aspect ratio. `panelLabels` can set each panel's letter with `letters` (e.g. a, b, c, f, g), and
+`colorbar({ frame, of })` without a box is placed to the right of that coordinate system and counted in the grid layout. See `examples/replicas` for examples.
 
-### 绘图元素、单位与置信区间
+### Plot elements, units and confidence intervals
 
-散点可加水平误差棒（`xerr`）；`summary` 在散点上画均值 ± SD / SEM / 95% CI 或中位数与四分位距；`band` 只写 `hi` 即为曲线下面积；
-`span` 给一段 x（或 y）区间整列着色；`dataLine` 的 `step` 画阶梯线；图例项 `with` 把线和标记画在一起；`directLabels` 也能标注数据线。
-plot 坐标系里的 `line` 端点出框会报错（`clip: true` 裁到框内）。单位新增 %、‰、ppm、mrad、counts、ka/Ma、mAh 等，
-可按期刊写法带空格（`mA cm^-2`）；`degC` 是绝对温度，温差（刻度间隔、误差列）要写 K。表达式有 `step`、`if`、`piecewise` 与双曲函数。
-拟合参数可写成置信区间：`{k in unit:ci}` → “47.2 (95% CI 46.1 to 48.7)”，按拟合自由度取 t 分位数。
-插图压住所在坐标系的数据时，自动检查不通过；颜色提醒只比较同一面板或同一图例里的系列。
+Scatter points can have horizontal error bars (`xerr`); `summary` draws mean ± SD / SEM / 95% CI, or median and interquartile range, over the scatter points; `band` with only `hi` is the area under a curve;
+`span` shades a whole x (or y) interval; `step` on `dataLine` draws a step line; the legend entry option `with` draws a line and a marker together; `directLabels` can also label data lines.
+An endpoint of a `line` in a plot coordinate system that lies outside the box is an error (`clip: true` clips it to the box). New units include %, ‰, ppm, mrad, counts, ka/Ma, mAh and others,
+and can be written with spaces as journals do (`mA cm^-2`); `degC` is an absolute temperature, and temperature differences (tick spacing, error columns) must be written in K. Expressions have `step`, `if`, `piecewise` and hyperbolic functions.
+Fit parameters can be written as confidence intervals: `{k in unit:ci}` → “47.2 (95% CI 46.1 to 48.7)”, using the t quantile for the fit's degrees of freedom.
+When an inset covers data of the coordinate system it sits in, the automatic check fails; colour advice compares only series in the same panel or the same legend.
 
-### 公式字体、表格、积分与分面
+### Formula fonts, tables, integrals and facets
 
-`$…$` 公式默认用正文字体排（符号为 Arial 式斜体、数字与 `\mathrm` 正体，与期刊一致），`\frac`、`\sqrt` 等仍交给 TeX；
-`style.math: 'tex'` 可全部用 TeX。`table` 画图中表格，单元格都是取自模型的占位符，数值列按小数点对齐，只有三条横线；
-`{x in V:#.2f}` 只写数字不写单位。表达式里可写 `integral(f, x, a, b)`，`integrals` 对表格曲线（及两条曲线之积）精确积分。
-`facets` 把重复的面板写一次（每组一个面板，编号 `key·组名`）；`brace` 画花括号或方括号标注；面板字母可以直接指向坐标系。
+`$…$` formulas are set in the body font by default (Arial-style italic symbols, upright digits and `\mathrm`, as journals do); `\frac`, `\sqrt` and the like are still handed to TeX;
+`style.math: 'tex'` sets everything in TeX. `table` draws a table inside the figure; every cell is a placeholder taken from the model, numeric columns are aligned on the decimal point, and there are only three horizontal rules;
+`{x in V:#.2f}` writes only the number, without the unit. Expressions can contain `integral(f, x, a, b)`, and `integrals` integrates tabulated curves (and the product of two curves) exactly.
+`facets` writes repeated panels once (one panel per group, numbered `key·group`); `brace` draws curly or square bracket annotations; panel letters can point directly at coordinate systems.
 
-### 地图、渐变与三维示意图
+### Maps, gradients and 3-D schematics
 
-地图坐标系支持等距圆柱、Robinson、Mollweide、Albers 等积、Lambert 方位等积五种投影（与 PROJ 逐点核对），经纬度就是数据坐标；
-`geo` 画 Natural Earth 国界与海岸线（随包附带，1:110m 与 1:50m，公有领域）或自己的 GeoJSON，可按数据填色（非等积投影会提醒）；`graticule` 画经纬网。
-示意对象可用线性渐变，表示数据的对象不允许。色表新增 turbo；jet 需写 `acknowledge: 'rainbow'` 才能用。
-`scene3d` 画等轴测爆炸图：长方体（可开孔）、圆柱、圆锥、圆盘，轮廓精确，遮挡按视线判断，爆炸位移可做参数，
-并可检查零件接触与分开后不重叠。示例见 `examples/figures/explode.ts`。
+Map coordinate systems support five projections: equirectangular, Robinson, Mollweide, Albers equal-area and Lambert azimuthal equal-area (checked point by point against PROJ); longitude and latitude are the data coordinates.
+`geo` draws Natural Earth country borders and coastlines (bundled with the package, 1:110m and 1:50m, public domain) or your own GeoJSON, and can fill by data (with a warning for projections that are not equal-area); `graticule` draws the latitude–longitude grid.
+Schematic objects can use linear gradients; objects that represent data may not. The colour map turbo is new; jet can be used only with `acknowledge: 'rainbow'`.
+`scene3d` draws isometric exploded views: boxes (optionally with holes), cylinders, cones and discs, with exact outlines and occlusion decided along the line of sight; the explosion offset can be a parameter,
+and the parts can be checked for contact and for not overlapping once separated. See `examples/figures/explode.ts` for an example.
 
-### 示意图：流程图与时间线
+### Schematics: flowcharts and timelines
 
-`node` 是一个按文字大小生成的框（圆角、直角、椭圆或胶囊形），可以用 `after` / `below` 等紧接在另一个框旁边；
-`connector` 从框的轮廓连到另一个框的轮廓，可走直线、`elbow`（并排时一条水平线，否则两次直角转弯）或 `corner`（一次转弯，从顶部或底部进入）。
-时间线画在 x 轴为时间的坐标系里（单位可用 `d`、`week` 等）：`intervals` 画处理阶段，`events` 标出给药、取材等时刻，
-重叠的标注自动错开一行；超出时间轴的时间会报错。示例见 `examples/figures/protocol.ts`。
+`node` is a box sized to its text (rounded, square-cornered, ellipse or capsule), which can be placed right next to another box with `after` / `below` and so on;
+`connector` connects from one box's outline to another box's outline, as a straight line, `elbow` (one horizontal line when side by side, otherwise two right-angle turns) or `corner` (one turn, entering from the top or bottom).
+Timelines are drawn in a coordinate system whose x axis is time (units such as `d` and `week` can be used): `intervals` draws treatment phases, `events` marks moments such as dosing or sampling,
+and overlapping labels are automatically staggered onto another row; times outside the time axis are an error. See `examples/figures/protocol.ts` for an example.
 
-方法总览图不要都画成一个样子：`look('latex')`、`'office'`、`'bold'`、`'blocks'`、`'bands'`、`'mono'`、`'sketch'` 各是一套画法
-（字体、字号、线宽、框形、配色），按论文领域选一套写进 `style`，填充色取它的 `palette`；`style.defaults` 可再按对象类型改默认值。
-`style: { family: 'serif' }` 用衬线字体（Source Serif 4，公式用 TeX），`'carlito'` 用与 Calibri 等宽的 Carlito，`'sourcesans'` 用 Source Sans 3（与 Illustrator 默认的 Myriad 同类），后两者的公式用各自的斜体。
-流程图里的照片、视频帧、渲染图放进节点：`node({ image: '名字', width })`；还没有图时用 `placeholder: 'photo'` 占位，`check` 会提醒替换。`stages` 在最底层按阶段铺整列底色并在底部写段名，
-可替代虚线分组框。`check` 会提示图里像生成图的地方：图内署名、说明短句过多、虚线框过多、字号没有层次。
+Method overview figures should not all look alike: `look('latex')`, `'office'`, `'bold'`, `'blocks'`, `'bands'`, `'mono'` and `'sketch'` are each a style
+(font, font size, line width, box shape, colour scheme); pick one to suit the paper's field and write it into `style`, taking fill colours from its `palette`; `style.defaults` can further change defaults by object type.
+`style: { family: 'serif' }` uses a serif font (Source Serif 4, with formulas in TeX), `'carlito'` uses Carlito, metric-compatible with Calibri, and `'sourcesans'` uses Source Sans 3 (of the same kind as Illustrator's default Myriad); the latter two set formulas in their own italics.
+Photos, video frames and renderings in flowcharts go into nodes: `node({ image: 'name', width })`; while there is no image yet, `placeholder: 'photo'` holds the place and `check` reminds you to replace it. `stages` lays a background colour under whole columns by stage on the bottom layer and writes the stage names at the bottom,
+and can replace dashed grouping frames. `check` points out the parts of a figure that look machine-generated: credits inside the figure, too many explanatory phrases, too many dashed frames, font sizes without hierarchy.
 
-### 图标（Bioicons）
+### Icons (Bioicons)
 
-`npx reelgraph icons search mouse` 在 [Bioicons](https://bioicons.com) 里找图标，`npx reelgraph icons add <名字>`
-把 SVG 存到项目的 `icons/`，在 `icons/icons.json` 里记下许可证、作者、来源和有颜色部分的范围（`crop`，裁掉四周空白），
-并打印声明代码。图上用 `icon({ icon, at, width, text })` 放置，可以用 `after` 接在另一个图标或框后面，用 `connector` 相连。
-图标在使用前会按白名单重写：样式表并入元素、id 改名、引用只能指向图标内部；含文字、位图、滤镜或外部链接的图标会被拒绝。
-对 Bioicons 里 CC0 / CC BY / MIT / BSD 的 2503 个图标，可以使用的 2132 个在 Chrome 里清理前后逐像素比较：2131 个完全相同，1 个最大相差 1/255。
-CC BY、MIT、BSD 图标需要署名：`{icons:credit}` 按 Bioicons 要求的格式写出署名，导出时没写会提示；相同方式共享（CC BY-SA）的图标默认不加入。
-示例见 `examples/figures/workflow.ts`。
+`npx reelgraph icons search mouse` searches [Bioicons](https://bioicons.com) for icons; `npx reelgraph icons add <name>`
+saves the SVG to the project's `icons/`, records in `icons/icons.json` the licence, author, source and the extent of the coloured parts (`crop`, trimming the surrounding blank space),
+and prints the code that declares it. In a figure, place it with `icon({ icon, at, width, text })`; it can follow another icon or box with `after`, and be joined with `connector`.
+Icons are rewritten from a whitelist before use: style sheets are merged into the elements, ids are renamed, and references may only point inside the icon; icons containing text, bitmaps, filters or external links are rejected.
+Of the 2503 CC0 / CC BY / MIT / BSD icons in Bioicons, the 2132 usable ones were compared pixel by pixel in Chrome before and after cleaning: 2131 are identical and 1 differs by at most 1/255.
+CC BY, MIT and BSD icons require attribution: `{icons:credit}` writes the credits in the format Bioicons requires, and export warns when it is missing; share-alike (CC BY-SA) icons are not added by default.
+See `examples/figures/workflow.ts` for an example.
 
-### 显著性标记
+### Significance marks
 
-`significance` 用图上同一批数据做两两检验（Welch / Student / 配对 t 检验、Mann–Whitney U、Wilcoxon 符号秩检验），可做 Bonferroni、
-Holm、BH 校正，在数据上方画括号并写出精确 P 值（或星号）。P 值与 scipy 的结果比对，相对误差小于 1e-10。
-括号放不下时会报错并给出能放下的 y 上限；`{sig:method}` 写出所用方法（英文；中文图用 `{sig:method_zh}`）。
-检验无法在这里做时（混合模型、R 里的事后检验），可以用 `p` 从别的程序导出的表里读 P 值，同时必须用 `method` 写明方法；
-表里每一行都要对应一对画出的括号。箱线图上同时画了全部数据点时，写 `outliers: false`，离群值就不会画两次（导出会提示）。
-示例见 `examples/figures/stats.ts`。
+`significance` runs pairwise tests on the same data shown in the figure (Welch / Student / paired t-test, Mann–Whitney U, Wilcoxon signed-rank test), with optional Bonferroni,
+Holm or BH correction, and draws brackets above the data with the exact P value (or stars). P values are compared with scipy's results, with relative error below 1e-10.
+When a bracket does not fit, it reports an error giving the y upper limit at which it would fit; `{sig:method}` writes the method used (in English; for Chinese figures use `{sig:method_zh}`).
+When a test cannot be done here (mixed models, post-hoc tests in R), `p` can read P values from a table exported by another program, and `method` must then state the method;
+every row of the table must correspond to a drawn bracket. When a box plot also shows all data points, write `outliers: false` so outliers are not drawn twice (export points this out).
+See `examples/figures/stats.ts` for an example.
 
-### 显微图像与照片
+### Microscopy images and photos
 
-图示里可以放位图（PNG、JPEG、TIFF，包括 16 位和浮点）：
+Diagrams can contain raster images (PNG, JPEG, TIFF, including 16-bit and floating point):
 
 ```ts
 import dapiTif from './images/nuclei.tif?inline';
-const dapi = image(dapiTif, { pixelSize: '0.2 um' });          // 文件里的 ImageJ 标定必须一致
-frames: { a: imageFrame(dapi, { at: [5, 6], width: 56 }) }      // 高度按图像比例算；region 选一部分
+const dapi = image(dapiTif, { pixelSize: '0.2 um' });          // must match the ImageJ calibration in the file
+frames: { a: imageFrame(dapi, { at: [5, 6], width: 56 }) }      // height follows the image's aspect ratio; region selects a part
 objects: {
   pic: picture({ frame: 'a', channels: [{ image: 'dapi', color: 'blue', range: [100, 2600] }] }),
-  bar: scaleBar({ frame: 'a', length: '20 um' }),              // 按像素尺寸算出的精确长度
-  box: zoom({ frame: 'a', to: ['b', 'c'] }),                    // 放大区域的方框和连线
+  bar: scaleBar({ frame: 'a', length: '20 um' }),              // exact length computed from the pixel size
+  box: zoom({ frame: 'a', to: ['b', 'c'] }),                    // box and connecting lines for a magnified region
 }
 ```
 
-图像坐标系以 µm（或像素）为单位、y 向下，标注和箭头直接落在对应像素上。显示范围只做线性映射，整幅图统一。
-不按比例拉伸、超出图像范围、像素尺寸与文件标定不符都会报错；导出时会提示低于 300 ppi 的图像，以及与下方像素
-对比度不足的文字。示例见 `examples/figures/micrograph.ts`。
+The image coordinate system is in µm (or pixels) with y pointing down, so labels and arrows land directly on the corresponding pixels. The display range is only a linear mapping, uniform over the whole image.
+Non-proportional stretching, going beyond the image, or a pixel size that disagrees with the file's calibration are errors; export warns about images below 300 ppi and about text with too little contrast
+against the pixels beneath it. See `examples/figures/micrograph.ts` for an example.
 
-### 给 AI 助手的 skill
+### A skill for AI assistants
 
-项目自带 `reelgraph-figure` skill（`.claude/skills/` 给 Claude Code，`.agents/skills/` 给 Codex 等），讲画科研图的流程：
-先写一句话结论和面板分工，按期刊选预设，逐条读懂检查信息并正确修复，导出 PDF，以及接 Manim 的做法。编辑器的 AI 面板
-（内置模型、Claude Code、Codex）都会用到它。`CLAUDE.md` 只有一行 `@AGENTS.md`，让 Claude Code 读到同一份说明。
-skill 的源文件在仓库的 `skills/`，改完运行 `node scripts/sync-skills.mjs` 同步到模板和示例。
+Projects ship the `reelgraph-figure` skill (`.claude/skills/` for Claude Code, `.agents/skills/` for Codex and others), which explains the workflow for drawing scientific figures:
+first write a one-sentence conclusion and what each panel does, choose a preset for the journal, read and correctly fix each check message, export PDF, and how to connect Manim. The editor's AI panel
+(built-in model, Claude Code, Codex) uses it in every case. `CLAUDE.md` holds only the line `@AGENTS.md`, so that Claude Code reads the same instructions.
+The skill's source is in the repository's `skills/`; after editing it, run `node scripts/sync-skills.mjs` to sync it to the template and the examples.
 
-### 图示动画
+### Diagram animation
 
-图示放进视频时，图层决定显示图示的哪段时间、以什么速度：
+When a diagram is placed in a video, the layer decides which stretch of the diagram's time is shown, and at what speed:
 
 ```ts
 layer('oscillator', {
   x: 40, y: 20, w: 1200, h: 680,
-  time: { from: 0, speed: 0.5 },          // t = from + speed × 帧号 / fps：半速慢放
-  keyframes: {                             // 参数也能打关键帧（参数自己的单位），沿用缓动
+  time: { from: 0, speed: 0.5 },          // t = from + speed × frame number / fps: half-speed slow motion
+  keyframes: {                             // parameters can be keyframed too (in the parameter's own unit), with the same easing
     0: { params: { A: 0 } },
     60: { params: { A: 0.03 }, ease: 'outCubic' },
   },
 })
 ```
 
-- 视频里的任意一帧和同一时刻 t 的静态导出在几何上完全一致。测试会逐帧比较路径数据，并把编码后 MP4 的一帧与同一时刻的静态图逐像素比较。
-- 关键帧里的值要在参数的取值范围内。整段时间的检查会用关键帧在每个时刻给出的值。
-- 由关键帧控制的参数在图示视图里标为「关键帧」，显示当前时刻的值，不能拖动。
+- Any frame of the video is geometrically identical to the static export at the same moment t. Tests compare the path data frame by frame, and compare a frame of the encoded MP4 pixel by pixel with the static figure at the same moment.
+- Values in keyframes must lie within the parameter's range. Checks over the whole time span use the value the keyframes give at each moment.
+- Parameters controlled by keyframes are marked "keyframes" in the Diagram view, show the value at the current moment, and cannot be dragged.
 
-### 在编辑器里编辑图示
+### Editing diagrams in the editor
 
-在「画面」里双击图示图层，或在「流程」里双击图示素材，就会进入「图示」视图：
+Double-click a diagram layer in "Stage", or a diagram asset in "Flow", to enter the "Diagram" view:
 
-- **直接拖动**：拖动的结果是**解出一个参数的新值**，写进画布层的是参数，不是坐标，`L0 + x + 1 cm` 这样的表达式不会被改成数字。
-  例如拖动质量块，振幅 A 就跟着变。如果一个对象取决于几个参数，第一次拖动时会问改哪一个，之后会记住；也可以在代码里写 `drag: 'A'` 直接指定。
-  - 解法：线性关系直接精确解出；非线性关系取离当前值最近的解，所以拖动是连续的，不会跳到另一支。
-  - 结果按参数的 `step` 吸附，停在 min–max 之内。
-  - 如果某条检查在拖动开始时成立、拖下去会失败，拖动就停在刚好还成立的地方，并说明是哪一条拦住的；按住 Alt 可以越过。
-  - 当前时刻位置与这个参数无关时（例如 cos(ωt + φ) = 0），不改任何东西，并提示换一个时刻。
-  - 不取决于任何参数的对象（例如写死坐标的标注），拖动时直接改它的坐标数字，单位不变，精确到 0.01 mm。
-- **参数面板**：每个参数有输入框和滑块，按显示单位（如 cm）编辑。手动改过的参数会标出代码里的值，一键还原。
-- **对象面板**：选中一个对象，可以直接改它的表达式。表达式写到一半、暂时不合法时，画面保持上一次有效的状态，并列出错误和位置。
-- **检查面板**：列出当前时刻、整段时间、整个取值范围三层检查。点一条失败项，画布跳到出错的时刻，相关对象描红；
-  取值范围内的失败项可以预览那组参数（不改动参数），也可以一键采用。
-- **导出**：视图里的「导出 SVG / PDF / PNG」按钮和 `reelgraph figure` 结果相同，文件写进 `figures/`。
+- **Direct dragging**: the result of a drag is **a new value solved for one parameter**; what is written to the canvas layer is the parameter, not coordinates, so an expression such as `L0 + x + 1 cm` is not turned into a number.
+  For example, drag the mass block and the amplitude A follows. If an object depends on several parameters, the first drag asks which one to change and remembers the answer; you can also specify it in code with `drag: 'A'`.
+  - Solving: linear relations are solved exactly; for non-linear relations the solution closest to the current value is taken, so dragging is continuous and never jumps to another branch.
+  - The result snaps to the parameter's `step` and stays within min–max.
+  - If a check holds when the drag starts and would fail as you drag further, the drag stops where it still just holds and says which check stopped it; hold Alt to go past it.
+  - When the position at the current moment does not depend on this parameter (for example cos(ωt + φ) = 0), nothing is changed and you are told to pick another moment.
+  - Objects that depend on no parameter (such as a label with fixed coordinates) have their coordinate numbers changed directly when dragged, keeping their units, to within 0.01 mm.
+- **Parameters panel**: each parameter has an input box and a slider, edited in its display unit (e.g. cm). Parameters changed by hand show the value in the code and can be reverted in one click.
+- **Object panel**: select an object to edit its expressions directly. While an expression is half-written and temporarily invalid, the picture keeps its last valid state and lists the errors and their positions.
+- **Checks panel**: lists three levels of checks: at the current moment, over the whole time span, and over the whole parameter range. Click a failing entry and the canvas jumps to the moment of the failure, with the objects involved outlined in red;
+  failures within the parameter range can be previewed with that parameter set (without changing the parameters) or adopted in one click.
+- **Export**: the view's "Export SVG / PDF / PNG" button gives the same result as `reelgraph figure`, writing the files into `figures/`.
 
-## 固化：把画布层写回代码
+## Baking: writing the canvas layer back into code
 
-画布层一直留着也没有问题，它就是设计的一部分。但当你想让代码重新成为唯一的事实来源（比如要交接、要代码审查，
-或者调整积累得太多）时：
+Keeping the canvas layer around for good is fine; it is part of the design. But when you want the code to become the single source of truth again (for a hand-over, for code review,
+or because adjustments have piled up too much):
 
 ```bash
-npm run bake -- --dry-run   # 只看会发生什么
-npm run bake                # 写入
+npm run bake -- --dry-run   # only show what would happen
+npm run bake                # write
 ```
 
-或者在编辑器的「调整记录」里点「固化到代码」。它会：
+Or click "Bake into code" in the editor's "Edits". It will:
 
-1. 找到 `defineVideo({...})`，沿着对象字面量和 `scene()`、`layer()` 等调用，定位每一处调整对应的源码位置。
-2. 能定位到的，**只改那一个值**，文件其余部分一字不动（`duration: sec(4)` 旁边的 `x: 96` 改成 `x: 183`）。
-3. 被共用常量、运行时才确定的键等挡住的，把所在的那个图层或素材整体重写一遍，没变的部分沿用原来的写法。
-4. 实在写不进去的（比如场景是用 `.map()` 生成的），原样留在 `canvas.json`，并告诉你原因。
+1. Find `defineVideo({...})` and, following object literals and calls such as `scene()` and `layer()`, locate the source position of each adjustment.
+2. Where it can locate one, **change only that one value** and leave the rest of the file untouched (the `x: 96` next to `duration: sec(4)` becomes `x: 183`).
+3. Where it is blocked by a shared constant, a key known only at run time and so on, rewrite the whole layer or asset it belongs to, keeping the original wording for the parts that did not change.
+4. Whatever really cannot be written (for example scenes generated with `.map()`) stays as it is in `canvas.json`, and you are told why.
 
-**成片保证不变**：写完后会重新求值新代码，再把「新代码与原成片的差异」作为新的 `canvas.json`。
-所以即使某处改写得不理想，最坏结果也只是那一处没有被固化。节点在流程画布上的位置没有对应的代码，始终留在画布层。
+**The video is guaranteed not to change**: after writing, the new code is evaluated again, and "the difference between the new code and the original video" becomes the new `canvas.json`.
+So even if some rewrite is not ideal, the worst outcome is that that one place was not baked. Node positions on the flow canvas have no counterpart in code and always stay in the canvas layer.
 
-固化会改写源码文件，建议先提交一次 git，之后看 `git diff`。
+Baking rewrites source files, so commit to git first and look at `git diff` afterwards.
 
-![固化](docs/bake.png)
+![Baking](docs/bake.png)
 
-## 配合 AI 使用
+## Working with AI
 
-代码层就是给 AI 写的。两种用法可以混着来：
+The code layer is written for AI. The two ways of working can be mixed:
 
-**编辑器里的 AI 助手。** 点右上角「AI 助手」，用一句话描述改动，例如「把开场标题改成新品发布，字号大一点」。
-AI 直接修改 `video.tsx` 和 `components/`，然后自动检查：加载代码、把每个场景画一遍。没通过就把问题交回给 AI 修正
-（最多三轮），通过后编辑器刷新一次，停在原来的场景、帧和选中的图层上。
+**The AI assistant in the editor.** Click "AI assistant" at the top right and describe the change in a sentence, for example "change the opening title to New Product Launch and make it a bit bigger".
+The AI edits `video.tsx` and `components/` directly, then checks automatically: it loads the code and draws every scene once. If that fails, the problems go back to the AI to fix
+(at most three rounds); once it passes, the editor refreshes once and stays on the same scene, frame and selected layers.
 
-对图示，自动检查更严格。一句话让 AI 画「弹簧振子并生成简谐振动动画」时，下面三层检查都要通过，AI 才算完成：
+For diagrams the automatic check is stricter. When you ask the AI in a sentence to draw "a spring oscillator and generate a simple harmonic motion animation", all three levels of checks below must pass before the AI is done:
 
-- 静态时刻的检查；
-- 每个参数在整个取值范围内的检查；
-- 视频里整段时间（按图层的速度和关键帧）的检查。
+- checks at static moments;
+- checks over the whole range of every parameter;
+- checks over the whole time span in the video (following the layer's speed and keyframes).
 
-失败时会把具体的参数组合或时刻交给 AI，例如「L0 = 4.0 cm、A = 5.0 cm 时，弹簧被压穿」，让它缩小取值范围或修改图。
+On failure, the exact parameter combination or moment goes to the AI, for example "with L0 = 4.0 cm and A = 5.0 cm, the spring is compressed through itself", so that it narrows the range or changes the figure.
 
-- 消息会带上你正在看的内容（视图、场景、选中的图层、播放头），所以可以说「这个标题」「让选中的图层从左边滑入」。
-- 每次修改下面都有改动了哪些文件和「撤销这次修改」，一键恢复到修改之前。正在修改时可以随时停止。
-- AI 只能改项目里的代码文件，不能改 `canvas.json`、`package.json` 和 `.env`，你的手动调整不会被它覆盖。
-- 对话保存在本地开发服务器上，刷新页面不会丢；重启 `reelgraph dev` 后清空。
+- Messages carry what you are looking at (view, scene, selected layers, playhead), so you can say "this title" or "make the selected layer slide in from the left".
+- Under each change you see which files it changed and "Undo this change", which restores everything to how it was before the change in one click. You can stop a change at any time while it is in progress.
+- The AI can only change code files in the project, not `canvas.json`, `package.json` or `.env`, so your manual adjustments are never overwritten by it.
+- The conversation is stored on the local dev server, so refreshing the page does not lose it; it is cleared when `reelgraph dev` restarts.
 
-配置模型：在项目文件夹里新建 `.env.local`（已在 `.gitignore` 里，不会提交），写入下面两种之一，然后重启 `npm run dev`。
+Configuring a model: create `.env.local` in the project folder (already in `.gitignore`, so it is not committed), write one of the two options below into it, then restart `npm run dev`.
 
 ```bash
 # Claude
 ANTHROPIC_API_KEY=sk-ant-...
-# REELGRAPH_AI_MODEL=claude-sonnet-5-5      可选，默认就是它
+# REELGRAPH_AI_MODEL=claude-sonnet-5-5      optional; this is the default
 
-# 或者任何 OpenAI 兼容的接口：OpenAI、DeepSeek、通义千问、Kimi、本地模型服务……
+# or any OpenAI-compatible API: OpenAI, DeepSeek, Qwen, Kimi, a local model server…
 OPENAI_API_KEY=sk-...
 OPENAI_BASE_URL=https://api.deepseek.com/v1
 REELGRAPH_AI_MODEL=deepseek-chat
 ```
 
-也可以用同名的环境变量。两种 key 都有时默认用 Claude，`REELGRAPH_AI_PROVIDER=openai` 改用另一种。
-key 只在你的电脑上由 `reelgraph dev` 使用，不会发给浏览器；模型需要支持工具调用（function calling）。
-打包出来的单文件演示没有 AI 助手。
+Environment variables of the same names work too. When both keys are present Claude is used by default; `REELGRAPH_AI_PROVIDER=openai` switches to the other.
+The key is used only on your computer by `reelgraph dev` and is never sent to the browser; the model needs to support tool calling (function calling).
+The single-file demo build has no AI assistant.
 
-**用本机的 Claude Code 或 Codex，不另配 API key。** 面板标题下可以选「由谁来改」：「API」、「本机 Claude Code」或「本机 Codex」。
-选后两者时，`reelgraph dev` 在项目文件夹里启动你电脑上已经安装并登录的 `claude`（`claude -p`）或 `codex`（`codex exec`），
-把你的话和编辑器状态交给它；用量算在它登录的账号或套餐上，ReelGraph 不接触账号和令牌。
+**Using Claude Code or Codex on your computer, with no separate API key.** Under the panel's title you can choose "Who edits": "API", "Claude Code on this computer" or "Codex on this computer".
+With either of the latter two, `reelgraph dev` starts the `claude` (`claude -p`) or `codex` (`codex exec`) already installed and signed in on your computer, in the project folder,
+and hands it your words and the editor state; usage counts against the account or plan it is signed in to, and ReelGraph never touches the account or tokens.
 
-- 它直接改文件；结束后 ReelGraph 对比改了哪些文件、跑同一套检查，没通过就在同一个对话里把问题交回给它（最多三轮），然后刷新编辑器。
-  撤销、停止、继续对话都和 API 方式一样。
-- Claude Code 只被允许读写文件和运行 `npx reelgraph check`，并被禁止改 `canvas.json`、`package.json` 等；
-  Codex 在 `workspace-write` 沙盒里运行（只能写项目文件夹，不联网）。万一这些文件被改了，结束后会恢复原样，你在编辑器里的手动调整不受影响。
-- 没有配置 API key 时，面板默认用找到的那个程序；选择保存在项目的 `.reelgraph/ai.json`。
-- 套餐能否用于这类调用以各家当时的条款为准（Anthropic 和 OpenAI 都调整过非交互用法的计费），给别人分发前请再核对。
+- It edits the files directly; when it finishes, ReelGraph compares which files changed and runs the same checks; if they fail, the problems go back to it in the same conversation (at most three rounds), and then the editor refreshes.
+  Undo, stop and continuing the conversation all work as with the API.
+- Claude Code is only allowed to read and write files and run `npx reelgraph check`, and is forbidden to change `canvas.json`, `package.json` and so on;
+  Codex runs in the `workspace-write` sandbox (it can only write the project folder, with no network). If those files are changed anyway, they are restored when it finishes, and your manual adjustments in the editor are unaffected.
+- When no API key is configured, the panel defaults to whichever program it finds; the choice is saved in the project's `.reelgraph/ai.json`.
+- Whether a plan may be used for such calls depends on each vendor's terms at the time (both Anthropic and OpenAI have changed how non-interactive use is billed); check again before distributing this to others.
 
-**外部的 AI 编程助手**（在终端里直接用 Claude Code、Codex、Cursor 等）：
+**External AI coding assistants** (Claude Code, Codex, Cursor and others used directly in a terminal):
 
-1. 让 AI 按项目里 [`AGENTS.md`](examples/demo/AGENTS.md) 的约定生成或修改 `video.tsx` 和 `components/`。
-   AGENTS.md 要求它每次改完运行 `npx reelgraph check`（和面板里的自动检查是同一套），修到通过为止。
-2. 保存后编辑器自动刷新。在画布上把不满意的地方直接调好。
-3. 之后再让 AI 改内容、加场景、换组件，只要 id 不变，你的调整原样保留。
+1. Have the AI generate or modify `video.tsx` and `components/` following the conventions in the project's [`AGENTS.md`](examples/demo/AGENTS.md).
+   AGENTS.md requires it to run `npx reelgraph check` after every change (the same checks as the panel's automatic check) and fix things until it passes.
+2. The editor refreshes automatically on save. Adjust whatever you are not happy with directly on the canvas.
+3. Later, have the AI change content, add scenes or swap components; as long as the ids stay the same, your adjustments are kept as they are.
 
-`AGENTS.md` 里写明了 AI 需要遵守的规则：id 稳定、不改 `canvas.json`、画面只依赖帧号。编辑器里的 AI 助手也遵守同一份规则。
+`AGENTS.md` sets out the rules the AI must follow: stable ids, no changes to `canvas.json`, pictures depending only on the frame number. The AI assistant in the editor follows the same rules.
 
-## 为什么自带渲染层，而不是直接基于 Remotion
+## Why a renderer of its own instead of building directly on Remotion
 
-- **Remotion**：成熟、同样基于 React，但它是源码可见而非开源许可；按其
-  [许可说明](https://www.remotion.dev/docs/license)，个人和 3 人以内的公司免费，更大的组织需要购买公司许可。
-  作为开源产品的必选依赖，会把这个条件转嫁给所有使用者。
-- **Motion Canvas / Revideo**（MIT）：动画用生成器函数按顺序描述并绘制到 Canvas 上，
-  很难把「在画布上拖动了一个元素」对应回某个字段。
-- **HyperFrames**（Apache-2.0）：HTML + 数据属性描述时间，思路接近，是值得做的导出目标。
+- **Remotion**: mature and also based on React, but it is source-available rather than under an open-source licence; according to its
+  [licence notes](https://www.remotion.dev/docs/license), it is free for individuals and companies of up to 3 people, and larger organisations need to buy a company licence.
+  As a required dependency of an open-source product, it would pass that condition on to every user.
+- **Motion Canvas / Revideo** (MIT): animations are described in order with generator functions and drawn onto a Canvas,
+  which makes it hard to map "an element was dragged on the canvas" back to a particular field.
+- **HyperFrames** (Apache-2.0): HTML + data attributes describe timing; the idea is close, and it is an export target worth building.
 
-所见即所得编辑需要「画面是帧号和属性的纯函数」，声明式的 React 组件正好满足。所以这里用了一个很薄的
-自有运行时（`packages/reelgraph/src/core`）：浏览器里用 React 绘制，导出时用无头 Chrome 逐帧截图、FFmpeg 合成并混音，
-原理与上述框架相同。数据模型与渲染层是分开的，后续可以增加导出到 Remotion / HyperFrames 的适配器。
+WYSIWYG editing needs "the picture is a pure function of the frame number and the properties", which declarative React components satisfy exactly. So this uses a very thin
+runtime of its own (`packages/reelgraph/src/core`): it draws with React in the browser, and on export takes screenshots frame by frame in headless Chrome and has FFmpeg encode and mix the audio,
+on the same principle as the frameworks above. The data model is separate from the rendering layer, so adapters that export to Remotion / HyperFrames can be added later.
 
-依赖均为宽松许可：React、React Flow、Zustand、Vite（MIT），puppeteer-core（Apache-2.0）。
+Dependencies are all under permissive licences: React, React Flow, Zustand, Vite (MIT), puppeteer-core (Apache-2.0).
 
-## 参与开发
+## Contributing
 
-这个仓库是 npm workspaces 管理的 monorepo：
+This repository is a monorepo managed with npm workspaces:
 
 ```
-packages/reelgraph/          编辑器和运行时，即 npm 包 reelgraph
-  bin/reelgraph.mjs            命令行：dev / render / still / bake / build
-  src/core/                    运行时：数据类型、合并逻辑、动画函数、画面绘制（用户代码 import 'reelgraph' 得到的就是它）
-  src/editor/                  编辑器：流程画布、画面编辑、时间轴、属性面板
-  src/render/                  导出用的页面
-  scripts/                     Vite 配置、导出、固化、开发服务器上的本地读写接口
-  tests/                       单元测试；tests/visual/ 是画面回归测试和基准图
-  e2e/                         编辑器的浏览器测试（Playwright）
-packages/create-reelgraph/   npm create reelgraph 用的新建项目脚本和模板
-examples/demo/               示例视频，也是开发时打开的项目
-examples/showcase/           完整演示：一次剂量-反应实验 → 论文插图 + 讲解视频（步骤见其 README）
-examples/tour/               功能介绍视频，本身由 ReelGraph 制作（分镜见其 README）
+packages/reelgraph/          editor and runtime, i.e. the npm package reelgraph
+  bin/reelgraph.mjs            command line: dev / render / still / bake / build
+  src/core/                    runtime: data types, merge logic, animation functions, drawing (what user code gets from import 'reelgraph')
+  src/editor/                  editor: flow canvas, stage editing, timeline, properties panel
+  src/render/                  the page used for export
+  scripts/                     Vite config, export, baking, local read/write endpoints on the dev server
+  tests/                       unit tests; tests/visual/ holds the visual regression tests and golden images
+  e2e/                         browser tests of the editor (Playwright)
+packages/create-reelgraph/   the new-project script and template used by npm create reelgraph
+examples/demo/               the sample video, also the project opened during development
+examples/showcase/           complete demo: one dose–response experiment → paper figure + explainer video (steps in its README)
+examples/tour/               feature tour video, itself made with ReelGraph (storyboard in its README)
 ```
 
 ```bash
-npm install          # 在仓库根目录，一次装好所有包
-npm run dev          # 用编辑器打开 examples/demo
-npm test             # 单元测试
-npm run typecheck    # 所有包的类型检查
-npm run test:visual  # 画面回归测试：渲染示例的关键帧，逐像素对比基准图
-npm run test:e2e     # 浏览器测试：在 Chrome 里真实操作编辑器
-npm run render       # 导出示例视频
-npm run build:demo   # 打包示例的单文件演示
+npm install          # at the repository root, installs all packages at once
+npm run dev          # open examples/demo in the editor
+npm test             # unit tests
+npm run typecheck    # type checks for all packages
+npm run test:visual  # visual regression tests: render key frames of the example and compare them pixel by pixel with the golden images
+npm run test:e2e     # browser tests: really operate the editor in Chrome
+npm run render       # export the sample video
+npm run build:demo   # build the example's single-file demo
 ```
 
-**画面回归测试**取每个场景中段的一帧和每个转场的中点，共 11 帧，和 `packages/reelgraph/tests/visual/golden/`
-里的基准图对比。对比按 4×4 像素块取平均，差异块超过 0.5% 就失败，并把实际图、基准图和差异图写到 `test-results/visual/`。
-有意改变画面时，先看过新画面，再运行 `npm run test:visual -- --update` 更新基准图，和改动一起提交。
-基准图在 Linux 上生成；同版本 Chrome 的 Linux 机器上结果逐像素相同。Mac、Windows 或不同版本的 Chrome 文字边缘略有差别，按块平均后大多抵消。标题移动 3 像素（约 1.1% 的块）或转场透明度不对（约 4.9%）都会失败。
+**Visual regression tests** take one frame from the middle of each scene and the midpoint of each transition, 11 frames in all, and compare them with the golden images in `packages/reelgraph/tests/visual/golden/`.
+The comparison averages over 4×4 pixel blocks and fails if more than 0.5% of the blocks differ, writing the actual, expected and diff images to `test-results/visual/`.
+When you mean to change the picture, look at the new frames first, then run `npm run test:visual -- --update` to update the golden images and commit them with the change.
+The golden images are generated on Linux; Linux machines with the same Chrome version give pixel-identical results. Mac, Windows or a different Chrome version differ slightly at text edges, which mostly cancels out in the block averages. Moving the title by 3 pixels (about 1.1% of the blocks) or a wrong transition opacity (about 4.9%) both fail.
 
-**浏览器测试**用 Playwright 驱动本机安装的 Google Chrome，覆盖流程画布的连线和转场、
-舞台上的拖动缩放和关键帧、多选对齐编组锁定、字幕拖动和 SRT 导入、固化到代码、改代码后编辑器停留原处，
-以及 AI 助手（用 `e2e/mock-model.mjs` 模拟一个 OpenAI 兼容的模型接口，不需要真的 key）。
-测试操作的是示例项目的临时副本，不会改动 `examples/demo`。
+**Browser tests** drive the locally installed Google Chrome with Playwright, covering connections and transitions on the flow canvas,
+dragging, resizing and keyframes on the stage, multiple selection, alignment, grouping and locking, subtitle dragging and SRT import, baking into code, the editor staying in place after code changes,
+and the AI assistant (with `e2e/mock-model.mjs` simulating an OpenAI-compatible model API, so no real key is needed).
+The tests operate on a temporary copy of the example project and never change `examples/demo`.
 
-每次推送到 `main` 和每个 Pull Request 都会在 GitHub Actions 上跑类型检查、单元测试和打包，
-完整导出一次示例视频并检查结果（MP4 和 SRT 可以在那次运行的页面上下载）、跑画面回归测试和浏览器测试
-（失败时差异图和 Playwright 报告同样可以下载），
-并把两个包打包后在仓库之外新建一个项目，确认用户拿到的东西能装、能检查、能导出。
+Every push to `main` and every pull request runs type checks, unit tests and the build on GitHub Actions,
+exports the sample video in full and checks the result (the MP4 and SRT can be downloaded from that run's page), runs the visual regression tests and the browser tests
+(on failure the diff images and the Playwright report can be downloaded too),
+and packs both packages and creates a new project outside the repository, to confirm that what users get can be installed, checked and exported.
 
-发布新版本：先把两个包的 `version` 改成同一个新版本号并提交，然后推送同名标签，
-例如 `git tag v0.5.1 && git push origin v0.5.1`。`.github/workflows/release.yml` 会跑检查并把两个包发布到 npm
-（需要仓库里有名为 `NPM_TOKEN` 的 Secret）。
+Releasing a new version: first change the `version` of both packages to the same new version number and commit, then push a tag with the same name,
+for example `git tag v0.5.1 && git push origin v0.5.1`. `.github/workflows/release.yml` runs the checks and publishes both packages to npm
+(this needs a repository Secret named `NPM_TOKEN`).
 
-## 当前限制
+## Current limitations
 
-当前版本有意保持小而完整，以下尚未实现：
+The current version is deliberately kept small and complete; the following are not implemented yet:
 
-- 视频和音频的循环播放、变速；时间轴上没有波形和缩略图条。
-- 字幕没有语音识别和逐词高亮，需要自己写或导入。
-- 混音没有自动响度控制：多段声音叠加可能削波，需要自己调低音量。
-- 关键帧只有直线运动和预设缓动：没有曲线路径和自定义贝塞尔曲线；文字的字号、颜色等样式不能做关键帧。
-- 转场只有内置的几种，不能用代码自定义；整片开头和结尾没有淡入淡出。
-- 自定义参考线；整组只能等比缩放，不能单向拉伸。
-- 固化只认识 `defineVideo({...})` 里直接写出的结构；用循环或函数生成的场景和图层写不进去，会留在画布层。
-- 导出只在本机进行，没有云端或分布式渲染。表情符号等内置字体没有的字符仍然用系统字体。
-- AI 助手不能看画面（不读截图），也不能新增图片、视频等素材文件，只能使用项目里已有的素材。
-- 图示：公式在 PDF 里是轮廓（不能复制）；自带字体是 Noto Sans SC，而 Nature、IEEE 推荐 Arial / Helvetica / Times。
-  还没有分组对象；参数图（依赖关系的节点图）还没有做；`holds` 检查只在取样的时刻上判断（几何检查会细找最小余量）。
+- Looping and speed changes for video and audio; the timeline has no waveforms or thumbnail strips.
+- Subtitles have no speech recognition or word-by-word highlighting; you write or import them yourself.
+- Mixing has no automatic loudness control: several overlapping sounds may clip, so you need to lower the volumes yourself.
+- Keyframes have only straight-line motion and preset easings: no curved paths or custom Bézier curves; text styles such as font size and colour cannot be keyframed.
+- Only the built-in transitions are available and they cannot be customised in code; there is no fade in or out at the start and end of the whole video.
+- No custom guides; groups can only be scaled proportionally, not stretched in one direction.
+- Baking only understands structures written out directly in `defineVideo({...})`; scenes and layers generated with loops or functions cannot be written and stay in the canvas layer.
+- Export runs only locally; there is no cloud or distributed rendering. Characters the bundled fonts lack, such as emoji, still use system fonts.
+- The AI assistant cannot see the picture (it does not read screenshots), and cannot add asset files such as images or videos; it can only use assets already in the project.
+- Diagrams: formulas set by TeX (`\frac`, `\mathcal` and so on) are outlines in the PDF and cannot be copied; simple formulas set in the body font are text.
+  Parameter graphs (node graphs of dependencies) are not done yet; `holds` checks are judged only at the sampled moments (geometric checks search for the smallest margin).
+- Method overview figures: there are no diamond decision boxes or "upper and lower halves" combined trapezoids; side residual connections of vertically stacked blocks need hand-written polylines; authors' small images can only be placed very small
+  under the 300 ppi requirement. Overview figures generated from text descriptions are still often recognised in blind tests (the most common reasons being a layout that is too regular and too much explanatory text),
+  and need the authors to adjust them further to their own habits.
 
-## 许可
+## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Third-party content bundled or depended on, such as fonts, map data and icons, and their licences are listed in [THIRD_PARTY.md](THIRD_PARTY.md).

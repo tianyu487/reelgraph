@@ -1,6 +1,6 @@
 {
   "name": "reelgraph-replicas",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "description": "Twenty published figures from Nature and Science, redrawn with ReelGraph to find what it cannot do yet (synthetic data).",
@@ -9,6 +9,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "reelgraph": "^0.7.0"
+    "reelgraph": "^0.8.0"
   }
 }

@@ -23,6 +23,6 @@ reelgraph bake     write manual canvas edits back into video.tsx
 reelgraph build    one self-contained HTML file of the editor, for hosting a demo
 ```
 
-Documentation (Chinese): https://github.com/tianyu487/reelgraph#readme
+Documentation: https://github.com/tianyu487/reelgraph#readme (English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch)
 
 MIT licensed.

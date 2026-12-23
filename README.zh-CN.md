@@ -70,9 +70,6 @@ npm install
 npm run dev        # 打开编辑器，默认 http://localhost:5173
 ```
 
-> 两个包从 0.8.0 起发布在 npm 上。如果 npm 上还查不到，请按下文「参与开发」从源码运行，
-> 或用 `npm pack` 打出的包新建项目（见 `.github/workflows/ci.yml` 里的 scaffold 任务）。
-
 项目文件夹里只有你自己的东西：
 
 ```

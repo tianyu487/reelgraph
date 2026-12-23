@@ -70,9 +70,6 @@ npm install
 npm run dev        # 에디터 열기, 기본값 http://localhost:5173
 ```
 
-> 두 패키지는 0.8.0부터 npm에 게시되어 있습니다. npm에서 아직 찾을 수 없다면 아래 「개발 참여」에 따라 소스에서 실행하거나,
-> `npm pack`으로 만든 패키지로 새 프로젝트를 만드세요(`.github/workflows/ci.yml`의 scaffold 작업 참고).
-
 프로젝트 폴더에는 여러분 자신의 것만 들어 있습니다.
 
 ```

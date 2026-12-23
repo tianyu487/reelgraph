@@ -70,9 +70,6 @@ npm install
 npm run dev        # abre el editor, por defecto en http://localhost:5173
 ```
 
-> Los dos paquetes se publican en npm desde la 0.8.0. Si todavía no aparecen en npm, ejecútalo desde el código fuente según «Contribuir» más abajo,
-> o crea el proyecto con los paquetes generados por `npm pack` (véase la tarea scaffold en `.github/workflows/ci.yml`).
-
 La carpeta del proyecto solo contiene lo tuyo:
 
 ```

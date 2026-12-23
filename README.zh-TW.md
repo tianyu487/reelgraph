@@ -803,7 +803,7 @@ npm run build:demo   # 打包示例的单文件演示
 
 釋出新版本：先把兩個包的 `version` 改成同一個新版本號並提交，然後推送同名標籤，
 例如 `git tag v0.5.1 && git push origin v0.5.1`。`.github/workflows/release.yml` 會跑檢查並把兩個包釋出到 npm
-（透過 npm 可信發布，不儲存任何權杖；每個套件在 npmjs.com 上把本倉庫和 `release.yml` 設為可信發布者）。
+（透過 npm 可信發布，不儲存任何權杖；每個套件在 npmjs.com 上把本倉庫和 `release.yml` 設為可信發布者，只允許暫存）。暫存的版本要由維護者在 npmjs.com 的 Staged Packages 裡用兩步驟驗證核准後才正式發布。
 
 ## 當前限制
 

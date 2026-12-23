@@ -803,7 +803,7 @@ and packs both packages and creates a new project outside the repository, to con
 
 Releasing a new version: first change the `version` of both packages to the same new version number and commit, then push a tag with the same name,
 for example `git tag v0.5.1 && git push origin v0.5.1`. `.github/workflows/release.yml` runs the checks and publishes both packages to npm
-(through npm trusted publishing: no token is stored; each package names this repository and `release.yml` as its trusted publisher on npmjs.com).
+(through npm trusted publishing: no token is stored; each package names this repository and `release.yml` as its trusted publisher on npmjs.com, allowed to stage only). Each staged version then needs a maintainer's approval with two-factor authentication under Staged Packages on npmjs.com.
 
 ## Current limitations
 

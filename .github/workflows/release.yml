@@ -3,8 +3,9 @@ name: Release
 # Publishes both packages to npm when a version tag is pushed:
 #   git tag v0.7.0 && git push origin v0.7.0
 # Uses npm trusted publishing (OIDC): no token is stored. Each package on npmjs.com
-# lists this repository and release.yml as its trusted publisher (Settings → Trusted Publisher).
-# Trusted publishing also attaches provenance to each version.
+# lists this repository and release.yml as its trusted publisher (Settings → Trusted Publisher),
+# allowed to stage only. The job stages both versions; a maintainer then approves each one
+# with two-factor authentication (npmjs.com → Staged Packages, or `npm stage approve <id>`).
 on:
   push:
     tags: ['v*']
@@ -25,8 +26,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      # trusted publishing needs npm 11.5.1 or later
-      - run: npm install -g npm@^11.5.1
+      # staged publishing needs npm 11.15.0 or later
+      - run: npm install -g npm@^11.15.0
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
@@ -42,13 +43,13 @@ jobs:
           echo "VERSION=$a" >> "$GITHUB_ENV"
       # reelgraph first: new projects from create-reelgraph install it.
       # A version that is already on npm is skipped, so the job can be re-run.
-      - name: Publish
+      - name: Stage
         run: |
           set -eu
           for pkg in reelgraph create-reelgraph; do
             if npm view "$pkg@$VERSION" version >/dev/null 2>&1; then
               echo "$pkg@$VERSION is already on npm, skipping"
             else
-              npm publish -w "$pkg" --access public
+              (cd "packages/$pkg" && npm stage publish --access public)
             fi
           done

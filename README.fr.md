@@ -803,7 +803,7 @@ puis empaquette les deux paquets et crée un projet hors du dépôt, pour s'assu
 
 Publier une nouvelle version : passez d'abord le `version` des deux paquets au même nouveau numéro et commitez, puis poussez une étiquette du même nom,
 par exemple `git tag v0.5.1 && git push origin v0.5.1`. `.github/workflows/release.yml` lance les vérifications et publie les deux paquets sur npm
-(via la publication de confiance de npm : aucun jeton n'est stocké ; chaque paquet déclare ce dépôt et `release.yml` comme éditeur de confiance sur npmjs.com).
+(via la publication de confiance de npm : aucun jeton n'est stocké ; chaque paquet déclare ce dépôt et `release.yml` comme éditeur de confiance sur npmjs.com, autorisé seulement à préparer les versions). Chaque version préparée est publiée quand un mainteneur l'approuve avec l'authentification à deux facteurs dans Staged Packages sur npmjs.com.
 
 ## Limites actuelles
 

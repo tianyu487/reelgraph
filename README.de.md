@@ -803,7 +803,7 @@ und beide Pakete werden gepackt und außerhalb des Repositorys zu einem neuen Pr
 
 Neue Version veröffentlichen: Setzen Sie zuerst `version` beider Pakete auf dieselbe neue Versionsnummer und committen Sie, dann pushen Sie ein gleichnamiges Tag,
 z. B. `git tag v0.5.1 && git push origin v0.5.1`. `.github/workflows/release.yml` führt die Prüfungen aus und veröffentlicht beide Pakete auf npm
-(über npm Trusted Publishing: Es wird kein Token gespeichert; jedes Paket trägt dieses Repository und `release.yml` auf npmjs.com als vertrauenswürdigen Herausgeber ein).
+(über npm Trusted Publishing: Es wird kein Token gespeichert; jedes Paket trägt dieses Repository und `release.yml` auf npmjs.com als vertrauenswürdigen Herausgeber ein, der Versionen nur bereitstellen darf). Jede bereitgestellte Version wird veröffentlicht, sobald ein Maintainer sie unter Staged Packages auf npmjs.com mit Zwei-Faktor-Authentifizierung freigibt.
 
 ## Aktuelle Einschränkungen
 

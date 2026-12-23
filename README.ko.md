@@ -803,7 +803,7 @@ npm run build:demo   # 예제의 단일 파일 데모 패키징
 
 새 버전 발행: 먼저 두 패키지의 `version`을 같은 새 버전 번호로 바꿔 커밋한 다음, 같은 이름의 태그를 푸시합니다.
 예: `git tag v0.5.1 && git push origin v0.5.1`. `.github/workflows/release.yml`이 검사를 돌리고 두 패키지를 npm에 게시합니다
-(저장소에 `NPM_TOKEN`이라는 이름의 Secret이 필요).
+(npm 신뢰할 수 있는 게시(Trusted Publishing)를 사용하므로 토큰을 저장하지 않음. 각 패키지는 npmjs.com에서 이 저장소와 `release.yml`을 신뢰할 수 있는 게시자로 등록함).
 
 ## 현재 제한 사항
 

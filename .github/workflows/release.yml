@@ -2,7 +2,9 @@ name: Release
 
 # Publishes both packages to npm when a version tag is pushed:
 #   git tag v0.7.0 && git push origin v0.7.0
-# Needs the repository secret NPM_TOKEN (an npm granular access token that can publish).
+# Uses npm trusted publishing (OIDC): no token is stored. Each package on npmjs.com
+# lists this repository and release.yml as its trusted publisher (Settings → Trusted Publisher).
+# Trusted publishing also attaches provenance to each version.
 on:
   push:
     tags: ['v*']
@@ -10,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write   # lets npm exchange the GitHub OIDC token for a short-lived publish credential
 
 jobs:
   publish:
@@ -22,7 +25,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          registry-url: https://registry.npmjs.org
+      # trusted publishing needs npm 11.5.1 or later
+      - run: npm install -g npm@^11.5.1
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
@@ -39,11 +43,8 @@ jobs:
       # reelgraph first: new projects from create-reelgraph install it.
       # A version that is already on npm is skipped, so the job can be re-run.
       - name: Publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -eu
-          test -n "$NODE_AUTH_TOKEN" || { echo "The repository secret NPM_TOKEN is not set."; exit 1; }
           for pkg in reelgraph create-reelgraph; do
             if npm view "$pkg@$VERSION" version >/dev/null 2>&1; then
               echo "$pkg@$VERSION is already on npm, skipping"

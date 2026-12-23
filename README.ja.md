@@ -803,7 +803,7 @@ npm run build:demo   # サンプルの単一ファイルデモをビルド
 
 新しいバージョンのリリース：まず 2 つのパッケージの `version` を同じ新しいバージョン番号に変更してコミットし、その後同名のタグをプッシュします。
 例：`git tag v0.5.1 && git push origin v0.5.1`。`.github/workflows/release.yml` がチェックを実行し、2 つのパッケージを npm に公開します
-（リポジトリに `NPM_TOKEN` という名前の Secret が必要です）。
+（npm の Trusted Publishing を使うのでトークンは保存しません。各パッケージは npmjs.com でこのリポジトリと `release.yml` を信頼済みパブリッシャーとして登録しています）。
 
 ## 現在の制限
 

@@ -803,7 +803,7 @@ y empaquetan los dos paquetes para crear un proyecto fuera del repositorio, conf
 
 Publicar una nueva versión: cambia primero el `version` de los dos paquetes al mismo número nuevo y haz commit; después sube una etiqueta con ese nombre,
 por ejemplo `git tag v0.5.1 && git push origin v0.5.1`. `.github/workflows/release.yml` ejecuta las comprobaciones y publica los dos paquetes en npm
-(el repositorio necesita un Secret llamado `NPM_TOKEN`).
+(mediante la publicación de confianza de npm: no se guarda ningún token; cada paquete tiene este repositorio y `release.yml` como publicador de confianza en npmjs.com).
 
 ## Limitaciones actuales
 
